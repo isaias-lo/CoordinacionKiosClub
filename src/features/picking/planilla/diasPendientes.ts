@@ -41,6 +41,25 @@
 // El trabajo sin sección no desaparece por esto: tiene tanda, y lo que mide por tanda
 // (Estadísticas, la hoja «Tiempo Picking» del bono) lo sigue contando.
 //
+// ── EL DÍA DE UN MOVIMIENTO ES EL PROGRAMADO, NO EL DE VALIDACIÓN ──────────────────────────────
+//
+// La Planilla de un día muestra lo que Odoo tiene PROGRAMADO para ese día, de las tiendas que ese
+// día despachan. El aviso agrupaba por día de VALIDACIÓN, y en una apertura los dos se separan: se
+// programa un día hábil y se termina de validar días después. Sobre octubre y noviembre de 2026,
+// 33 de 4.833 movimientos registrables tienen los dos días distintos, y 32 son de dos aperturas:
+//
+//     61RIO   programada vie 02/10   validada dom 04/10 (8)
+//     62PLD   programada vie 30/10   validada sáb 31/10 (7), lun 02/11 (9), mar 03/11 (3) y mié 04/11 (5)
+//     48BRU   programado mar 13/10   validado mié 14/10 (1)
+//
+// Por día de validación, el domingo 04/10 y el sábado 31/10 eran «días con trabajo», y el aviso
+// mandaba a registrarlos. La Planilla de esos días no muestra esas aperturas —la tienda no
+// despacha ese día— y «Registrar» solo podía crear un bloque vacío de fin de semana, como el del
+// domingo 29/11. Por día programado no queda ningún fin de semana y ningún día hábil se pierde.
+//
+// El día programado no tiene problema de borde: el 98% está a las 09:00 de Chile, 74 a las 00:00 y
+// ninguno cerca de las 21:00, que es donde un día UTC se confundiría con el de Chile.
+//
 // ── EL UMBRAL DEL 80%, MEDIDO ─────────────────────────────────────────────────────────────────
 //
 // Un bloque nunca se llena al 100%: las filas de congelados y la de Falabella Full van vacías a
@@ -59,6 +78,7 @@
 // cae en el medio con margen para los dos lados: deja pasar un día con varias tiendas sin carga
 // —cinco tiendas sin carga sobre 95 filas dan 84%— y atrapa cualquier registro a medias.
 
+import { fechaChileDe, odooDateToISO } from '@/lib/fechaChile';
 import { seccionDePlanilla } from './seccionDePlanilla';
 
 /** Un día tal como aparece en la hoja, ya agrupado. */
@@ -204,4 +224,25 @@ export function agruparPorDia(movs: readonly MovimientoCrudo[]): DiaConTrabajo[]
   return [...porDia]
     .map(([fecha, a]) => ({ fecha, movimientos: a.movimientos, tiendas: a.tiendas.size }))
     .sort((x, y) => y.fecha.localeCompare(x.fecha));
+}
+
+/** Una fila de Odoo como la pide `dias_con_trabajo`. `date_done` puede venir, y NO se usa. */
+export interface FilaOdooAviso {
+  origin: string | false | null;
+  scheduled_date: string | false | null;
+  date_done?: string | false | null;
+}
+
+/**
+ * De las filas de Odoo a lo que agrupa `agruparPorDia`. El día de cada movimiento es su día
+ * PROGRAMADO en Chile, el mismo con el que la Planilla lo muestra: ver la cabecera.
+ *
+ * `fechaChileDe` y NO `odooDateToISO` solo: la segunda devuelve la marca de tiempo entera
+ * («2026-11-04T13:19:46Z»), no un día. Ver la advertencia de `agruparPorDia`.
+ */
+export function movimientosDelAviso(filas: readonly FilaOdooAviso[]): MovimientoCrudo[] {
+  return filas.map(f => ({
+    dia: typeof f.scheduled_date === 'string' ? fechaChileDe(odooDateToISO(f.scheduled_date) ?? '') : '',
+    origin: typeof f.origin === 'string' ? f.origin : null,
+  }));
 }

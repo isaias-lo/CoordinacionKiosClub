@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  agruparPorDia, diasPendientes, detallePendiente, ventanaAviso, DIAS_AVISO, UMBRAL_LLENO,
+  agruparPorDia, diasPendientes, detallePendiente, movimientosDelAviso, ventanaAviso, DIAS_AVISO,
+  UMBRAL_LLENO,
   type DiaConTrabajo, type DiaEnHoja,
 } from '../diasPendientes';
 
@@ -233,5 +234,50 @@ describe('ventanaAviso — los días que mira el aviso', () => {
   });
   it('acepta otro largo', () => {
     expect(ventanaAviso('2026-11-22', 7)).toEqual({ desde: '2026-11-15', hasta: '2026-11-22' });
+  });
+});
+
+describe('movimientosDelAviso: el día es el PROGRAMADO, no el de validación', () => {
+  // Las dos filas son reales, tal como las devolvió Odoo.
+  const PLD = {
+    origin: 'Abastecimiento Apertura Chocolates 2 - 62PLD 30/10/2026',
+    scheduled_date: '2026-10-30 03:00:00',   // vie 30/10, 00:00 de Chile
+    date_done: '2026-10-31 14:47:19',        // sáb 31/10, 11:47 de Chile
+  };
+  const RIO = {
+    origin: 'Abastecimiento Apertura Comida 1 - 61RIO 02/10/2026',
+    scheduled_date: '2026-10-02 03:00:00',   // vie 02/10
+    date_done: '2026-10-04 15:05:43',        // dom 04/10
+  };
+
+  it('una apertura validada el sábado cuenta el viernes en que estaba programada', () => {
+    expect(movimientosDelAviso([PLD])).toEqual([{ dia: '2026-10-30', origin: PLD.origin }]);
+  });
+
+  it('las dos aperturas de fin de semana ya no hacen avisar un sábado ni un domingo', () => {
+    const conTrabajo = agruparPorDia(movimientosDelAviso([
+      PLD, RIO,
+      { origin: 'Abastecimiento Comida 41ANA 30/10/2026', scheduled_date: '2026-10-30 12:00:00' },
+    ]));
+    expect(conTrabajo.map(d => d.fecha)).toEqual(['2026-10-30', '2026-10-02']);
+    expect(diasPendientes(conTrabajo, [], '2026-11-02').map(d => d.fecha))
+      .toEqual(['2026-10-30', '2026-10-02']);
+  });
+
+  it('el día es el de Chile, no el UTC', () => {
+    // 02:30 UTC del 05/11 son las 23:30 del 04/11 en Chile.
+    const [m] = movimientosDelAviso([{ origin: 'Abastecimiento Comida 41ANA', scheduled_date: '2026-11-05 02:30:00' }]);
+    expect(m.dia).toBe('2026-11-04');
+  });
+
+  it('sin fecha programada queda sin día, y agruparPorDia lo descarta', () => {
+    const r = movimientosDelAviso([{ origin: 'Abastecimiento Comida 41ANA', scheduled_date: false }]);
+    expect(r[0].dia).toBe('');
+    expect(agruparPorDia(r)).toEqual([]);
+  });
+
+  it('un origen vacío de Odoo llega como null', () => {
+    const [m] = movimientosDelAviso([{ origin: false, scheduled_date: '2026-11-04 12:00:00' }]);
+    expect(m.origin).toBeNull();
   });
 });

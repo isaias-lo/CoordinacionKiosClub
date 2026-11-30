@@ -63,8 +63,8 @@ export function limitesDiaChile(fecha: string): { desde: string; hasta: string }
 
 /**
  * Un rango de días de Chile en el formato de Odoo ('YYYY-MM-DD HH:MM:SS', UTC sin zona), para
- * filtrar `date_done`. `desde` incluido, `hasta` EXCLUIDO: es el comienzo del día siguiente al
- * último.
+ * filtrar una fecha de Odoo (`date_done`, `scheduled_date`). `desde` incluido, `hasta` EXCLUIDO:
+ * es el comienzo del día siguiente al último.
  *
  * Es `limitesDiaChile` aplicado a los dos extremos. Pedirle a Odoo `${dia} 00:00:00` toma el día
  * UTC, que en Chile termina a las 21:00 (20:00 en invierno): lo validado después caía en el día
