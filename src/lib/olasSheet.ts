@@ -132,6 +132,47 @@ export async function leerBloqueDia(fecha: string): Promise<BloqueDia> {
 }
 
 /**
+ * Las filas de la hoja de un RANGO de días, cada una con su fecha. Solo lectura.
+ *
+ * Es lo que usa Estadísticas para saber quién usó cada cuenta cada día: ver
+ * `seguimiento/atribucion.ts`. Hace las mismas dos lecturas que `leerBloqueDia` —la columna A para
+ * ubicar el tramo y después el tramo— y filtra por fecha y no por posición: si un día quedó fuera
+ * de orden más abajo, igual entra, y lo que haya en el medio de otra fecha se descarta.
+ */
+export async function leerRegistro(
+  desde: string, hasta: string,
+): Promise<Array<FilaHoja & { fecha: string }>> {
+  const gs = cliente(true);
+  const a = serialDeFecha(desde), b = serialDeFecha(hasta);
+
+  const colA = await gs.spreadsheets.values.get({
+    spreadsheetId: OLAS_ID, range: `${HOJA}!A:A`, valueRenderOption: 'UNFORMATTED_VALUE',
+  });
+  let ini = -1, fin = -1;
+  (colA.data.values ?? []).forEach((f, i) => {
+    const s = Number(f?.[0]);
+    if (s >= a && s <= b) { if (ini < 0) ini = i + 1; fin = i + 1; }
+  });
+  if (ini < 0) return [];
+
+  const r = await gs.spreadsheets.values.get({
+    spreadsheetId: OLAS_ID, range: `${HOJA}!A${ini}:S${fin}`, valueRenderOption: 'UNFORMATTED_VALUE',
+  });
+  const out: Array<FilaHoja & { fecha: string }> = [];
+  (r.data.values ?? []).forEach((f, i) => {
+    const s = Number(f?.[0]);
+    const fecha = s >= a && s <= b ? fechaDeSerial(s) : null;
+    if (!fecha) return;
+    out.push({
+      fila: ini + i, fecha,
+      tienda: String(f?.[1] ?? ''), seccion: String(f?.[2] ?? ''),
+      pistolero: String(f?.[5] ?? ''), usuario: String(f?.[18] ?? ''),
+    });
+  });
+  return out;
+}
+
+/**
  * Escribe las celdas de un plan. Devuelve cuántas se escribieron.
  *
  * Una celda por rango y no un rango por bloque: las filas a escribir no son contiguas —una

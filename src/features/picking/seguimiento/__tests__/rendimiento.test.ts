@@ -275,3 +275,40 @@ describe('rendimientoPorPicker: el nombre no lo deciden las mayúsculas', () => 
     expect(filas[0].name).toBe('Mario Patiño');
   });
 });
+
+describe('rendimientoPorPicker: la persona del registro de olas', () => {
+  it('la persona atribuida gana al dueño actual de la cuenta', () => {
+    // Pickers 1 pasó a Marjorie Arriagada el 30/11; el registro dice que en noviembre era Maria Camila.
+    const { filas } = rendimientoPorPicker(
+      [op({ userName: 'Pickers 1', persona: 'Maria Camila Gonzalez', via: 'registro' })],
+      { 'Pickers 1': 'Marjorie Arriagada' },
+    );
+    expect(filas.map(f => f.name)).toEqual(['Maria Camila Gonzalez']);
+    expect(filas[0].atribucion).toEqual({ registro: 1 });
+  });
+
+  it('repartido: cada persona se lleva la mitad del trabajo y el reloj completo', () => {
+    // Congelados: Joe y Haisemberg trabajan en paralelo todo el día con la misma cuenta.
+    const base = { userName: 'Mario Patiño', tanda: 'BATCH/DT/1', units: 100, lines: 10 };
+    const { filas } = rendimientoPorPicker([
+      op({ ...base, persona: 'Joe Idrovo', peso: 0.5, via: 'repartido' }),
+      op({ ...base, persona: 'Haisemberg Garmendia', peso: 0.5, via: 'repartido' }),
+    ]);
+    for (const f of filas) {
+      expect(f.ops).toBe(0.5);
+      expect(f.units).toBe(50);
+      expect(f.lineCount).toBe(5);
+      expect(f.totalMinutes).toBe(60);   // el lapso completo, no la mitad
+      expect(f.atribucion).toEqual({ repartido: 0.5 });
+    }
+  });
+
+  it('un movimiento repartido sin hora de asignación es UNA operación sin medir', () => {
+    const base = { userName: 'Mario Patiño', asignadoEn: null };
+    const { sinMedir } = rendimientoPorPicker([
+      op({ ...base, persona: 'Joe Idrovo', peso: 0.5 }),
+      op({ ...base, persona: 'Haisemberg Garmendia', peso: 0.5 }),
+    ]);
+    expect(sinMedir).toBe(1);
+  });
+});

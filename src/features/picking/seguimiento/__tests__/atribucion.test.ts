@@ -1,0 +1,209 @@
+import { describe, it, expect } from 'vitest';
+import {
+  atribuir, filasDeRegistro, indiceRegistro, opParaAtribuir, resumenAtribucion, seccionDeHoja,
+  traductorDeRegistro, type FilaRegistro,
+} from '../atribucion';
+
+// Las personas y cuentas son las reales de noviembre de 2026; el registro está recortado.
+const fila = (fecha: string, tienda: string, seccion: FilaRegistro['seccion'], persona: string, cuenta: string): FilaRegistro =>
+  ({ fecha, tienda, seccion, persona, cuenta });
+
+const REGISTRO: FilaRegistro[] = [
+  fila('2026-11-02', '41ANA', 'Comida', 'Maria Camila Gonzalez', 'Pickers 1'),
+  fila('2026-11-02', '41ANA', 'Aseo', 'Israel Bustos', 'Pickers 12'),
+  fila('2026-11-02', '17MAI', 'Comida', 'Christian Flores', 'Pickers 16'),
+  fila('2026-11-02', '', 'Chocolates', 'Diego Farr', 'Pickers 11'),
+  fila('2026-11-02', '', 'Congelados', 'Joe Idrovo', 'Mario Patiño'),
+  fila('2026-11-02', '', 'Congelados', 'Haisemberg Garmendia', 'Mario Patiño'),
+  // El 03/11 las filas de CONGELADOS quedaron sin cuenta escrita, como el 11 y el 13/11 reales.
+  fila('2026-11-03', '41ANA', 'Comida', 'Maria Camila Gonzalez', 'Pickers 1'),
+  fila('2026-11-03', '', 'Congelados', 'Joe Idrovo', ''),
+  fila('2026-11-03', '', 'Congelados', 'Haisemberg Garmendia', ''),
+  fila('2026-11-05', '41ANA', 'Comida', 'Maria Camila Gonzalez', 'Pickers 1'),
+];
+const IDX = indiceRegistro(REGISTRO);
+// El dueño ACTUAL de cada cuenta, como lo guarda `picker_canonical_names` el 30/11.
+const DUENO: Record<string, string> = { 'pickers 1': 'Marjorie Arriagada', 'pickers 16': 'Christian Flores' };
+const dueno = (c: string) => DUENO[c.toLowerCase()] ?? c;
+
+describe('seccionDeHoja', () => {
+  it('lee las cinco secciones aunque la hoja cambie las mayúsculas', () => {
+    expect(seccionDeHoja('COMIDA')).toBe('Comida');
+    expect(seccionDeHoja('ASEO ')).toBe('Aseo');
+    expect(seccionDeHoja('hogar')).toBe('Hogar');
+    expect(seccionDeHoja('chocolates')).toBe('Chocolates');
+    expect(seccionDeHoja('congelados')).toBe('Congelados');
+  });
+  it('Falabella Full y lo vacío no son secciones de picking', () => {
+    expect(seccionDeHoja('FALABELLA FULL')).toBeNull();
+    expect(seccionDeHoja('Fala full')).toBeNull();
+    expect(seccionDeHoja('')).toBeNull();
+  });
+});
+
+describe('filasDeRegistro', () => {
+  const cruda = (fila: number, fecha: string, tienda: string, seccion: string, pistolero: string, usuario: string) =>
+    ({ fila, fecha, tienda, seccion, pistolero, usuario });
+
+  it('arrastra la tienda dentro del día; chocolates y congelados son del día entero', () => {
+    const r = filasDeRegistro([
+      cruda(1, '2026-11-02', '41ANA', 'COMIDA', 'Juliette Mendoza', 'Pickers 6'),
+      cruda(2, '2026-11-02', '', 'ASEO ', 'Jhon Negrette', 'Pickers 3'),
+      cruda(3, '2026-11-02', '', 'CHOCOLATES', 'Diego Farr', 'Pickers 11'),
+      cruda(4, '2026-11-02', '', 'CONGELADOS', 'Joe Idrovo', 'Mario Patiño'),
+    ]);
+    expect(r.map(f => [f.tienda, f.seccion])).toEqual([
+      ['41ANA', 'Comida'], ['41ANA', 'Aseo'], ['', 'Chocolates'], ['', 'Congelados'],
+    ]);
+  });
+
+  it('no arrastra la tienda de un día al siguiente', () => {
+    const r = filasDeRegistro([
+      cruda(1, '2026-11-02', '41ANA', 'COMIDA', 'Juliette Mendoza', 'Pickers 6'),
+      cruda(2, '2026-11-03', '', 'COMIDA', 'Juliette Mendoza', 'Pickers 6'),
+    ]);
+    expect(r[1].tienda).toBe('');
+  });
+
+  it('descarta las filas sin persona', () => {
+    expect(filasDeRegistro([cruda(1, '2026-11-02', '41ANA', 'COMIDA', '  ', 'Pickers 6')])).toEqual([]);
+  });
+});
+
+describe('indiceRegistro', () => {
+  it('la cuenta compartida es la que tiene dos personas en congelados el mismo día', () => {
+    expect([...IDX.cuentasCompartidas]).toEqual(['MARIO PATINO']);
+  });
+});
+
+describe('atribuir: el orden de búsqueda', () => {
+  it('la fila del registro gana al dueño actual de la cuenta', () => {
+    // Pickers 1 pasó a Marjorie Arriagada el 30/11; el 02/11 la usaba Maria Camila Gonzalez.
+    expect(atribuir({ cuenta: 'Pickers 1', dia: '2026-11-02', cod: '41ANA', seccion: 'Comida' }, IDX, dueno))
+      .toEqual([{ persona: 'Maria Camila Gonzalez', peso: 1, via: 'registro' }]);
+  });
+
+  it('un movimiento sin fila —un Agregado— va a quien usó esa cuenta ese día', () => {
+    expect(atribuir({ cuenta: 'Pickers 1', dia: '2026-11-02', cod: '27MCH', seccion: null }, IDX, dueno))
+      .toEqual([{ persona: 'Maria Camila Gonzalez', peso: 1, via: 'misma-cuenta' }]);
+  });
+
+  it('congelados de la cuenta compartida: partes iguales', () => {
+    expect(atribuir({ cuenta: 'Mario Patiño', dia: '2026-11-02', seccion: 'Congelados' }, IDX, dueno)).toEqual([
+      { persona: 'Joe Idrovo', peso: 0.5, via: 'repartido' },
+      { persona: 'Haisemberg Garmendia', peso: 0.5, via: 'repartido' },
+    ]);
+  });
+
+  it('las filas de congelados sin cuenta escrita valen para la cuenta compartida', () => {
+    const r = atribuir({ cuenta: 'Mario Patiño', dia: '2026-11-03', seccion: 'Congelados' }, IDX, dueno);
+    expect(r.map(a => a.persona)).toEqual(['Joe Idrovo', 'Haisemberg Garmendia']);
+    expect(r.every(a => a.via === 'repartido' && a.peso === 0.5)).toBe(true);
+  });
+
+  it('pero no para quien apoya con su propia cuenta', () => {
+    // Christian Flores (Pickers 16) no quedó escrito el 03/11. Antes del arreglo, 186 productos
+    // suyos de noviembre se repartieron entre Joe y Haisemberg.
+    const r = atribuir({ cuenta: 'Pickers 16', dia: '2026-11-03', seccion: 'Congelados' }, IDX, dueno);
+    expect(r).toEqual([{ persona: 'Christian Flores', peso: 1, via: 'dia-vecino' }]);
+  });
+
+  it('un día sin registro toma a la persona de los días vecinos si los dos dicen lo mismo', () => {
+    expect(atribuir({ cuenta: 'Pickers 1', dia: '2026-11-04', cod: '41ANA', seccion: 'Comida' }, IDX, dueno))
+      .toEqual([{ persona: 'Maria Camila Gonzalez', peso: 1, via: 'dia-vecino' }]);
+  });
+
+  it('si los días vecinos dicen personas distintas, no se adivina: el dueño actual', () => {
+    const idx = indiceRegistro([
+      ...REGISTRO.filter(f => f.fecha !== '2026-11-05'),
+      fila('2026-11-05', '41ANA', 'Comida', 'Marjorie Arriagada', 'Pickers 1'),
+    ]);
+    expect(atribuir({ cuenta: 'Pickers 1', dia: '2026-11-04', cod: '41ANA', seccion: 'Comida' }, idx, dueno))
+      .toEqual([{ persona: 'Marjorie Arriagada', peso: 1, via: 'cuenta' }]);
+  });
+
+  it('después del último día registrado —hoy— manda el dueño actual, no el día vecino', () => {
+    // La cuenta pudo cambiar de manos esta mañana: el 30/11 Pickers 1 ya era de Marjorie.
+    expect(atribuir({ cuenta: 'Pickers 1', dia: '2026-11-30', cod: '41ANA', seccion: 'Comida' }, IDX, dueno))
+      .toEqual([{ persona: 'Marjorie Arriagada', peso: 1, via: 'cuenta' }]);
+  });
+
+  it('si el bloque quedó en el día de validación, se busca ahí', () => {
+    expect(atribuir({ cuenta: 'Pickers 1', dia: '2026-10-30', diaValidado: '2026-11-02', cod: '41ANA', seccion: 'Comida' }, IDX, dueno))
+      .toEqual([{ persona: 'Maria Camila Gonzalez', peso: 1, via: 'registro' }]);
+  });
+
+  it('dos personas con la misma cuenta el mismo día: la tienda decide', () => {
+    const idx = indiceRegistro([
+      fila('2026-11-02', '41ANA', 'Comida', 'Israel Bustos', 'Pickers 12'),
+      fila('2026-11-02', '17MAI', 'Comida', 'Marcela Ulloa', 'Pickers 12'),
+    ]);
+    expect(atribuir({ cuenta: 'Pickers 12', dia: '2026-11-02', cod: '17MAI', seccion: 'Comida' }, idx, dueno))
+      .toEqual([{ persona: 'Marcela Ulloa', peso: 1, via: 'registro' }]);
+    // Sin tienda ni sección que las separe, se reparte en vez de elegir a una.
+    expect(atribuir({ cuenta: 'Pickers 12', dia: '2026-11-02', seccion: null }, idx, dueno).map(a => a.via))
+      .toEqual(['repartido', 'repartido']);
+  });
+
+  it('la Ñ de la tienda no impide calzar', () => {
+    const idx = indiceRegistro([fila('2026-11-02', '23PEÑ', 'Hogar', 'Gaston Canales', 'Pickers 8')]);
+    expect(atribuir({ cuenta: 'Pickers 8', dia: '2026-11-02', cod: '23PEN', seccion: 'Hogar' }, idx, dueno)[0].via)
+      .toBe('registro');
+  });
+
+  it('sin registro ninguno, el dueño actual', () => {
+    expect(atribuir({ cuenta: 'Pickers 1', dia: '2026-11-02' }, indiceRegistro([]), dueno))
+      .toEqual([{ persona: 'Marjorie Arriagada', peso: 1, via: 'cuenta' }]);
+  });
+});
+
+describe('traductorDeRegistro', () => {
+  const t = traductorDeRegistro([
+    { display_name: 'Bryan Montecinos', nombre_olas: 'Bryan montesino' },
+    { display_name: 'César Salazar', nombre_olas: 'CESAR SALAZAR' },
+    { display_name: 'Diego Farr', nombre_olas: null },
+  ]);
+  it('lleva el nombre de la hoja al de la app', () => {
+    expect(t('Bryan montesino')).toBe('Bryan Montecinos');
+    expect(t('cesar salazar')).toBe('César Salazar');
+    expect(t('Diego Farr')).toBe('Diego Farr');
+  });
+  it('un nombre que la tabla ya no tiene —el dueño anterior— queda como lo escribe la hoja', () => {
+    expect(t('Maria Camila Gonzalez')).toBe('Maria Camila Gonzalez');
+  });
+});
+
+describe('opParaAtribuir', () => {
+  it('el día es el programado; el de validación queda de respaldo', () => {
+    // 62PLD, real: programada el viernes 30/10 a las 00:00 de Chile, validada el sábado 31/10.
+    const op = opParaAtribuir({
+      cuenta: 'Pickers 11', origin: 'Abastecimiento Apertura Chocolates 2 - 62PLD 30/10/2026',
+      programado: '2026-10-30 03:00:00', validado: '2026-10-31 14:47:19',
+      toLocation: '62PLD/Entrada', especialidad: 'chocolates',
+    });
+    expect(op).toEqual({ cuenta: 'Pickers 11', dia: '2026-10-30', diaValidado: '2026-10-31', cod: '62PLD', seccion: 'Chocolates' });
+  });
+
+  it('congelados toma su sección de la especialidad', () => {
+    const op = opParaAtribuir({ cuenta: 'Mario Patiño', origin: 'Abastecimiento Congelados 41ANA 02/11/2026', programado: '2026-11-02 12:00:00', especialidad: 'congelados' });
+    expect(op.seccion).toBe('Congelados');
+  });
+
+  it('un Agregado no tiene sección, y sin fecha programada vale la de validación', () => {
+    const op = opParaAtribuir({ cuenta: 'Pickers 1', origin: 'Agregado Cheaf 27MCH 13/11/2026', programado: false, validado: '2026-11-13 15:00:00' });
+    expect(op.seccion).toBeNull();
+    expect(op.dia).toBe('2026-11-13');
+    expect(op.cod).toBe('27MCH');
+  });
+});
+
+describe('resumenAtribucion', () => {
+  it('suma movimientos y unidades por vía, con el peso de los repartos', () => {
+    expect(resumenAtribucion([
+      { via: 'registro', units: 100 },
+      { via: 'repartido', peso: 0.5, units: 40 },
+      { via: 'repartido', peso: 0.5, units: 40 },
+      { units: 5 },
+    ])).toEqual({ registro: { movimientos: 1, unidades: 100 }, repartido: { movimientos: 1, unidades: 40 } });
+  });
+});

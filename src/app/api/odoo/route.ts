@@ -6,6 +6,11 @@ import { fechaChileDe, limitesDiaChile, odooDateToISO, rangoChileParaOdoo } from
 import { verifyAuth } from '@/lib/apiAuth';
 import { diaParaConsultarOdoo } from '@/features/despacho/shared/diaDeOdoo';
 import { rendimientoPorPicker } from '@/features/picking/seguimiento/rendimiento';
+import {
+  atribuir, filasDeRegistro, indiceRegistro, opParaAtribuir, resumenAtribucion, traductorDeRegistro,
+} from '@/features/picking/seguimiento/atribucion';
+import { buscadorDeNombres, personaDeCuenta } from '@/features/picking/seguimiento/nombreDeCuenta';
+import { leerRegistro } from '@/lib/olasSheet';
 import { agruparPorDia } from '@/features/picking/planilla/diasPendientes';
 import { ESPECIALIDADES, especialidadDeOrigin } from '@/features/picking/seguimiento/especialidad';
 import { unidadesPorMovimiento, unidadesSonDudosas, type GrupoMoveLine } from '@/features/picking/seguimiento/unidadesDeOdoo';
@@ -316,6 +321,10 @@ const cachedDayPickings = unstable_cache(
   ['odoo-picking-day'],
   { revalidate: 30 },
 );
+
+// El registro de olas de un rango, para atribuir en Estadísticas (ver `seguimiento/atribucion.ts`).
+// Cinco minutos: la hoja cambia al registrar, y la pantalla pide el período y el anterior juntos.
+const registroCacheado = unstable_cache(leerRegistro, ['olas-registro'], { revalidate: 300 });
 
 // In-flight dedup adicional: cubre la ventana antes de que unstable_cache registre el
 // resultado (si dos requests idénticos llegan casi al mismo tiempo en la misma instancia lambda).
@@ -972,7 +981,11 @@ export async function POST(req: NextRequest) {
           // planilla con la que la jefatura paga el bono.
           // `origin` entra para poder repartir por ESPECIALIDAD: es de donde sale si el
           // movimiento fue de seco, chocolates o congelados. Ver `seguimiento/especialidad.ts`.
-          fields: ['id', 'user_id', 'date_done', 'user_assigned_date', 'batch_id', 'origin'],
+          // `scheduled_date`, `location_dest_id` y `partner_id` son para ATRIBUIR: el día del
+          // bloque y la tienda con que se busca la fila del registro de olas. No miden tiempo.
+          // Ver `seguimiento/atribucion.ts`.
+          fields: ['id', 'user_id', 'date_done', 'user_assigned_date', 'batch_id', 'origin',
+                   'scheduled_date', 'location_dest_id', 'partner_id'],
           limit: TOPE_PICKINGS, order: 'id asc',
         }],
       })) as Array<{
@@ -982,6 +995,9 @@ export async function POST(req: NextRequest) {
         user_assigned_date: string | false;
         batch_id: [number, string] | false;
         origin: string | false;
+        scheduled_date: string | false;
+        location_dest_id: [number, string] | false;
+        partner_id: [number, string] | false;
       }>;
 
       // El `not ilike 'AUDITORIA'` de arriba compara contra una palabra escrita a mano y deja
@@ -1063,9 +1079,13 @@ export async function POST(req: NextRequest) {
       //    ritmo real no estaba en ninguna de las dos. Fusionar acá también arregla los ritmos:
       //    se recalculan sobre la suma y no promediando dos promedios.
       const canonicos: Record<string, string> = {};
+      // `nombre_olas` es como la hoja de olas escribe a cada persona: hace falta para traducir el
+      // registro al nombre de la app. Ver `traductorDeRegistro`.
+      let tablaNombres: Array<{ display_name?: string | null; nombre_olas?: string | null }> = [];
       try {
         const { data } = await supabaseServer()
-          .from('picker_canonical_names').select('key, display_name');
+          .from('picker_canonical_names').select('key, display_name, nombre_olas');
+        tablaNombres = data ?? [];
         for (const r of data ?? []) {
           if (r.key && r.display_name) canonicos[String(r.key)] = String(r.display_name);
         }
@@ -1075,22 +1095,57 @@ export async function POST(req: NextRequest) {
         console.error('[picking_stats_range] nombres canónicos', e);
       }
 
-      // 4. La cuenta vive en `seguimiento/rendimiento.ts`, que es puro y está testeado. Acá solo
+      // 4. QUIÉN usó cada cuenta cada día: el registro de olas. La tabla de nombres guarda UN dueño
+      //    por cuenta —el de hoy—, y cuando una pistola cambia de manos el período entero pasaba al
+      //    dueño nuevo: el 30/11 Pickers 1 pasó a otra persona y noviembre completo se fue con
+      //    ella. Ver `seguimiento/atribucion.ts`. Siete días de margen a cada lado para el «día
+      //    vecino». Si la hoja no responde, todo cae en el dueño actual, que es como estaba antes:
+      //    peor, pero no vacío.
+      const correr = (iso: string, dias: number) => {
+        const [y, m, d] = iso.split('-').map(Number);
+        return new Date(Date.UTC(y, m - 1, d + dias)).toISOString().slice(0, 10);
+      };
+      let idx = indiceRegistro([]);
+      let registroOlas = false;
+      try {
+        idx = indiceRegistro(filasDeRegistro(
+          await registroCacheado(correr(dateFrom, -7), correr(dateTo, 7))));
+        registroOlas = true;
+      } catch (e) {
+        console.error('[picking_stats_range] registro de olas', e);
+      }
+      const buscar = buscadorDeNombres(canonicos);
+      const duenoActual = (cuenta: string) => personaDeCuenta(buscar, cuenta);
+      const traducir = traductorDeRegistro(tablaNombres);
+
+      // 5. La cuenta vive en `seguimiento/rendimiento.ts`, que es puro y está testeado. Acá solo
       //    se traduce la forma de Odoo a la suya. Ver el comentario de ese archivo: la versión que
       //    estaba acá medía desde `scheduled_date`, descartaba el 14% en silencio y dividía la
       //    suma de las que contó por el total de todas.
-      const crudas = pickings.map(p => {
+      //
+      //    Un movimiento repartido —congelados— entra una vez por persona, con su `peso`.
+      const crudas = pickings.flatMap(p => {
           const ml = mlByPicking[p.id];
-          return {
+          const origin = typeof p.origin === 'string' ? p.origin : '';
+          const base = {
             userId:   Array.isArray(p.user_id) ? p.user_id[0] : 0,
             userName: Array.isArray(p.user_id) ? p.user_id[1] : '',
             asignadoEn: p.user_assigned_date,
             validadoEn: p.date_done,
             tanda: Array.isArray(p.batch_id) ? p.batch_id[1] : null,
-            especialidad: especialidadDeOrigin(typeof p.origin === 'string' ? p.origin : null),
+            especialidad: especialidadDeOrigin(origin || null),
             units: ml?.units ?? 0,
             lines: ml?.lines ?? 0,
           };
+          if (!base.userName) return [base];
+          return atribuir(opParaAtribuir({
+            cuenta: base.userName, origin,
+            programado: p.scheduled_date, validado: p.date_done,
+            toLocation: Array.isArray(p.location_dest_id) ? p.location_dest_id[1] : '',
+            partner: Array.isArray(p.partner_id) ? p.partner_id[1] : '',
+            especialidad: base.especialidad,
+          }), idx, duenoActual)
+            .map(a => ({ ...base, persona: traducir(a.persona), peso: a.peso, via: a.via }));
         });
 
       const { filas, sinMedir, sinResponsable } = rendimientoPorPicker(crudas, canonicos);
@@ -1117,6 +1172,11 @@ export async function POST(req: NextRequest) {
         // Odoo no mandó la cantidad en ningún grupo: las unidades son ceros falsos y la pantalla
         // tiene que decirlo en vez de dibujarlos. Ver `unidadesDeOdoo.ts`.
         unidadesDudosas: unidadesSonDudosas(ml),
+        // De dónde salió cada persona: el registro de olas, la cuenta ese día, el reparto, el día
+        // vecino o el dueño actual. `registroOlas: false` = la hoja no respondió y todo es el dueño
+        // actual de cada cuenta. Ver `seguimiento/atribucion.ts`.
+        atribucion: resumenAtribucion(crudas),
+        registroOlas,
       });
     }
 
