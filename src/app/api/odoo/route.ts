@@ -722,6 +722,10 @@ export async function POST(req: NextRequest) {
       // aviso salió con una fila por movimiento. El agrupado vive en `diasPendientes.ts`, que
       // descarta cualquier clave que no tenga forma de día justamente para que, si esto se
       // vuelve a equivocar, el resultado quede vacío y se note.
+      //
+      // De este conjunto, el aviso cuenta solo lo que la Planilla puede registrar: lo que tiene
+      // sección. El domingo 29/11/2026 avisó por 11 «Abastecimiento de emergencia Black» con tanda
+      // y sin sección, y la Planilla de ese día estaba vacía. Ver `agruparPorDia`.
       const dias = agruparPorDia(movs.map(m => ({
         dia: typeof m.date_done === 'string' ? fechaChileDe(odooDateToISO(m.date_done) ?? '') : '',
         origin: typeof m.origin === 'string' ? m.origin : null,

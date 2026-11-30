@@ -28,6 +28,19 @@
 // 14/11 tuvo cero movimientos— y un aviso que aparece todos los lunes por un día que nunca tuvo
 // trabajo se deja de leer en una semana, y con él los que sí importan.
 //
+// ── «MOVIMIENTOS» SON LOS QUE LA PLANILLA PUEDE REGISTRAR, NO TODO LO QUE TUVO TANDA ──────────
+//
+// El domingo 29/11/2026 —fin de semana Black— SÍ se trabajó: 11 movimientos con tanda, todos
+// «Abastecimiento de emergencia Black <tienda>». Ninguno dice de qué sección es, así que la
+// Planilla no tiene celda para ellos. El aviso los contó igual y mandó a registrar un día que la
+// Planilla mostraba vacío —con las 34 tiendas del lunes, porque el calendario dobla el domingo—,
+// donde lo único que podía hacer «Registrar» era crear 105 filas vacías en la hoja del bono.
+//
+// Por eso `agruparPorDia` cuenta con la MISMA regla con la que se arma la Planilla,
+// `seccionDePlanilla`: si la Planilla no tiene nada que escribir ese día, no hay día pendiente.
+// El trabajo sin sección no desaparece por esto: tiene tanda, y lo que mide por tanda
+// (Estadísticas, la hoja «Tiempo Picking» del bono) lo sigue contando.
+//
 // ── EL UMBRAL DEL 80%, MEDIDO ─────────────────────────────────────────────────────────────────
 //
 // Un bloque nunca se llena al 100%: las filas de congelados y la de Falabella Full van vacías a
@@ -45,6 +58,8 @@
 // Entre el peor día sano (97%) y el día roto (25%) hay una distancia enorme. El umbral en 80%
 // cae en el medio con margen para los dos lados: deja pasar un día con varias tiendas sin carga
 // —cinco tiendas sin carga sobre 95 filas dan 84%— y atrapa cualquier registro a medias.
+
+import { seccionDePlanilla } from './seccionDePlanilla';
 
 /** Un día tal como aparece en la hoja, ya agrupado. */
 export interface DiaEnHoja {
@@ -130,12 +145,17 @@ export function detallePendiente(d: DiaPendiente): string {
 export interface MovimientoCrudo {
   /** El día local YA resuelto: `YYYY-MM-DD`. Ver la advertencia de abajo. */
   dia: string;
-  /** El `origin` de Odoo, de donde sale el código de tienda. */
+  /** El `origin` de Odoo, de donde salen la sección y el código de tienda. Sin sección, el
+   *  movimiento no cuenta: ver la cabecera. */
   origin?: string | null;
 }
 
 /**
  * Agrupa movimientos por día y cuenta tiendas distintas.
+ *
+ * Cuenta SOLO lo que tiene celda en la Planilla —Comida, Aseo, Hogar o Chocolates, según
+ * `seccionDePlanilla`—. Emergencias, Extra, Agregados, Solicitudes, congelados y auditorías no
+ * suman: un día que tuvo solo eso no tiene nada que registrar en la hoja de olas. Ver la cabecera.
  *
  * ── LA ADVERTENCIA QUE JUSTIFICA QUE ESTO SEA UNA FUNCIÓN ────────────────────────────────────
  *
@@ -159,6 +179,7 @@ export function agruparPorDia(movs: readonly MovimientoCrudo[]): DiaConTrabajo[]
   for (const m of movs) {
     const dia = String(m.dia ?? '').trim();
     if (!SOLO_DIA.test(dia)) continue;
+    if (!seccionDePlanilla(m.origin)) continue;   // sin celda en la Planilla: ver la cabecera
     let a = porDia.get(dia);
     if (!a) { a = { movimientos: 0, tiendas: new Set() }; porDia.set(dia, a); }
     a.movimientos++;

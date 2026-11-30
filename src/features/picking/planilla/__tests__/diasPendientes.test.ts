@@ -115,6 +115,48 @@ describe('detallePendiente', () => {
   });
 });
 
+// El domingo 29/11/2026, tal como lo devolvió Odoo: 11 movimientos con tanda, uno por tienda.
+const EMERGENCIAS_29_11 = [
+  '16PQA', '29CFL', '59EGN', '17MAI', '18FLO', '02SCL', '19SUB', '56PZA', '22LGN', '21NUC', '05LP',
+].map(cod => ({ dia: '2026-11-29', origin: `Abastecimiento de emergencia Black ${cod} 29/11/2026` }));
+
+describe('agruparPorDia: cuenta solo lo que la Planilla puede registrar', () => {
+  it('el domingo 29/11/2026 tuvo 11 emergencias con tanda y nada que registrar', () => {
+    // Antes daba «11 movimientos · 11 tiendas», y el aviso mandaba a un día que la Planilla
+    // mostraba vacío, donde «Registrar» solo podía crear 105 filas vacías en la hoja del bono.
+    expect(agruparPorDia(EMERGENCIAS_29_11)).toEqual([]);
+  });
+
+  it('un día normal cuenta sus secciones y deja afuera todo lo demás', () => {
+    const r = agruparPorDia([
+      { dia: '2026-11-04', origin: 'Abastecimiento Comida 41ANA 04/11/2026' },
+      { dia: '2026-11-04', origin: 'Abastecimiento Aseo 41ANA 04/11/2026' },
+      { dia: '2026-11-04', origin: 'Abastecimiento Chocolate 17MAI 04/11/2026' },
+      // Nada de esto tiene celda, y sus tiendas tampoco cuentan:
+      { dia: '2026-11-04', origin: 'Abastecimiento Congelados 41ANA 04/11/2026' },
+      { dia: '2026-11-04', origin: 'Abastecimiento Extra Comida 02SCL 04/11/2026' },
+      { dia: '2026-11-04', origin: 'Agregado Cheaf 27MCH 04/11/2026' },
+      { dia: '2026-11-04', origin: 'Solicitud de tienda 05LP' },
+      { dia: '2026-11-04', origin: 'AUDIOTORIA Abastecimiento Comida 53VAL 04/11/2026' },
+      { dia: '2026-11-04', origin: 'Abastecimiento de emergencia Black 16PQA 04/11/2026' },
+      { dia: '2026-11-04', origin: null },
+    ]);
+    expect(r).toEqual([{ fecha: '2026-11-04', movimientos: 3, tiendas: 2 }]);
+  });
+
+  it('el domingo de emergencias no avisa; el lunes con secciones sí', () => {
+    const conTrabajo = agruparPorDia([
+      ...EMERGENCIAS_29_11,
+      { dia: '2026-11-30', origin: 'Abastecimiento Comida 41ANA 30/11/2026' },
+      { dia: '2026-11-30', origin: 'Abastecimiento Hogar 42ANP 30/11/2026' },
+    ]);
+    const r = diasPendientes(conTrabajo, [], '2026-12-01');
+    expect(r).toEqual([
+      { fecha: '2026-11-30', motivo: 'sin-bloque', movimientos: 2, tiendas: 2 },
+    ]);
+  });
+});
+
 describe('agruparPorDia: el bug que mandó una fila por movimiento', () => {
   it('agrupa por día, no por movimiento', () => {
     const r = agruparPorDia([
@@ -145,9 +187,10 @@ describe('agruparPorDia: el bug que mandó una fila por movimiento', () => {
   });
 
   it('un origen sin código de tienda cuenta el movimiento pero no la tienda', () => {
-    // «Pack» y «Agregado» no llevan código. El trabajo existe; la tienda no se sabe.
+    // Tiene sección, así que tiene celda; la tienda no se sabe. (Hasta el 30/11/2026 este caso se
+    // probaba con «Pack», que no tiene sección y ya no cuenta: ver el bloque de abajo.)
     const r = agruparPorDia([
-      { dia: '2026-11-04', origin: 'Pack' },
+      { dia: '2026-11-04', origin: 'Abastecimiento Comida' },
       { dia: '2026-11-04', origin: 'Abastecimiento Comida 41ANA 04/11/2026' },
     ]);
     expect(r).toEqual([{ fecha: '2026-11-04', movimientos: 2, tiendas: 1 }]);
@@ -162,7 +205,11 @@ describe('agruparPorDia: el bug que mandó una fila por movimiento', () => {
   });
 
   it('del día más reciente al más viejo', () => {
-    const r = agruparPorDia([{ dia: '2026-11-02' }, { dia: '2026-11-13' }, { dia: '2026-11-06' }]);
+    const r = agruparPorDia([
+      { dia: '2026-11-02', origin: 'Abastecimiento Comida 41ANA' },
+      { dia: '2026-11-13', origin: 'Abastecimiento Aseo 05LP' },
+      { dia: '2026-11-06', origin: 'Abastecimiento Hogar 17MAI' },
+    ]);
     expect(r.map(d => d.fecha)).toEqual(['2026-11-13', '2026-11-06', '2026-11-02']);
   });
 
