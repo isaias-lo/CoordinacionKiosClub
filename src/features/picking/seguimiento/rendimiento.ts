@@ -35,6 +35,7 @@ import { duracionMinutos } from '../planilla/horasPlanilla';
 import { buscadorDeNombres, personaDeCuenta } from './nombreDeCuenta';
 import { minutosTrabajados, type OperacionConTanda } from './tandasDeTrabajo';
 import type { Especialidad } from './especialidad';
+import type { Via } from './atribucion';
 import type { PickerStatRow } from '../picking-types';
 
 /** Una operación de Odoo con lo mínimo para medir. Las fechas llegan como el naive UTC, o `false`. */
@@ -62,6 +63,16 @@ export interface OperacionCruda {
    *  tanda comparten el mismo lapso y contarlos por separado lo multiplica. Ver
    *  `tandasDeTrabajo.ts`, que es donde está medido. */
   tanda?: string | null;
+  /** La persona que dice el REGISTRO DE OLAS para esta cuenta ese día. Sin esto se usa el dueño
+   *  actual de la cuenta, que es el único que guarda `picker_canonical_names`: cuando una pistola
+   *  cambia de manos, el período entero pasaba al dueño nuevo. Ver `atribucion.ts`. */
+  persona?: string;
+  /** La parte del movimiento que le toca a esa persona: menos de 1 cuando se reparte entre varias
+   *  —congelados—. Los totales se multiplican por esto; el reloj NO: cada una trabajó el lapso
+   *  completo. Por defecto, 1. */
+  peso?: number;
+  /** Cómo se supo quién fue. Se cuenta por fila, para poder mostrarlo. */
+  via?: Via;
 }
 
 /** Lo que ya mostraba la pantalla, más sobre cuántas operaciones se calcularon los promedios. */
@@ -88,6 +99,8 @@ export interface RendimientoPicker extends PickerStatRow {
    * persona, y conviene que eso se vea: si no, el total sorprende al compararlo con Odoo.
    */
   cuentas: string[];
+  /** Cuántas operaciones entraron por cada vía de atribución (con su peso). Ver `atribucion.ts`. */
+  atribucion?: Partial<Record<Via, number>>;
 }
 
 export interface Rendimiento {
@@ -107,7 +120,11 @@ interface Acum {
   /** Las operaciones medidas, para sacar el tiempo POR TANDA al cerrar. No se suman minutos acá:
    *  tres pedidos de la misma tanda son un solo lapso de trabajo. Ver `tandasDeTrabajo.ts`. */
   medidas: OperacionConTanda[];
+  via: Partial<Record<Via, number>>;
 }
+
+/** Un decimal: con repartos, una persona puede llevarse media operación. */
+const unDecimal = (n: number) => Math.round(n * 10) / 10;
 
 /**
  * Las filas por PERSONA, con los totales sobre todo y los ritmos sobre lo medido.
@@ -142,27 +159,31 @@ export function rendimientoPorPicker(
     // La traducción NO es un acceso exacto al objeto: Odoo devuelve «Control Interno» donde la
     // tabla dice «control interno», y con la comparación exacta esa cuenta quedaba como una
     // persona aparte, con su propia fila. Ver `nombreDeCuenta.ts`.
-    const persona = personaDeCuenta(buscar, o.userName);
+    // La persona del registro de olas, si vino atribuida; si no, el dueño actual de la cuenta.
+    const persona = o.persona?.trim() || personaDeCuenta(buscar, o.userName);
+    const w = o.peso ?? 1;
     let u = porUsuario.get(persona);
     if (!u) {
       u = { name: persona, cuentas: new Set(), ops: 0, units: 0, lines: 0,
-            opsMedidas: 0, unitsMedidas: 0, lineasMedidas: 0, medidas: [] };
+            opsMedidas: 0, unitsMedidas: 0, lineasMedidas: 0, medidas: [], via: {} };
       porUsuario.set(persona, u);
     }
     u.cuentas.add(o.userName);
+    if (o.via) u.via[o.via] = (u.via[o.via] ?? 0) + w;
 
     // Totales: cuentan SIEMPRE, se haya podido medir el tiempo o no.
-    u.ops++;
-    u.units += o.units;
-    u.lines += o.lines;
+    u.ops += w;
+    u.units += o.units * w;
+    u.lines += o.lines * w;
 
     // `duracionMinutos` ya trunca los segundos, descarta los negativos y entiende el `false`
     // de Odoo. No hay techo: una operación larga es un dato.
     const min = duracionMinutos(o.asignadoEn, o.validadoEn);
-    if (min === null) { sinMedir++; continue; }
-    u.opsMedidas++;
-    u.unitsMedidas += o.units;
-    u.lineasMedidas += o.lines;
+    // Con peso: un movimiento repartido entre dos llega dos veces y es UNA operación sin medir.
+    if (min === null) { sinMedir += w; continue; }
+    u.opsMedidas += w;
+    u.unitsMedidas += o.units * w;
+    u.lineasMedidas += o.lines * w;
     // El tiempo NO se acumula acá. Se guarda la operación y al cerrar se mide por tanda: si se
     // sumara la duración de cada pedido, una tanda de tres se contaría tres veces.
     u.medidas.push({ tanda: o.tanda ?? null, asignadoEn: o.asignadoEn, validadoEn: o.validadoEn });
@@ -176,21 +197,24 @@ export function rendimientoPorPicker(
       return {
         name: u.name,
         cuentas: [...u.cuentas].sort(),
-        ops: u.ops,
-        opsMedidas: u.opsMedidas,
+        ops: unDecimal(u.ops),
+        opsMedidas: unDecimal(u.opsMedidas),
         tandas,
         tandasSolapadas,
         totalMinutesSumados: minutosSumados,
         units: Math.round(u.units),
-        lineCount: u.lines,
+        lineCount: Math.round(u.lines),
         totalMinutes: minutos,
         avgMinutesPerOp: u.opsMedidas > 0 ? Math.round(minutos / u.opsMedidas) : 0,
         avgSecondsPerLine: u.lineasMedidas > 0
           ? Math.round((minutos * 60) / u.lineasMedidas) : 0,
         cph: minutos > 0 ? Math.round((u.unitsMedidas / minutos) * 60) : 0,
+        ...(Object.keys(u.via).length
+          ? { atribucion: Object.fromEntries(Object.entries(u.via).map(([k, v]) => [k, unDecimal(v)])) }
+          : {}),
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
 
-  return { filas, sinMedir, sinResponsable };
+  return { filas, sinMedir: Math.round(sinMedir), sinResponsable };
 }
