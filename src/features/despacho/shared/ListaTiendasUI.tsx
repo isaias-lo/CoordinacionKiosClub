@@ -28,6 +28,7 @@ import { BarraAvance, ConteoPorTipo } from './TiendaAbierta';
 import { ChipTope } from './ChipTope';
 import { estadoTope, textoTope } from './topeTienda';
 import { PresenciaBadge } from './PresenciaBadge';
+import { useDiasConPendientes, BotonArmado, AvisoDiasAnteriores } from './ElegirDiaBodega';
 import { StoreProgressBar } from './StoreProgressBar';
 import type { ViendoInfo } from './usePresenciaTienda';
 import { chipFila, textoUnidadesDelDia, type EstadoLista, type FiltroLista, type ResumenDia, type TonoChip } from './listaTiendas';
@@ -376,20 +377,17 @@ export function UnidadesDelDia({ unidades }: { unidades: { letra: string; n: num
   );
 }
 
-/** «lun 6 oct»: el día de armado, corto para que quepa en la misma línea que el despacho. */
-function armadoCorto(iso: string): string {
-  const d = new Date(`${iso}T12:00:00`);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString('es-CL', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/[.,]/g, '');
-}
-
 /**
  * Armado, despacho y (en RM/Costa) los grupos, en una sola línea. Antes eran dos columnas con
  * la fecha larga, y en el teléfono RM|Costa bajaba a una fila propia.
  */
-export function FechasBodega({ armado, despacho, min, onDespacho, registrado, children }: {
+export function FechasBodega({ armado, despacho, min, onDespacho, registrado, ruta, esDeEstaBodega, children }: {
   /** Día de armado, `AAAA-MM-DD`. */
   armado: string;
+  /** La página de esta bodega (`/despacho/regiones`, `/despacho/santiago`), para cambiar de día. */
+  ruta: string;
+  /** Si un código de tienda es de esta bodega: los pendientes de la otra no se muestran acá. */
+  esDeEstaBodega: (cod: string) => boolean;
   despacho: string;
   min: string;
   onDespacho: (fecha: string) => void;
@@ -397,12 +395,12 @@ export function FechasBodega({ armado, despacho, min, onDespacho, registrado, ch
   /** A la derecha: el selector RM|Costa. */
   children?: ReactNode;
 }) {
+  // «Armado» abre los días con algo sin pesar (pedido del 01/12/2026). Ver `ElegirDiaBodega.tsx`.
+  const dias = useDiasConPendientes(esDeEstaBodega);
   return (
+    <>
     <div className="bg-card border-b border-border px-3 py-1.5 flex items-center gap-3 flex-shrink-0">
-      <span className="flex flex-col leading-tight">
-        <span className="text-rotulo font-bold uppercase text-text-sub">Armado</span>
-        <span className="text-apoyo text-text-2 whitespace-nowrap">{armadoCorto(armado)}</span>
-      </span>
+      <BotonArmado armado={armado} ruta={ruta} dias={dias} />
       <label className="flex flex-col leading-tight">
         <span className="text-rotulo font-bold uppercase text-text-sub">Despacho</span>
         <input type="date" value={despacho} min={min} onChange={e => onDespacho(e.target.value)}
@@ -415,6 +413,8 @@ export function FechasBodega({ armado, despacho, min, onDespacho, registrado, ch
         </span>
       )}
     </div>
+    <AvisoDiasAnteriores armado={armado} ruta={ruta} dias={dias} />
+    </>
   );
 }
 
