@@ -2760,6 +2760,7 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
             `usePlegarCabecera`). En escritorio quedan siempre. */}
         <div ref={refCabecera} className={`flex-shrink-0 ${cabeceraPlegada ? 'max-lg:hidden' : ''}`}>
         <FechasBodega armado={_localDate} despacho={fechaDespacho} min={_localDate} registrado={!!registrado}
+          ruta="/despacho/regiones" esDeEstaBodega={isRegionesCod}
           onDespacho={fecha => dispatch({ type: 'SET_FECHA_DESPACHO', payload: fecha })} />
 
         {/* Search */}

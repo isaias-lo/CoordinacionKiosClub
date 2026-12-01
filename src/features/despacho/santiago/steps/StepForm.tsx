@@ -129,6 +129,8 @@ import { AVISO_ERROR, AVISO_OK, AVISO_ESPERA } from '../../shared/colorAviso';
 const todayKey = diaDeTrabajoActual();
 /** El día lo eligió alguien (no es una pestaña que quedó abierta). Ver `diaDeTrabajoActual`. */
 const diaElegido = diaDeTrabajoEsDeliberado();
+/** Si una tienda es de RM/Costa: los pendientes de días anteriores de Nacional no se ofrecen acá. */
+const esTiendaSantiago = (cod: string): boolean => !!getTiendaSantiagoByCod(cod);
 const EXTRA_KEY   = `calExtraSANT_${todayKey}`;
 const REMOVED_KEY = `calRemovedSANT_${todayKey}`;
 
@@ -3417,6 +3419,7 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
             `usePlegarCabecera`). En escritorio quedan siempre. Igual que Regiones. */}
         <div ref={refCabecera} className={`flex-shrink-0 ${cabeceraPlegada ? 'max-lg:hidden' : ''}`}>
         <FechasBodega armado={todayKey} despacho={santiagoFechaDespacho} min={todayKey} registrado={!!state.registrado}
+          ruta="/despacho/santiago" esDeEstaBodega={esTiendaSantiago}
           onDespacho={fecha => dispatch({ type: 'SET_FECHA_DESPACHO', payload: fecha })}>
           {/* RM / Costa junto a las fechas: antes ocupaban una fila entera bajo el buscador. Al
               menos uno queda siempre elegido. */}

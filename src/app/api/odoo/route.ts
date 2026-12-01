@@ -11,7 +11,7 @@ import {
 } from '@/features/picking/seguimiento/atribucion';
 import { buscadorDeNombres, personaDeCuenta } from '@/features/picking/seguimiento/nombreDeCuenta';
 import { leerRegistro } from '@/lib/olasSheet';
-import { agruparPorDia } from '@/features/picking/planilla/diasPendientes';
+import { agruparPorDia, movimientosDelAviso, type FilaOdooAviso } from '@/features/picking/planilla/diasPendientes';
 import { ESPECIALIDADES, especialidadDeOrigin } from '@/features/picking/seguimiento/especialidad';
 import { unidadesPorMovimiento, unidadesSonDudosas, type GrupoMoveLine } from '@/features/picking/seguimiento/unidadesDeOdoo';
 import { agruparAperturas, esApertura, esAuditoria, type MovimientoApertura } from '@/features/despacho/shared/aperturaOdoo';
@@ -718,31 +718,26 @@ export async function POST(req: NextRequest) {
 
       // El MISMO conjunto que mide Estadísticas y que usa la planilla del bono: lo define el
       // tipo de operación, no el texto del origen. Ver el comentario de `picking_stats_range`.
+      //
+      // Pero por día PROGRAMADO, que es el de la Planilla, y no por día de validación: una
+      // apertura programada el viernes y validada el sábado hacía avisar ese sábado (62PLD, 31/10).
+      // Ver la cabecera de `diasPendientes.ts`.
       const movs = (await odooRpc(url, {
         service: 'object', method: 'execute_kw',
         args: [db, uid, apiKey, 'stock.picking', 'search_read', [[
           ['state', '=', 'done'],
-          ['date_done', '>=', rango.desde],
-          ['date_done', '<',  rango.hasta],
+          ['scheduled_date', '>=', rango.desde],
+          ['scheduled_date', '<',  rango.hasta],
           ['picking_type_id.sequence_code', '=', 'DT'],
           ['origin', 'not ilike', 'AUDITORIA'],
           ['batch_id', '!=', false],
-        ]], { fields: ['origin', 'date_done'], limit: 8000 }],
-      })) as Array<{ origin: string | false; date_done: string | false }>;
+        ]], { fields: ['origin', 'scheduled_date'], limit: 8000 }],
+      })) as FilaOdooAviso[];
 
-      // `fechaChileDe` y NO `odooDateToISO`: la segunda devuelve la marca de tiempo entera
-      // («2026-11-04T13:19:46Z»), no un día. Con ella cada movimiento fue su propio «día» y el
-      // aviso salió con una fila por movimiento. El agrupado vive en `diasPendientes.ts`, que
-      // descarta cualquier clave que no tenga forma de día justamente para que, si esto se
-      // vuelve a equivocar, el resultado quede vacío y se note.
-      //
       // De este conjunto, el aviso cuenta solo lo que la Planilla puede registrar: lo que tiene
       // sección. El domingo 29/11/2026 avisó por 11 «Abastecimiento de emergencia Black» con tanda
       // y sin sección, y la Planilla de ese día estaba vacía. Ver `agruparPorDia`.
-      const dias = agruparPorDia(movs.map(m => ({
-        dia: typeof m.date_done === 'string' ? fechaChileDe(odooDateToISO(m.date_done) ?? '') : '',
-        origin: typeof m.origin === 'string' ? m.origin : null,
-      })));
+      const dias = agruparPorDia(movimientosDelAviso(movs));
 
       return NextResponse.json({ ok: true, dias });
     }
