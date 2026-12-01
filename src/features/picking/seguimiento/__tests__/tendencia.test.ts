@@ -2,45 +2,66 @@ import { describe, it, expect } from 'vitest';
 import { compararPeriodos, periodoAnterior, resumen } from '../tendencia';
 import type { RendimientoPicker } from '../rendimiento';
 
+// La flecha compara SKU POR HORA desde el 01/12/2026 —la misma métrica con la que se ordena la
+// tabla—. Ver el encabezado de `tendencia.ts`.
 function fila(p: Partial<RendimientoPicker> = {}): RendimientoPicker {
   return {
     name: 'Cristobal Labra', cuentas: ['Pickers 15'],
     ops: 20, opsMedidas: 20, tandas: 8, tandasSolapadas: 0, totalMinutesSumados: 600,
     units: 2000, lineCount: 200,
-    totalMinutes: 600, avgMinutesPerOp: 30, avgSecondsPerLine: 180, cph: 200, ...p,
+    totalMinutes: 600, avgMinutesPerOp: 30, avgSecondsPerLine: 180, cph: 200, lph: 60, ...p,
   };
 }
 
 describe('compararPeriodos: la dirección', () => {
-  it('sube cuando el CPH crece más que el umbral', () => {
-    const [t] = compararPeriodos([fila({ cph: 240 })], [fila({ cph: 200 })]);
+  it('sube cuando los SKU por hora crecen más que el umbral', () => {
+    const [t] = compararPeriodos([fila({ lph: 72 })], [fila({ lph: 60 })]);
     expect(t.direccion).toBe('sube');
-    expect(t.deltaCph).toBe(20);
+    expect(t.delta).toBe(20);
   });
 
-  it('baja cuando cae más que el umbral', () => {
-    const [t] = compararPeriodos([fila({ cph: 150 })], [fila({ cph: 200 })]);
+  it('baja cuando caen más que el umbral', () => {
+    const [t] = compararPeriodos([fila({ lph: 45 })], [fila({ lph: 60 })]);
     expect(t.direccion).toBe('baja');
-    expect(t.deltaCph).toBe(-25);
+    expect(t.delta).toBe(-25);
   });
 
   it('una diferencia chica es IGUAL, no una flecha', () => {
     // Sin umbral nadie quedaría nunca igual y el tablero sería todo alarmas que no significan
     // nada: un 2% es qué tiendas le tocaron esa semana, no su ritmo.
-    const [t] = compararPeriodos([fila({ cph: 204 })], [fila({ cph: 200 })]);
+    const [t] = compararPeriodos([fila({ lph: 61.2 })], [fila({ lph: 60 })]);
     expect(t.direccion).toBe('igual');
-    expect(t.deltaCph).toBe(2);
+    expect(t.delta).toBe(2);
   });
 
   it('el umbral se puede mover', () => {
-    const arriba = compararPeriodos([fila({ cph: 204 })], [fila({ cph: 200 })], { umbralPct: 1 });
+    const arriba = compararPeriodos([fila({ lph: 61.2 })], [fila({ lph: 60 })], { umbralPct: 1 });
     expect(arriba[0].direccion).toBe('sube');
   });
 
   it('justo en el umbral todavía es igual', () => {
-    const [t] = compararPeriodos([fila({ cph: 210 })], [fila({ cph: 200 })], { umbralPct: 5 });
-    expect(t.deltaCph).toBe(5);
+    const [t] = compararPeriodos([fila({ lph: 63 })], [fila({ lph: 60 })], { umbralPct: 5 });
+    expect(t.delta).toBe(5);
     expect(t.direccion).toBe('sube');   // 5 no es «< 5»
+  });
+});
+
+describe('compararPeriodos: mide SKU por hora, no unidades por hora', () => {
+  it('si los SKU por hora bajan, la flecha baja aunque las unidades por hora suban', () => {
+    // Le tocaron tiendas de líneas grandes: más unidades por hora sin trabajar más rápido. Con
+    // la flecha en u/h subía, y la tabla —ordenada por SKU por hora— lo bajaba de puesto.
+    const [t] = compararPeriodos([fila({ lph: 54, cph: 260 })], [fila({ lph: 60, cph: 200 })]);
+    expect(t.direccion).toBe('baja');
+    expect(t.delta).toBe(-10);
+  });
+
+  it('una fila guardada antes de `lph` se compara con su tiempo por SKU', () => {
+    // El período anterior viene del cache: 60 segundos por SKU son 60 SKU por hora.
+    const previo = fila({ avgSecondsPerLine: 60 });
+    delete (previo as Partial<RendimientoPicker>).lph;
+    const [t] = compararPeriodos([fila({ lph: 72 })], [previo]);
+    expect(t.delta).toBe(20);
+    expect(t.direccion).toBe('sube');
   });
 });
 
@@ -48,27 +69,27 @@ describe('compararPeriodos: cuándo NO se puede decir nada', () => {
   it('con muy pocas operaciones medidas no se compara, y se explica', () => {
     // Un −60% calculado sobre 2 operaciones mide la muestra, no a la persona, y alguien lo va a
     // leer como un problema de desempeño.
-    const [t] = compararPeriodos([fila({ opsMedidas: 2, cph: 80 })], [fila({ cph: 200 })]);
+    const [t] = compararPeriodos([fila({ opsMedidas: 2, lph: 24 })], [fila({ lph: 60 })]);
     expect(t.direccion).toBe('sin-datos');
-    expect(t.deltaCph).toBeNull();
+    expect(t.delta).toBeNull();
     expect(t.motivo).toContain('pocas operaciones');
   });
 
   it('el mínimo aplica a los DOS períodos', () => {
-    const [t] = compararPeriodos([fila({ cph: 200 })], [fila({ opsMedidas: 1, cph: 80 })]);
+    const [t] = compararPeriodos([fila({ lph: 60 })], [fila({ opsMedidas: 1, lph: 24 })]);
     expect(t.direccion).toBe('sin-datos');
   });
 
   it('sin ritmo en el período anterior no hay con qué dividir', () => {
-    const [t] = compararPeriodos([fila({ cph: 200 })], [fila({ cph: 0 })]);
+    const [t] = compararPeriodos([fila({ lph: 60 })], [fila({ lph: 0 })]);
     expect(t.direccion).toBe('sin-datos');
-    expect(t.deltaCph).toBeNull();
+    expect(t.delta).toBeNull();
   });
 
   it('quien no estaba antes sale como nuevo, no como una subida infinita', () => {
     const [t] = compararPeriodos([fila()], []);
     expect(t.direccion).toBe('nuevo');
-    expect(t.deltaCph).toBeNull();
+    expect(t.delta).toBeNull();
     expect(t.previo).toBeNull();
   });
 
@@ -103,8 +124,8 @@ describe('compararPeriodos: el orden', () => {
 describe('resumen', () => {
   it('cuenta cuántos hay en cada dirección', () => {
     const t = compararPeriodos(
-      [fila({ name: 'A', cph: 300 }), fila({ name: 'B', cph: 100 }), fila({ name: 'C', cph: 202 })],
-      [fila({ name: 'A', cph: 200 }), fila({ name: 'B', cph: 200 }), fila({ name: 'C', cph: 200 })]);
+      [fila({ name: 'A', lph: 90 }), fila({ name: 'B', lph: 30 }), fila({ name: 'C', lph: 60.6 })],
+      [fila({ name: 'A', lph: 60 }), fila({ name: 'B', lph: 60 }), fila({ name: 'C', lph: 60 })]);
     expect(resumen(t)).toEqual({ sube: 1, baja: 1, igual: 1, nuevo: 0, 'sin-datos': 0 });
   });
 });

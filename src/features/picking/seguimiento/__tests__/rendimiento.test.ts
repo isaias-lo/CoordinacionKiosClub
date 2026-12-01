@@ -68,6 +68,15 @@ describe('rendimientoPorPicker: los ritmos se calculan sobre lo medido', () => {
     expect(filas[0].units).toBe(1000);              // y las 1000 unidades
     expect(filas[0].avgSecondsPerLine).toBe(360);   // 60 min × 60 / 10 líneas medidas
     expect(filas[0].cph).toBe(100);                 // 100 unidades medidas en 1 h
+    expect(filas[0].lph).toBe(10);                  // 10 líneas medidas en 1 h, no 100
+  });
+
+  it('los SKU por hora salen exactos, sin el redondeo del tiempo por SKU', () => {
+    // 140 líneas en 2 h son 70 por hora. El tiempo por SKU, 51,4 s, se guarda como 51, y sacar
+    // el ritmo de ahí daría 3.600 / 51 = 70,6 → 71: un puesto de diferencia en un empate.
+    const { filas } = rendimientoPorPicker([op({ lines: 140, units: 1400, validadoEn: '2026-11-03 13:00:00' })]);
+    expect(filas[0].avgSecondsPerLine).toBe(51);
+    expect(filas[0].lph).toBe(70);
   });
 
   it('sin ninguna operación medida, los ritmos son 0 y no NaN ni Infinity', () => {
@@ -75,6 +84,7 @@ describe('rendimientoPorPicker: los ritmos se calculan sobre lo medido', () => {
     expect(filas[0].avgMinutesPerOp).toBe(0);
     expect(filas[0].avgSecondsPerLine).toBe(0);
     expect(filas[0].cph).toBe(0);
+    expect(filas[0].lph).toBe(0);
   });
 });
 

@@ -8,7 +8,7 @@ import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { PickerStatRow } from '../picking-types';
 import {
   rangoDe, periodoDe, totales, unidadesPorOp, miles, textoMinutos, textoSegundos, textoRango, type Periodo,
-  diaLocal, mismoDia,
+  diaLocal, mismoDia, skuPorHora, type Totales,
 } from './estadisticas';
 import { compararPeriodos, resumen, type Direccion, type Tendencia } from './tendencia';
 import { textoCuentasFuera } from './filtroPickers';
@@ -16,33 +16,47 @@ import { ESPECIALIDADES, NOMBRE_ESPECIALIDAD, type Especialidad } from './especi
 import { buscadorDeNombres } from './nombreDeCuenta';
 import { desacuerdoConLaPlanilla, explicacionDesacuerdo } from './desacuerdoPlanilla';
 import type { RendimientoPicker } from './rendimiento';
-
-type Orden = 'name' | 'ops' | 'lineCount' | 'units' | 'porOp' | 'avgMinutesPerOp'
-  | 'avgSecondsPerLine' | 'totalMinutes' | 'cph';
+import { chipsDeAtribucion, ordenarConPuestos, textoOperaciones, type Orden } from './puestosTabla';
 
 /** `132.2` a partir de los minutos. Una hora con decimal es como la jefatura lee el tiempo. */
 const textoHoras = (min: number): string =>
   min > 0 ? (min / 60).toLocaleString('es-CL', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : '—';
 
-const valor = (r: PickerStatRow, o: Orden): number | string =>
-  o === 'porOp' ? unidadesPorOp(r) : r[o];
-
-const COLUMNAS: { key: Orden; label: string; hint: string; celda: (r: PickerStatRow) => string }[] = [
-  { key: 'ops', label: 'OPERACIONES', hint: 'Operaciones completadas', celda: r => miles(r.ops) },
-  { key: 'lineCount', label: 'SKU', hint: 'Líneas o SKU escaneados en el período', celda: r => miles(r.lineCount) },
-  { key: 'units', label: 'UNIDADES', hint: 'Unidades movidas', celda: r => miles(r.units) },
-  { key: 'porOp', label: 'PROM. / OP.', hint: 'Unidades promedio por operación', celda: r => miles(unidadesPorOp(r)) },
-  { key: 'avgMinutesPerOp', label: 'T. PROM. / PEDIDO', hint: 'Tiempo promedio por pedido completo', celda: r => textoMinutos(r.avgMinutesPerOp) },
-  { key: 'avgSecondsPerLine', label: 'T. PROM. / SKU', hint: 'Tiempo promedio entre pistolazos, en minutos:segundos (1:30 es un minuto y medio)', celda: r => textoSegundos(r.avgSecondsPerLine) },
+// El orden de las columnas es el del mockup aprobado el 01/12/2026: primero la métrica con la que
+// se ordena y los dos ritmos que la acompañan, después los volúmenes, al final el tiempo. Cada
+// columna trae su total para que la fila de abajo no se desarme si el orden vuelve a cambiar.
+const COLUMNAS: {
+  key: Exclude<Orden, 'name'>; label: string; hint: string;
+  celda: (r: PickerStatRow) => string; total: (t: Totales) => string;
+  /** La métrica con la que se ordena: va resaltada. */
+  metrica?: boolean;
+}[] = [
+  // SKU por hora, decidida con el coordinador sobre el mockup del 01/12/2026: una persona varía
+  // 16% de un día a otro en SKU por hora y 42% en unidades por hora, porque las unidades dependen
+  // del surtido que le tocó. Ver el encabezado de `tendencia.ts`.
+  { key: 'lph', label: 'SKU / HORA', metrica: true,
+    hint: 'SKU por hora: líneas pickeadas por hora de reloj, sobre las operaciones con hora de asignación. Es la métrica con la que se ordena: casi no depende de cuántas unidades traía cada línea.',
+    celda: r => (skuPorHora(r) > 0 ? miles(skuPorHora(r)) : '—'),
+    total: t => (t.lph > 0 ? miles(t.lph) : '—') },
+  { key: 'avgSecondsPerLine', label: 'T. PROM. / SKU', hint: 'Tiempo promedio entre pistolazos, en minutos:segundos (1:30 es un minuto y medio). Es la misma medida que SKU por hora, al revés.',
+    celda: r => textoSegundos(r.avgSecondsPerLine), total: t => textoSegundos(t.segPorSku) },
+  // Es la «CPH_Real» de la planilla del bono. Antes del 01/12/2026 era la métrica de la flecha.
+  { key: 'cph', label: 'U / HORA',
+    hint: 'Unidades por hora de reloj: la misma «CPH_Real» con la que se paga el bono. Depende de cuántas unidades traía cada línea, así que compara surtidos además de personas.',
+    celda: r => miles(r.cph), total: t => miles(t.cph) },
+  { key: 'ops', label: 'OPERACIONES', hint: 'Operaciones completadas',
+    celda: r => miles(r.ops), total: t => miles(t.ops) },
+  { key: 'lineCount', label: 'SKU', hint: 'Líneas o SKU escaneados en el período',
+    celda: r => miles(r.lineCount), total: t => miles(t.sku) },
+  { key: 'units', label: 'UNIDADES', hint: 'Unidades movidas',
+    celda: r => miles(r.units), total: t => miles(t.unidades) },
+  { key: 'porOp', label: 'PROM. / OP.', hint: 'Unidades promedio por operación',
+    celda: r => miles(unidadesPorOp(r)), total: t => miles(t.unidadesPorOp) },
+  { key: 'avgMinutesPerOp', label: 'T. PROM. / PEDIDO', hint: 'Tiempo promedio por pedido completo',
+    celda: r => textoMinutos(r.avgMinutesPerOp), total: t => textoMinutos(t.minPorPedido) },
   { key: 'totalMinutes', label: 'HORAS',
     hint: 'Horas de RELOJ: cada tanda se cuenta una vez y los lapsos que se pisan se unen. Donde dice «planilla», la hoja del bono cuenta otro número porque los suma en vez de unirlos.',
-    celda: r => textoHoras(r.totalMinutes) },
-  // La métrica de productividad. El sistema la calculaba desde siempre para la flecha de
-  // tendencia y nunca la mostró: es la única columna que compara justo a quien hizo 154
-  // operaciones chicas con quien hizo 51 grandes. Es la «CPH_Real» de la planilla del bono.
-  { key: 'cph', label: 'U / HORA',
-    hint: 'Unidades por hora. Es la métrica de productividad, y la misma «CPH_Real» con la que se paga el bono — calculada sobre las horas de reloj.',
-    celda: r => miles(r.cph) },
+    celda: r => textoHoras(r.totalMinutes), total: t => textoHoras(t.minutos) },
 ];
 
 interface Props {
@@ -79,6 +93,9 @@ interface Props {
    *  muestra estas: las operaciones, las unidades Y las horas de esa especialidad, no un
    *  recorte del total. Ver `especialidad.ts`. */
   porEspecialidad?: Record<string, PickerStatRow[]>;
+  /** Si la hoja de olas respondió. `false` = los nombres son los dueños ACTUALES de cada cuenta,
+   *  no los del registro, y hay que decirlo. Ausente en los cache viejos: no se avisa. */
+  registroOlas?: boolean;
 }
 
 /**
@@ -99,7 +116,7 @@ function useHoy(): Date {
 
 export function VistaEstadisticas({
   rows: rowsTodas, rowsPrevio, canonicalNames, desde, hasta, onPeriodo, onActualizar, onImprimir, cargando, hayDatos, actualizado, error, sinOdoo,
-  sinMedir, truncado, unidadesDudosas, fueraDeLista, onAbrirConfig, porEspecialidad,
+  sinMedir, truncado, unidadesDudosas, fueraDeLista, onAbrirConfig, porEspecialidad, registroOlas,
 }: Props) {
   /** Qué especialidad se está mirando. `todas` junta el trabajo de cada persona en una fila,
    *  que es lo que se veía siempre. */
@@ -111,7 +128,8 @@ export function VistaEstadisticas({
   const [eligiendo, setEligiendo] = useState(false);
   const [d1, setD1] = useState(desde);
   const [d2, setD2] = useState(hasta);
-  const [orden, setOrden] = useState<Orden>('units');
+  // Parte ordenada por SKU por hora, la métrica decidida el 01/12/2026. Era «unidades».
+  const [orden, setOrden] = useState<Orden>('lph');
   const [asc, setAsc] = useState(false);
   /** El panel de barras ocupa 420 px fijos y repite lo que «Unidades» ya dice, ordenada igual.
    *  Cerrarlo le da el ancho completo a la tabla, que es donde están las siete columnas. */
@@ -133,11 +151,9 @@ export function VistaEstadisticas({
     return m;
   }, [porEspecialidad]);
 
-  const ordenadas = useMemo(() => [...rows].sort((a, b) => {
-    const x = valor(a, orden), y = valor(b, orden);
-    const c = typeof x === 'string' ? x.localeCompare(String(y)) : x - (y as number);
-    return asc ? c : -c;
-  }), [rows, orden, asc]);
+  // Ordenando por un ritmo, quien tiene pocas operaciones queda abajo y sin puesto; los empates
+  // comparten puesto. Ver `puestosTabla.ts`.
+  const tabla = useMemo(() => ordenarConPuestos(rows, orden, asc), [rows, orden, asc]);
   const porUnidades = useMemo(() => [...rows].sort((a, b) => b.units - a.units), [rows]);
   const t = useMemo(() => totales(rows), [rows]);
   const max = porUnidades[0]?.units || 1;
@@ -162,8 +178,8 @@ export function VistaEstadisticas({
     if (o === orden) setAsc(v => !v);
     else { setOrden(o); setAsc(o === 'name'); }
   };
-  const encabezado = (o: Orden, label: ReactNode, hint: string, derecha = true) => (
-    <th className={derecha ? 'r' : undefined} title={hint}
+  const encabezado = (o: Orden, label: ReactNode, hint: string, derecha = true, clase = '') => (
+    <th className={[derecha ? 'r' : '', clase].filter(Boolean).join(' ') || undefined} title={hint}
       aria-sort={orden === o ? (asc ? 'ascending' : 'descending') : 'none'}>
       <button type="button" className="pk-orden" onClick={() => ordenar(o)}>
         {label}{orden === o && <span className="f" aria-hidden="true">{asc ? '▲' : '▼'}</span>}
@@ -176,6 +192,67 @@ export function VistaEstadisticas({
     if (r.desde !== desde || r.hasta !== hasta) onPeriodo(r.desde, r.hasta);
   };
   const sinConexion = !!sinOdoo;
+
+  /** Una fila de la tabla. `puesto` en `null` = queda abajo, sin número: ver `puestosTabla.ts`. */
+  const filaPicker = (r: PickerStatRow, puesto: number | null) => {
+    // Las cuentas de Odoo de la fila. Una guardada antes del #788 se llama como la cuenta y no
+    // trae `cuentas`: para esa, la cuenta es su propio nombre.
+    const cuentas = r.cuentas?.length ? r.cuentas.join(' + ') : (buscarNombre(r.name) ? r.name : '');
+    const chips = chipsDeAtribucion(r.atribucion);
+    // Los tres primeros puestos se marcan por su NÚMERO y no por la posición de la fila: con un
+    // empate en el segundo, la cuarta fila también es un segundo puesto.
+    const marca = puesto === null ? ' vacio' : puesto === 1 ? ' p1' : puesto <= 3 ? ' p3' : '';
+    return (
+      <tr key={r.name} className={puesto === null ? 'pk-sin-puesto' : undefined}>
+        <td className="pk-picker">
+          {/* El puesto en la columna por la que está ordenada la tabla. Se recalcula al cambiar
+              de columna a propósito: ordenar por u/hora da otro ranking que ordenar por
+              unidades, y esa es la gracia. */}
+          <span className={`pk-puesto${marca}`} aria-hidden="true">{puesto ?? ''}</span>
+          <b style={{ fontWeight: 600 }}>{nombre(r)}</b>
+          {/* La etiqueta de lo que se está mirando va encendida y las otras apagadas: así se lee
+              que esta fila es «la parte de congelados de Flores» y no todo Flores. */}
+          {(espsDe.get(r.name) ?? []).map(e => (
+            <span key={e} className={`pk-tag ${e}${esp === e ? ' on' : ''}${esp !== 'todas' && esp !== e ? ' off' : ''}`}>
+              {NOMBRE_ESPECIALIDAD[e].toLowerCase()}
+            </span>
+          ))}
+          {/* De dónde salió el nombre: desde el #838 la persona sale del registro de olas, y
+              cuando no hay fila exacta se usa otra vía. Tiene que verse cuál, o un nombre puesto
+              «por la cuenta» se lee igual de firme que uno de la hoja. */}
+          {(cuentas || chips.length > 0) && (
+            <div className="pk-origen">
+              {cuentas && <span>{cuentas}</span>}
+              {chips.map(c => (
+                <span key={c.via} className={`pk-via ${c.via}`} title={c.ayuda}>
+                  {c.texto} {textoOperaciones(c.n)}
+                </span>
+              ))}
+            </div>
+          )}
+        </td>
+        {COLUMNAS.map(c => {
+          // El número de la hoja del bono va DEBAJO del de reloj, y solo en las filas donde se
+          // separan: repetirlo en las que coinciden es ruido que esconde las que importan. Ver
+          // `desacuerdoPlanilla.ts`.
+          const d = c.key === 'totalMinutes' || c.key === 'cph' ? desacuerdoConLaPlanilla(r) : null;
+          return (
+            <td key={c.key} className={`pk-n${c.metrica && puesto !== null ? ' pk-prin' : ''}`}>
+              {c.celda(r)}
+              {d && (
+                <span className="pk-plan" title={explicacionDesacuerdo(d)}>
+                  planilla {c.key === 'totalMinutes' ? textoHoras(d.minutos) : miles(d.cph)}
+                </span>
+              )}
+            </td>
+          );
+        })}
+        {porNombre && (
+          <td className="pk-n"><Flecha t={porNombre.get(nombre(r))} /></td>
+        )}
+      </tr>
+    );
+  };
 
   return (
     <main className="pk-main pk-seguimiento" aria-label="Estadísticas de pickers">
@@ -242,7 +319,7 @@ export function VistaEstadisticas({
             ))}
           </div>
         )}
-        <div className="pk-kpis cinco">
+        <div className="pk-kpis seis">
           <div className="pk-kpi"><span className="l">Operaciones</span><span className="v">{miles(t.ops)}</span></div>
           <div className="pk-kpi"><span className="l">SKU distintos</span><span className="v">{miles(t.sku)}</span></div>
           <div className="pk-kpi"><span className="l">Unidades</span><span className="v">{miles(t.unidades)}</span></div>
@@ -251,6 +328,10 @@ export function VistaEstadisticas({
           {/* La métrica de productividad del período, al lado de los volúmenes. */}
           <div className="pk-kpi"><span className="l">Unidades por hora</span>
             <span className="v">{t.cph > 0 ? <>{miles(t.cph)} <small>u/h</small></> : '—'}</span></div>
+          {/* La métrica con la que se ordena, resaltada igual que su columna. Sale del mismo
+              cálculo que la columna, así que no se contradicen. Ver `skuPorHoraDelPeriodo`. */}
+          <div className="pk-kpi metrica"><span className="l">SKU por hora</span>
+            <span className="v">{t.lph > 0 ? <>{miles(t.lph)} <small>SKU/h</small></> : '—'}</span></div>
         </div>
       </div>
 
@@ -299,6 +380,17 @@ export function VistaEstadisticas({
         {sinOdoo && (
           <div className="pk-alert warn" role="status"><span><b>{sinOdoo.titulo}</b> {sinOdoo.detalle}</span></div>
         )}
+        {registroOlas === false && (
+          // Sin la hoja, cada cuenta va a su dueño ACTUAL: es como estaba antes del #838, y es
+          // justo lo que mandó noviembre entero de Pickers 1 a quien la recibió el 30/11. Los
+          // números se ven creíbles, así que hay que decirlo. Ver `atribucion.ts`.
+          <div className="pk-alert warn" role="status"><span>
+            <b>La hoja de olas no respondió.</b>{' '}
+            Los nombres son los dueños actuales de cada cuenta, no los del registro: si una pistola
+            cambió de manos en el período, su trabajo puede estar en otra persona.
+            «Actualizar datos» lo vuelve a intentar.
+          </span></div>
+        )}
         {error && <div className="pk-alert" role="alert"><span><b>No se pudieron cargar:</b> {error}</span></div>}
 
         {!hayDatos && !cargando && !error ? (
@@ -316,12 +408,22 @@ export function VistaEstadisticas({
             // Las mismas definiciones que el `title` del encabezado, pero desplegadas: hay que
             // saber que el tooltip está para encontrarlo, y en una tablet no hay hover.
             <div className="pk-ayuda">
-              <div><b>PICKER</b><span>La persona. Debajo, la cuenta de Odoo con la que trabajó;
-                si usó dos pistolas, la fila es la suma de las dos.</span></div>
+              <div><b>PICKER</b><span>La persona que dice el registro de olas. Debajo, la cuenta de
+                Odoo con la que trabajó —si usó dos pistolas, la fila es la suma de las dos— y de
+                dónde salió el nombre: «registro», la fila exacta de la hoja; «la cuenta ese día», que
+                ese día solo esa persona usó esa pistola; «repartido», trabajo de congelados dividido
+                en partes iguales; «día vecino», tomado del día registrado anterior y el siguiente;
+                «sin registro», el dueño actual de la cuenta, porque ese día todavía no se registra.
+                El número es cuántas operaciones entraron así.</span></div>
+              <div><b>PUESTO</b><span>El número de la izquierda es el puesto en la columna por la que
+                está ordenada la tabla. Dos valores iguales comparten puesto. Ordenando por un ritmo
+                o un promedio, quien tiene menos operaciones con hora de asignación que la vara del
+                período queda abajo y sin puesto: un tercio de las de quien más tiene, con piso de 2
+                y tope de 10. Sin esto, una sola tanda rápida quedaba primera.</span></div>
               {COLUMNAS.map(c => <div key={c.key}><b>{c.label}</b><span>{c.hint}</span></div>)}
-              <div><b>VS. PERÍODO ANTERIOR</b><span>Unidades por hora comparadas con el período
-                anterior, del mismo largo; si es de menos de una semana, los mismos días de la semana
-                pasada. Menos de 5% de diferencia se considera igual.</span></div>
+              <div><b>VS. PERÍODO ANTERIOR</b><span>SKU por hora comparados con el período anterior,
+                del mismo largo; si es de menos de una semana, los mismos días de la semana pasada.
+                Menos de 5% de diferencia se considera igual.</span></div>
               {/* Sin esto, el «planilla 238,8» de una fila no se puede interpretar. */}
               <div><b>PLANILLA</b><span>Cuando aparece debajo de las horas o del ritmo, es el
                 número que da la hoja del bono de la jefatura. Difiere porque esa hoja SUMA los
@@ -351,65 +453,29 @@ export function VistaEstadisticas({
                 <thead>
                   <tr>
                     {encabezado('name', 'PICKER', 'Responsable en Odoo y nombre configurado', false)}
-                    {COLUMNAS.map(c => <Fragment key={c.key}>{encabezado(c.key, c.label, c.hint)}</Fragment>)}
+                    {COLUMNAS.map(c => <Fragment key={c.key}>
+                      {encabezado(c.key, c.label, c.hint, true, c.metrica ? 'metrica' : '')}</Fragment>)}
                     {porNombre && (
-                      <th className="r" title="Unidades por hora comparadas con el período anterior, del mismo largo (si es de menos de una semana, los mismos días de la semana pasada). Menos de 5% de diferencia se considera igual.">
+                      <th className="r" title="SKU por hora comparados con el período anterior, del mismo largo (si es de menos de una semana, los mismos días de la semana pasada). Menos de 5% de diferencia se considera igual.">
                         VS. PERÍODO ANTERIOR
                       </th>
                     )}
                   </tr>
                 </thead>
                 <tbody>
-                  {ordenadas.map((r, i) => (
-                    <tr key={r.name}>
-                      <td>
-                        {/* El puesto en la columna por la que está ordenada la tabla. Se
-                            recalcula al cambiar de columna a propósito: ordenar por u/hora da
-                            otro ranking que ordenar por unidades, y esa es la gracia. */}
-                        <span className="pk-puesto" aria-hidden="true">{i + 1}</span>
-                        <b style={{ fontWeight: 600 }}>{nombre(r)}</b>
-                        {/* La etiqueta de lo que se está mirando va encendida y las otras
-                            apagadas: así se lee que esta fila es «la parte de congelados de
-                            Flores» y no todo Flores. */}
-                        {(espsDe.get(r.name) ?? []).map(e => (
-                          <span key={e} className={`pk-tag ${e}${esp === e ? ' on' : ''}${esp !== 'todas' && esp !== e ? ' off' : ''}`}>
-                            {NOMBRE_ESPECIALIDAD[e].toLowerCase()}
-                          </span>
-                        ))}
-                        {buscarNombre(r.name) && <div className="pk-sub">{r.name}</div>}
+                  {tabla.conPuesto.map(({ fila: r, puesto }) => filaPicker(r, puesto))}
+                  {tabla.sinPuesto.length > 0 && (
+                    // Siguen a la vista: escondidas, el total de abajo no calzaría con las filas.
+                    <tr className="pk-sep">
+                      <td colSpan={COLUMNAS.length + (porNombre ? 2 : 1)}>
+                        Con pocas operaciones · menos de {tabla.minOps} con hora de asignación, sin puesto
                       </td>
-                      {COLUMNAS.map(c => {
-                        // El número de la hoja del bono va DEBAJO del de reloj, y solo en las
-                        // filas donde se separan: repetirlo en las que coinciden es ruido que
-                        // esconde las que importan. Ver `desacuerdoPlanilla.ts`.
-                        const d = c.key === 'totalMinutes' || c.key === 'cph'
-                          ? desacuerdoConLaPlanilla(r) : null;
-                        return (
-                          <td key={c.key} className="pk-n">
-                            {c.celda(r)}
-                            {d && (
-                              <span className="pk-plan" title={explicacionDesacuerdo(d)}>
-                                planilla {c.key === 'totalMinutes' ? textoHoras(d.minutos) : miles(d.cph)}
-                              </span>
-                            )}
-                          </td>
-                        );
-                      })}
-                      {porNombre && (
-                        <td className="pk-n"><Flecha t={porNombre.get(nombre(r))} /></td>
-                      )}
                     </tr>
-                  ))}
+                  )}
+                  {tabla.sinPuesto.map(r => filaPicker(r, null))}
                   <tr className="tot">
                     <td>Total / promedio</td>
-                    <td className="pk-n">{miles(t.ops)}</td>
-                    <td className="pk-n">{miles(t.sku)}</td>
-                    <td className="pk-n">{miles(t.unidades)}</td>
-                    <td className="pk-n">{miles(t.unidadesPorOp)}</td>
-                    <td className="pk-n">{textoMinutos(t.minPorPedido)}</td>
-                    <td className="pk-n">{textoSegundos(t.segPorSku)}</td>
-                    <td className="pk-n">{textoHoras(t.minutos)}</td>
-                    <td className="pk-n">{miles(t.cph)}</td>
+                    {COLUMNAS.map(c => <td key={c.key} className="pk-n">{c.total(t)}</td>)}
                     {porNombre && conteo && (
                       <td className="pk-n" style={{ fontWeight: 600 }}>
                         {conteo.sube > 0 && <span style={{ color: '#15803D' }}>▲{conteo.sube} </span>}
@@ -420,6 +486,12 @@ export function VistaEstadisticas({
                   </tr>
                 </tbody>
               </table>
+              {tabla.minOps !== null && (
+                <p className="pk-vara">
+                  Entra al orden quien tiene {tabla.minOps} o más operaciones con hora de asignación
+                  en el período: un tercio de las de quien más tiene, con piso de 2 y tope de 10.
+                </p>
+              )}
             </div>
           </div>
           </>
@@ -451,18 +523,19 @@ function Flecha({ t }: { t: Tendencia | undefined }) {
   };
   const e = estilo[t.direccion];
 
-  if (t.deltaCph === null) {
+  if (t.delta === null) {
     return (
       <span style={{ color: e.color }} title={t.motivo ?? 'sin datos para comparar'}>
         {e.signo} {e.texto}
       </span>
     );
   }
-  const antes = t.previo?.cph ?? 0, ahora = t.actual?.cph ?? 0;
+  // SKU por hora, igual que la columna por la que se ordena. Ver el encabezado de `tendencia.ts`.
+  const antes = t.previo ? skuPorHora(t.previo) : 0, ahora = t.actual ? skuPorHora(t.actual) : 0;
   return (
     <span style={{ color: e.color, fontWeight: 600, whiteSpace: 'nowrap' }}
-          title={`${antes} unidades por hora antes, ${ahora} ahora`}>
-      {e.signo} {t.deltaCph > 0 ? '+' : ''}{t.deltaCph}%
+          title={`${antes} SKU por hora antes, ${ahora} ahora`}>
+      {e.signo} {t.delta > 0 ? '+' : ''}{t.delta}%
     </span>
   );
 }

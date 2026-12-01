@@ -99,8 +99,6 @@ export interface RendimientoPicker extends PickerStatRow {
    * persona, y conviene que eso se vea: si no, el total sorprende al compararlo con Odoo.
    */
   cuentas: string[];
-  /** Cuántas operaciones entraron por cada vía de atribución (con su peso). Ver `atribucion.ts`. */
-  atribucion?: Partial<Record<Via, number>>;
 }
 
 export interface Rendimiento {
@@ -209,6 +207,10 @@ export function rendimientoPorPicker(
         avgSecondsPerLine: u.lineasMedidas > 0
           ? Math.round((minutos * 60) / u.lineasMedidas) : 0,
         cph: minutos > 0 ? Math.round((u.unitsMedidas / minutos) * 60) : 0,
+        // SKU por hora: la métrica con la que se ordena la tabla. Las mismas líneas MEDIDAS que
+        // el tiempo por SKU, sobre el mismo reloj; es su inverso exacto, sin el redondeo a
+        // segundos enteros que tendría sacarlo de `avgSecondsPerLine`.
+        lph: minutos > 0 ? Math.round((u.lineasMedidas / minutos) * 60) : 0,
         ...(Object.keys(u.via).length
           ? { atribucion: Object.fromEntries(Object.entries(u.via).map(([k, v]) => [k, unDecimal(v)])) }
           : {}),

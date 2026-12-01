@@ -3,13 +3,24 @@
 //
 // ── QUÉ MÉTRICA MIDE «RENDIMIENTO» ────────────────────────────────────────────────────────────
 //
-// El **CPH**: unidades por hora. No es una elección de gusto — es la misma con la que la planilla
-// «Abastecimiento por Olas» calcula el bono (`CPH_Real = unidades / tiempo`). Medir una cosa en
-// pantalla y pagar por otra es la forma más rápida de que nadie crea en la pantalla.
+// **SKU por hora**, la misma con la que se ordena la tabla. Lo decidió el coordinador el
+// 01/12/2026 sobre el mockup: si la tabla ordena por una medida y la flecha mide otra, se
+// contradicen —alguien sube de puesto y su flecha dice que bajó—.
 //
-// Las otras dos que se muestran —minutos por operación y segundos por línea— no sirven para
-// comparar personas entre sí: dependen del tamaño de lo que le tocó. Van como contexto, no como
-// el número que sube o baja.
+// Hasta entonces medía el CPH (unidades por hora), con un argumento que vale la pena dejar
+// escrito: es la métrica con la que la planilla «Abastecimiento por Olas» calcula el bono
+// (`CPH_Real = unidades / tiempo`), y medir una cosa en pantalla y pagar por otra es la forma más
+// rápida de que nadie crea en la pantalla. Se cambió igual por dos cosas medidas en noviembre de
+// 2026, en seco, con 23 personas de al menos 5 días de 2 horas o más:
+//
+//   - Una persona varía de un día a otro un 16% en SKU por hora y un 42% en unidades por hora. La
+//     u/h del día correlaciona 0,89 con las unidades por SKU que le tocaron, y los SKU por hora
+//     0,18: una flecha en u/h se mueve por el surtido de las tiendas, no por la persona.
+//   - El CPH de esta pantalla nunca fue el de la hoja: sus unidades no son las de Odoo y su tiempo
+//     suma las tandas en vez de unirlas. El orden que da la hoja no se parece al de acá.
+//
+// La columna U / HORA sigue en la tabla para quien quiera mirar el número del bono. Los minutos
+// por pedido sí dependen del tamaño de lo que le tocó a cada uno: van como contexto.
 //
 // ── POR QUÉ HAY UN UMBRAL, Y POR QUÉ HAY UN MÍNIMO ────────────────────────────────────────────
 //
@@ -31,6 +42,7 @@
 // un período de otro largo compararía también el tamaño de la muestra.
 
 import type { RendimientoPicker } from './rendimiento';
+import { skuPorHora } from './estadisticas';
 
 export type Direccion = 'sube' | 'baja' | 'igual' | 'nuevo' | 'sin-datos';
 
@@ -40,8 +52,8 @@ export interface Tendencia {
   actual: RendimientoPicker | null;
   /** Su fila en el período anterior, o `null` si no trabajó entonces. */
   previo: RendimientoPicker | null;
-  /** Variación del CPH en por ciento. `null` cuando no se puede calcular. */
-  deltaCph: number | null;
+  /** Variación de los SKU por hora, en por ciento. `null` cuando no se puede calcular. */
+  delta: number | null;
   direccion: Direccion;
   /** Por qué la dirección es `sin-datos`. Se muestra: un guion sin explicación no sirve. */
   motivo?: string;
@@ -93,25 +105,26 @@ export function compararPeriodos(
 
 function direccionDe(
   a: RendimientoPicker | null, p: RendimientoPicker | null, umbral: number, minimo: number,
-): { deltaCph: number | null; direccion: Direccion; motivo?: string } {
-  if (!a) return { deltaCph: null, direccion: 'sin-datos', motivo: 'no trabajó en este período' };
-  if (!p) return { deltaCph: null, direccion: 'nuevo', motivo: 'no trabajó en el período anterior' };
+): { delta: number | null; direccion: Direccion; motivo?: string } {
+  if (!a) return { delta: null, direccion: 'sin-datos', motivo: 'no trabajó en este período' };
+  if (!p) return { delta: null, direccion: 'nuevo', motivo: 'no trabajó en el período anterior' };
 
   // Pocas operaciones medidas: el número existiría pero mediría la muestra, no a la persona.
   if (a.opsMedidas < minimo || p.opsMedidas < minimo) {
-    return { deltaCph: null, direccion: 'sin-datos',
+    return { delta: null, direccion: 'sin-datos',
              motivo: `muy pocas operaciones con hora (${p.opsMedidas} antes, ${a.opsMedidas} ahora)` };
   }
-  // Un CPH de 0 como base haría una división por cero; y con 0 ahora, la caída es total pero el
+  // Un ritmo de 0 como base haría una división por cero; y con 0 ahora, la caída es total pero el
   // porcentaje no significa nada.
-  if (p.cph <= 0) {
-    return { deltaCph: null, direccion: 'sin-datos', motivo: 'el período anterior no tiene ritmo medido' };
+  const antes = skuPorHora(p), ahora = skuPorHora(a);
+  if (antes <= 0) {
+    return { delta: null, direccion: 'sin-datos', motivo: 'el período anterior no tiene ritmo medido' };
   }
 
-  const delta = ((a.cph - p.cph) / p.cph) * 100;
+  const delta = ((ahora - antes) / antes) * 100;
   const redondeado = Math.round(delta * 10) / 10;
-  if (Math.abs(redondeado) < umbral) return { deltaCph: redondeado, direccion: 'igual' };
-  return { deltaCph: redondeado, direccion: redondeado > 0 ? 'sube' : 'baja' };
+  if (Math.abs(redondeado) < umbral) return { delta: redondeado, direccion: 'igual' };
+  return { delta: redondeado, direccion: redondeado > 0 ? 'sube' : 'baja' };
 }
 
 /** Cuántas personas hay en cada dirección, para el resumen de arriba. */

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { totales, unidadesPorOp } from '../estadisticas';
+import { skuPorHora, skuPorHoraDelPeriodo, totales, unidadesPorOp } from '../estadisticas';
 import type { PickerStatRow } from '../../picking-types';
 
 const fila = (p: Partial<PickerStatRow> = {}): PickerStatRow => ({
@@ -62,5 +62,48 @@ describe('unidadesPorOp', () => {
 
   it('sin operaciones no divide por cero', () => {
     expect(unidadesPorOp(fila({ ops: 0 }))).toBe(0);
+  });
+});
+
+describe('skuPorHora', () => {
+  it('usa el `lph` que calculó el servidor', () => {
+    expect(skuPorHora(fila({ lph: 66, avgSecondsPerLine: 55 }))).toBe(66);
+  });
+
+  it('una fila guardada sin `lph` lo saca de su tiempo por SKU, que es su inverso', () => {
+    // 55 segundos por SKU son 3.600 / 55 = 65,45 SKU por hora.
+    expect(skuPorHora(fila({ avgSecondsPerLine: 55 }))).toBe(65);
+  });
+
+  it('sin tiempo medido da cero, no infinito', () => {
+    expect(skuPorHora(fila({ avgSecondsPerLine: 0 }))).toBe(0);
+    expect(skuPorHora(fila({ lph: 0 }))).toBe(0);
+  });
+});
+
+describe('skuPorHoraDelPeriodo', () => {
+  it('pesa cada fila por sus horas: 1 h a 100 y 10 h a 50 no dan 75', () => {
+    const lph = skuPorHoraDelPeriodo([
+      fila({ lph: 100, totalMinutes: 60 }),
+      fila({ lph: 50, totalMinutes: 600 }),
+    ]);
+    expect(lph).toBeCloseTo((100 * 60 + 50 * 600) / 660, 6);   // ≈ 54,5
+  });
+
+  it('es el mismo número que da `totales`, para que el indicador y la tabla calcen', () => {
+    const filas = [fila({ lph: 72, totalMinutes: 300 }), fila({ lph: 60, totalMinutes: 300 })];
+    expect(totales(filas).lph).toBe(66);
+  });
+
+  it('NO divide todas las líneas por el reloj: las de operaciones sin hora no tienen reloj', () => {
+    // 400 líneas en total, pero solo las de operaciones con hora tienen reloj: 60 por hora en
+    // 5 h. `sku ÷ horas` daría 80, un ritmo que nadie tuvo.
+    const t = totales([fila({ lph: 60, totalMinutes: 300, lineCount: 400 })]);
+    expect(t.lph).toBe(60);
+  });
+
+  it('las filas sin reloj no pesan y sin filas da cero', () => {
+    expect(skuPorHoraDelPeriodo([fila({ lph: 90, totalMinutes: 0 }), fila({ lph: 60, totalMinutes: 120 })])).toBe(60);
+    expect(skuPorHoraDelPeriodo([])).toBe(0);
   });
 });
