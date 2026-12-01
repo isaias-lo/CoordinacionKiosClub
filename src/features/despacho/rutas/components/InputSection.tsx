@@ -1,4 +1,5 @@
 'use client';
+import type { PesajeTienda } from '../utils/pesajePicking';
 import { useState, useRef, useEffect } from 'react';
 import { Target, Truck, Users, ClipboardList, RotateCcw, Send, CalendarDays, Map as MapIcon, Flag, Snowflake, Radio } from 'lucide-react';
 type LIcon = React.ComponentType<{ size?: number; color?: string; strokeWidth?: number }>;
@@ -18,7 +19,7 @@ import { useIsMobile } from '../utils/useIsMobile';
 import {
   clampMapPct, mapaColapsado, anchoCortina, alTocarCortina,
   clampArrastre, CORTINA_MS, MANIJA_PX, MANIJA_LINEA_PX,
-  MAP_PCT_DEFAULT, LS_MAP_PCT, LS_MAP_OCULTO, mapaOcultoInicial,
+  MAP_PCT_DEFAULT, LS_MAP_PCT, LS_MAP_OCULTO, mapaOcultoAlEntrar,
 } from '../utils/mapLayout';
 import type { Vehiculo } from '../data/flota';
 import type { Ruta } from '../utils/routing';
@@ -128,6 +129,12 @@ interface Props {
   /** [Tienda Terminada] Solo para el tablero DESPACHO (el `<ManualDispatch calT={calT}>` de más
    *  abajo) — Congelados y 2ª VUELTA siguen mostrando todo lo que tiene carga, a propósito. */
   terminadas?: ReadonlySet<string>;
+  /** [Despacho unificado] Mapa abierto o cerrado, manejado desde arriba (el botón «Ver mapa» del
+   *  marco). Con esto el mapa no lee ni guarda la preferencia del equipo: arranca cerrado siempre. */
+  mapaAbierto?: boolean;
+  onMapaAbierto?: (abierto: boolean) => void;
+  /** [Despacho unificado] Pallets pesados y por pesar por tienda, desde Picking. Solo tablero Seco. */
+  pesaje?: Record<string, PesajeTienda>;
   /** [Vista nueva] Sin la fila de pestañas y botones: la dibuja `MarcoEnrutador` arriba, y la fase
    *  la muestra su banda (por eso tampoco va el indicador dentro del tablero). */
   sinBarra?: boolean;
@@ -191,6 +198,9 @@ export default function InputSection({
   onPlanRutas, planLegsByRoute, planKmByRoute,
   mapPanel,
   terminadas,
+  mapaAbierto,
+  onMapaAbierto,
+  pesaje,
   sinBarra = false,
   flotaSub,
   onResumenFlota,
@@ -217,13 +227,21 @@ export default function InputSection({
   });
   // Mostrar/esconder el mapa a mano. Persistido igual que el ancho: es una preferencia de armado
   // de este equipo, no un dato compartido.
-  const [mapOculto, setMapOculto] = useState<boolean>(() => {
+  // En la vista nueva lo maneja el marco (`mapaAbierto`) y arranca cerrado siempre; la manija del
+  // borde sigue abriéndolo y cerrándolo, y los dos controles mueven el mismo estado.
+  const mapaControlado = mapaAbierto !== undefined && !!onMapaAbierto;
+  const [mapOcultoPropio, setMapOcultoPropio] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
-    try { return mapaOcultoInicial(localStorage.getItem(LS_MAP_OCULTO), window.innerWidth); } catch { return false; }
+    try { return mapaOcultoAlEntrar(!!sinBarra, localStorage.getItem(LS_MAP_OCULTO), window.innerWidth); } catch { return false; }
   });
+  const mapOculto = mapaControlado ? !mapaAbierto : mapOcultoPropio;
+  const setMapOculto = (oculto: boolean) => {
+    if (mapaControlado) onMapaAbierto!(!oculto); else setMapOcultoPropio(oculto);
+  };
   useEffect(() => {
-    try { localStorage.setItem(LS_MAP_OCULTO, mapOculto ? '1' : '0'); } catch {}
-  }, [mapOculto]);
+    if (mapaControlado) return;
+    try { localStorage.setItem(LS_MAP_OCULTO, mapOcultoPropio ? '1' : '0'); } catch {}
+  }, [mapOcultoPropio, mapaControlado]);
   const contentRowRef = useRef<HTMLDivElement>(null);
   const mapResizingRef = useRef(false);
   // [Cortina] ¿Está tapando la columna entera? Es un estado aparte del %: el arrastre elige un
@@ -527,7 +545,7 @@ export default function InputSection({
                   cerrarSel={cerrarSel} onToggleCerrarSel={onToggleCerrarSel} onCerrarVarios={onCerrarVarios} esCerrada={esCerrada}
                   zonasCfg={zonasCfg}
                   onAsignar={onAsignar} onReasignarTodo={onReasignarTodo} iaLoading={iaLoading} onToggleFlota={onToggleFlota} ordenActivacion={ordenActivacion} onCerrarCamion={onCerrarCamion} onVerManifiesto={onVerManifiesto} onReabrirCamion={onReabrirCamion} hideCalcular
-                  terminadas={terminadas} />
+                  terminadas={terminadas} pesaje={pesaje} />
               </div>
             )}
             {modo === 'man' && (
@@ -699,6 +717,7 @@ export default function InputSection({
                 zonasCfg={zonasCfg}
                 hideCalcular
                 terminadas={terminadas}
+                pesaje={pesaje}
               />
             </div>
           )}

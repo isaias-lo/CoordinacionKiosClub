@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { Sparkles, Loader2, Truck, Check, RefreshCw } from 'lucide-react';
 import { nn } from '../utils/routing';
 import { dkm, formatCod } from '../utils/helpers';
@@ -24,6 +25,7 @@ import { FaseEnrutador } from './FaseEnrutador';
 import type { FaseInfo } from '../utils/faseEnrutador';
 import { estadoDeCarga, acomodarSegunRuta, moverEnLista, textoEstadoCarga } from '../utils/ordenCarga';
 import { estadoCamion } from '../utils/estadoCamion';
+import { palletsVisibles, type PesajeTienda } from '../utils/pesajePicking';
 
 interface StoreTag { c: string; p: number; b: number; }
 
@@ -128,6 +130,10 @@ interface Props {
   /** [Vista A · 2ª vuelta] Tablero de pendientes de un día anterior: acento morado, título del
    *  pool con su día de origen y, en cada camión abierto, cuánto le cabe todavía. */
   vuelta?: { poolTitulo: string; poolNota: string };
+  /** [Despacho unificado] Pallets pesados y por pesar por tienda, desde Picking. Solo para mostrar:
+   *  la tienda gris anticipa su carga y la verde avisa si quedó algo sin pesar. No entra a la
+   *  capacidad, al arrastre ni al registro (ver `utils/pesajePicking.ts`). */
+  pesaje?: Record<string, PesajeTienda>;
 }
 
 function estimarKm(stores: StoreTag[], gps: Record<string, number[]>, cd: number[]): number {
@@ -210,6 +216,7 @@ export default function ManualDispatch({
   esCerrada,
   zonasCfg,
   terminadas,
+  pesaje,
   vistaA = false,
   frio = false,
   vuelta,
@@ -330,8 +337,14 @@ export default function ManualDispatch({
   const flotaDisp  = [...ofrecidos, ...extra].sort(porRecencia);
   const ocultos    = activos.length - (ofrecidos.length + extraZona.length);
 
+  // [Despacho unificado] Tocar el renglón marca la tienda. Un dedo que mantuvo, levantó la tienda y
+  // la soltó en el mismo lugar también termina en un `click`: sin este corte, soltar una tienda la
+  // dejaba marcada sin querer.
+  const finArrastreRef = useRef(0);
+
   // P10b: mover todas las tiendas seleccionadas a una patente (o de vuelta al pool) de una vez
   function toggleSelect(code: string) {
+    if (Date.now() - finArrastreRef.current < 600) return;
     setSelected(prev => {
       const n = new Set(prev);
       if (n.has(code)) n.delete(code); else n.add(code);
@@ -559,6 +572,7 @@ export default function ManualDispatch({
     function onTouchEnd(e: TouchEvent) {
       cancelarEspera();
       if (!touchState.current.active) return;
+      finArrastreRef.current = Date.now();
       const touch = e.changedTouches[0];
       const { ghost, item, from } = touchState.current;
 
@@ -852,7 +866,41 @@ export default function ManualDispatch({
             )}
           </div>
           )}
-          {hasSelection && (
+          {hasSelection && A && (() => {
+            // [Despacho unificado] En la vista nueva la barra va abajo, fija y grande: en la tablet
+            // el dedo está en los camiones, no arriba del pool. Mismo gesto que antes: marcar y
+            // tocar el camión (`moveSelectedTo`), con la carga de lo marcado a la vista.
+            const marcadas = pool.filter(t => selected.has(t.c));
+            const p = marcadas.reduce((n, t) => n + t.p, 0);
+            const b = marcadas.reduce((n, t) => n + t.b + ((t as { ch?: number }).ch ?? 0), 0);
+            const carga = frio ? `${b} B` : [`${p} P`, b > 0 ? `${b} B` : ''].filter(Boolean).join(' · ');
+            // Va al <body> con un portal: el tablero es un contenedor de consultas por ancho
+            // (`contenedor`), y eso hace que un `fixed` adentro se mida contra el tablero y no
+            // contra la pantalla, así que la barra quedaba al fondo de la lista, fuera de vista.
+            if (typeof document === 'undefined') return null;
+            return createPortal(
+              <div role="status" aria-live="polite"
+                className="fixed z-[60] left-1/2 -translate-x-1/2 bottom-[max(16px,env(safe-area-inset-bottom))] w-[min(640px,calc(100vw-24px))] rounded-[16px] bg-knavy text-white shadow-[0_12px_32px_rgba(20,30,60,0.28)] px-4 py-2.5 flex items-center gap-3">
+                <span className="flex-1 min-w-0 text-apoyo">
+                  <strong className="text-cuerpo">{selected.size} {selected.size === 1 ? 'tienda marcada' : 'tiendas marcadas'}</strong>
+                  <span className="opacity-80"> · {carga} · toca un {vehiculo}</span>
+                </span>
+                {accionPool && (
+                  <button type="button"
+                    onClick={e => { e.stopPropagation(); accionPool.onClick([...selected]); clearSel(); }}
+                    className="min-h-[44px] px-3.5 rounded-[11px] border border-white/40 text-apoyo font-bold flex-shrink-0">
+                    {accionPool.label}
+                  </button>
+                )}
+                <button type="button" onClick={e => { e.stopPropagation(); clearSel(); }}
+                  className="min-h-[44px] px-3.5 rounded-[11px] border border-white/40 text-apoyo font-bold flex-shrink-0">
+                  Desmarcar
+                </button>
+              </div>,
+              document.body,
+            );
+          })()}
+          {hasSelection && !A && (
             <div className="px-4 py-2 bg-knavy/[0.05] border-b border-knavy/15 flex items-center gap-2 text-[12px]">
               <span className="font-bold text-knavy">{selected.size} seleccionada{selected.size > 1 ? 's' : ''}</span>
               <span className="text-kmuted">— toca una patente para mover todas a la vez</span>
@@ -886,12 +934,17 @@ export default function ManualDispatch({
                   // hoy), pero solo se puede arrastrar si Bodega ya la marcó terminada — antes de
                   // eso el peso/cantidad de pallets puede seguir creciendo.
                   const lista = !terminadas || terminadas.has(t.c);
+                  // [Despacho unificado] Lo que se DIBUJA: la gris anticipa con Picking, la verde
+                  // manda Bodega. `t` (lo que se arrastra y se registra) no cambia.
+                  const vis = A && !frio ? palletsVisibles({ bodega: t.p, pesaje: pesaje?.[t.c], terminada: lista }) : null;
                   return (
                     <StoreTagComp
                       key={t.c} store={t} tiendas={tiendas}
                       isDragging={dragging?.c === t.c}
                       selected={selected.has(t.c)}
                       pendienteTerminar={!lista}
+                      palletsMostrar={vis?.pallets}
+                      porPesar={vis && pesaje?.[t.c] ? vis.porPesar : undefined}
                       onToggleSelect={lista ? () => toggleSelect(t.c) : undefined}
                       onDragStart={lista ? e => handleDragStart(e, t, 'pool') : e => e.preventDefault()}
                       onDragEnd={handleDragEnd}
@@ -948,7 +1001,7 @@ export default function ManualDispatch({
           </div>
           {A && (
             <div className="px-4 py-3 border-t border-black/[0.07] text-rotulo tracking-normal text-kmuted">
-              Arrastra una tienda a un {vehiculo}, o márcalas y toca el {vehiculo}.
+              Toca las tiendas y después el {vehiculo}. También puedes arrastrarlas.
             </div>
           )}
         </div>
@@ -1131,6 +1184,8 @@ export default function ManualDispatch({
                 cerrado ? 'bg-green-50/70 border-green-500/50'
                 : fueraDeEsteTablero ? 'bg-red-50/60 border-red-400/60'
                 : isOver || isPreview || selForClose ? 'bg-white border-knavy'
+                // [Despacho unificado] Con tiendas marcadas, los camiones abiertos se ven como destino.
+                : A && hasSelection ? 'bg-knavy/[0.03] border-knavy/60 border-dashed'
                 : m.overCap ? 'bg-white border-amber-400'
                 : 'bg-white border-black/[0.08]'}`}
               onDragOver={e => { e.preventDefault(); if (!cerrado) setDragOver(v.p); }}
@@ -1610,7 +1665,7 @@ function ParadaTagComp({ parada, isDragging, selected, onToggleSelect, onDragSta
   );
 }
 
-function StoreTagComp({ store, tiendas, isDragging, selected, onToggleSelect, onDragStart, onDragEnd, onTouchStart, onRemove, requireConfirm, pendienteTerminar, fila }: {
+function StoreTagComp({ store, tiendas, isDragging, selected, onToggleSelect, onDragStart, onDragEnd, onTouchStart, onRemove, requireConfirm, pendienteTerminar, fila, palletsMostrar, porPesar }: {
   store: StoreTag; tiendas: Record<string, TiendaInfo>; isDragging: boolean;
   selected?: boolean; onToggleSelect?: () => void;
   onDragStart: (e: React.DragEvent) => void;
@@ -1625,6 +1680,11 @@ function StoreTagComp({ store, tiendas, isDragging, selected, onToggleSelect, on
   pendienteTerminar?: boolean;
   /** [Vista A] Renglón completo (código, nombre, carga) en vez de chip. Mismos manejadores. */
   fila?: boolean;
+  /** [Despacho unificado] Pallets a mostrar si difieren de `store.p` (tienda gris: incluye los que
+   *  Picking tiene y Bodega todavía no guardó). Solo dibujo. */
+  palletsMostrar?: number;
+  /** [Despacho unificado] Cuántos pallets faltan por pesar. `undefined` = no se sabe (sin Picking). */
+  porPesar?: number;
 }) {
   const info = tiendas[store.c];
   // Tipo de tienda (Mall / Strip / Street / …) para el badge del chip — mismo helper que el Planificador.
@@ -1652,21 +1712,40 @@ function StoreTagComp({ store, tiendas, isDragging, selected, onToggleSelect, on
 
   if (fila) {
     const b = (store.b + ((store as { ch?: number }).ch ?? 0));
-    // En el pool el renglón va blanco sobre gris; dentro del camión, gris sobre blanco.
-    const fondo = onRemove ? 'bg-kbg' : 'bg-white';
+    const p = palletsMostrar ?? store.p;
+    // [Despacho unificado, 1 dic 2026] En el pool: VERDE = lista (Bodega la terminó, se puede
+    // asignar), GRIS = sigue en Bodega. Las dos muestran su carga: antes la gris decía solo «En
+    // Bodega» y quien arma los camiones no sabía cuánto venía. Dentro del camión (`onRemove`) el
+    // renglón sigue neutro: ahí el color lo lleva la tarjeta del camión.
+    const enPool = !onRemove;
+    const verde = enPool && !pendienteTerminar;
+    const carga = [p > 0 || b === 0 ? `${p} P` : '', b > 0 ? `${b} B` : ''].filter(Boolean).join(' · ');
+    const detalle = porPesar === undefined ? null
+      : porPesar > 0 ? `${porPesar} por pesar` : p > 0 ? 'todo pesado' : null;
+    // Tocar el renglón marca la tienda (en la tablet es «toca las tiendas, toca el camión»). El
+    // arrastre sigue igual: en el computador no dispara click, y en el dedo pide mantener.
+    const alTocar = enPool && onToggleSelect ? () => onToggleSelect() : undefined;
     return (
       <div
         draggable={!pendienteTerminar} onDragStart={onDragStart} onDragEnd={onDragEnd} onTouchStart={onTouchStart}
+        onClick={alTocar}
+        // El teclado ya tiene el ✓ de adentro (enfocable); esto solo le da al renglón la misma tecla.
+        onKeyDown={alTocar ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); alTocar(); } } : undefined}
+        tabIndex={alTocar ? -1 : undefined}
+        role={alTocar ? 'button' : undefined}
+        aria-pressed={alTocar ? !!selected : undefined}
         title={pendienteTerminar ? 'Bodega todavía no la termina: el conteo puede seguir creciendo' : undefined}
-        className={`flex-1 flex items-center gap-2.5 rounded-[10px] border px-2.5 py-2 min-h-[44px] min-w-0 select-none [-webkit-touch-callout:none] touch-manipulation transition-all ${isDragging
+        className={`flex-1 flex items-center gap-2.5 rounded-[12px] border-[1.5px] px-2.5 py-2 min-h-[52px] min-w-0 select-none [-webkit-touch-callout:none] touch-manipulation transition-all ${isDragging
           ? 'opacity-30 scale-95 cursor-grab bg-knavy/[0.05] border-knavy/20'
           : pendienteTerminar
-            ? 'cursor-not-allowed bg-white/60 border-dashed border-black/[0.16] text-kmuted'
+            ? 'cursor-not-allowed bg-[#EDEEF1] border-transparent text-kmuted'
             : selected
-              ? `cursor-grab ${fondo} border-knavy ring-2 ring-knavy/30 text-ktext`
-              : `cursor-grab ${fondo} border-black/[0.09] text-ktext hover:border-knavy/30`}`}
+              ? `cursor-pointer ${verde ? 'bg-[#E7F6EC]' : 'bg-white'} border-knavy ring-2 ring-knavy/30 text-ktext`
+              : verde
+                ? 'cursor-pointer bg-[#E7F6EC] border-[#86D19F] text-ktext hover:border-[#15803D]'
+                : 'cursor-grab bg-kbg border-black/[0.09] text-ktext hover:border-knavy/30'}`}
       >
-        {onToggleSelect && (
+        {onToggleSelect ? (
           <button
             onClick={e => { e.stopPropagation(); onToggleSelect(); }}
             onMouseDown={e => e.stopPropagation()}
@@ -1674,23 +1753,30 @@ function StoreTagComp({ store, tiendas, isDragging, selected, onToggleSelect, on
             draggable={false}
             aria-pressed={!!selected}
             aria-label={`Seleccionar ${formatCod(store.c)}`}
-            className={`w-5 h-5 rounded-[6px] border-[1.5px] flex items-center justify-center text-[11px] font-bold leading-none flex-shrink-0 ${selected ? 'bg-knavy border-knavy text-white' : 'bg-white border-black/[0.22] text-transparent'}`}
+            className={`w-6 h-6 rounded-[7px] border-[1.5px] flex items-center justify-center text-[12px] font-bold leading-none flex-shrink-0 ${selected ? 'bg-knavy border-knavy text-white' : verde ? 'bg-[#15803D] border-[#15803D] text-white' : 'bg-white border-black/[0.22] text-transparent'}`}
           >✓</button>
-        )}
-        <span className={`font-mono font-bold text-apoyo flex-shrink-0 whitespace-nowrap ${pendienteTerminar ? '' : 'text-knavy'}`}>{formatCod(store.c)}</span>
-        <span className="flex-1 min-w-0 truncate text-apoyo font-semibold">{info?.n ?? ''}</span>
-        {pendienteTerminar
-          ? <span className="text-rotulo font-semibold flex-shrink-0 whitespace-nowrap">En Bodega</span>
-          : <span className="text-apoyo font-bold text-knavy flex-shrink-0 whitespace-nowrap">
-              {/* Congelados llega solo en bultos: «0 P · 3 B» es ruido, «3 B» dice lo mismo. */}
-              {[store.p > 0 || b === 0 ? `${store.p} P` : '', b > 0 ? `${b} B` : ''].filter(Boolean).join(' · ')}
-            </span>}
+        ) : pendienteTerminar ? (
+          <span className="w-6 h-6 rounded-[7px] border-2 border-dashed border-black/[0.22] flex-shrink-0" aria-hidden="true" />
+        ) : null}
+        <span className="flex-1 min-w-0 flex flex-col leading-tight">
+          <span className={`font-mono font-bold text-apoyo whitespace-nowrap ${pendienteTerminar ? 'text-[#5F6368]' : verde ? 'text-[#15803D]' : 'text-knavy'}`}>{formatCod(store.c)}</span>
+          <span className="truncate text-rotulo tracking-normal font-medium text-kmuted">
+            {pendienteTerminar ? 'En Bodega · ' : ''}{info?.n ?? ''}
+          </span>
+        </span>
+        <span className="flex flex-col items-end leading-tight flex-shrink-0">
+          {/* Congelados llega solo en bultos: «0 P · 3 B» es ruido, «3 B» dice lo mismo. */}
+          <span className={`text-apoyo font-bold whitespace-nowrap ${pendienteTerminar ? 'text-ktext2' : verde ? 'text-ktext' : 'text-knavy'}`}>{carga}</span>
+          {detalle && (
+            <span className={`text-rotulo tracking-normal whitespace-nowrap ${porPesar ? 'font-semibold text-amber-700' : 'font-medium text-kmuted'}`}>{detalle}</span>
+          )}
+        </span>
         {onRemove && (
           <button
             onClick={e => { e.stopPropagation(); if (requireConfirm) setConfirmOpen(true); else onRemove(); }}
             onMouseDown={e => e.stopPropagation()} onTouchStart={e => e.stopPropagation()}
             aria-label={`Quitar ${formatCod(store.c)} del camión`}
-            className="w-7 h-7 -mr-1 rounded-full flex items-center justify-center text-[16px] font-bold text-kmuted hover:text-kred hover:bg-kred/[0.06] flex-shrink-0">×</button>
+            className="w-8 h-8 -mr-1 rounded-full flex items-center justify-center text-[18px] font-bold text-kmuted hover:text-kred hover:bg-kred/[0.06] flex-shrink-0">×</button>
         )}
       </div>
     );
