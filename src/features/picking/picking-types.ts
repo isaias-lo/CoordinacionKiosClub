@@ -1,3 +1,6 @@
+// Solo tipo: se borra al compilar, así que no arma un ciclo con `atribucion.ts` → `picking-utils.ts`.
+import type { Via } from './seguimiento/atribucion';
+
 export interface PickingOperation {
   id: number; name: string; origin: string; partner: string;
   fromLocation: string; toLocation: string; state: string;
@@ -113,6 +116,13 @@ export interface PickerStatRow {
   totalMinutesSumados?: number;
   /** Lapsos de trabajo que se pisaron con otro. Es el porqué de la diferencia con la hoja. */
   tandasSolapadas?: number;
+  /** SKU (líneas) por hora de reloj, sobre las operaciones MEDIDAS: la métrica con la que se ordena.
+   *  Opcional porque las filas guardadas antes de que existiera no la traen; para esas,
+   *  `skuPorHora` la saca del tiempo por SKU. Ver `seguimiento/estadisticas.ts`. */
+  lph?: number;
+  /** Cuántas operaciones entraron por cada vía —registro de olas, la cuenta ese día, reparto,
+   *  día vecino o dueño actual—, con su peso. Ver `seguimiento/atribucion.ts`. */
+  atribucion?: Partial<Record<Via, number>>;
 }
 
 // `desde`/`hasta`: el período de esas filas. Sin él, al volver a la pestaña se mostraban los números
@@ -137,6 +147,9 @@ export interface StatsCache {
    *  movimientos de esa especialidad, para que las horas y el ritmo también sean los de ahí.
    *  Ver `seguimiento/especialidad.ts`. */
   porEspecialidad?: Record<string, PickerStatRow[]>;
+  /** Si la hoja de olas respondió. `false` = los nombres son los dueños ACTUALES de cada cuenta y
+   *  no los del registro; la pantalla lo avisa. Ausente en los cache anteriores: no se avisa. */
+  registroOlas?: boolean;
 }
 
 export type PickerType = 'P' | 'C' | 'B' | 'CH' | 'CC' | 'CN';

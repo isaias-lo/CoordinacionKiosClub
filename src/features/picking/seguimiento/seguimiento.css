@@ -52,9 +52,13 @@
 
 /* ── Estadísticas: las mejoras visuales del 16/11/2026 ─────────────────────────────────────── */
 
-/* Cinco KPI en vez de cuatro: entró «Unidades por hora», la métrica de productividad. */
-.pk-kpis.cinco{grid-template-columns:repeat(5,minmax(0,1fr))}
-@media (max-width:900px){.pk-kpis.cinco{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Seis KPI: el 16/11 entró «Unidades por hora» y el 01/12 «SKU por hora», la métrica con la que
+   se ordena, resaltada igual que su columna. En pantallas angostas, tres por fila y después dos. */
+.pk-kpis.seis{grid-template-columns:repeat(6,minmax(0,1fr))}
+@media (max-width:1100px){.pk-kpis.seis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:700px){.pk-kpis.seis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.pk-kpi.metrica{background:rgba(59,91,219,.07)}
+.pk-kpi.metrica .l{color:#2B4BC8;font-weight:600}
 
 /* Con el gráfico cerrado, la tabla toma el ancho completo: el panel ocupaba 420 px fijos y
    repetía lo que la columna «Unidades» ya dice, ordenada igual. */
@@ -65,9 +69,12 @@
 .pk-puesto{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;
   border-radius:6px;background:#EEF0F4;color:#6B7280;font-family:'IBM Plex Mono',monospace;
   font-size:11.5px;font-weight:700;margin-right:9px;flex-shrink:0;vertical-align:middle}
-.pk-tabla tbody tr:nth-child(1) .pk-puesto{background:#3B5BDB;color:#fff}
-.pk-tabla tbody tr:nth-child(2) .pk-puesto,
-.pk-tabla tbody tr:nth-child(3) .pk-puesto{background:rgba(59,91,219,.18);color:#2B4BC8}
+/* Por el NÚMERO y no por la posición de la fila: con un empate en el segundo puesto, la cuarta
+   fila también es un segundo. Ver `puestosTabla.ts`. */
+.pk-puesto.p1{background:#3B5BDB;color:#fff}
+.pk-puesto.p3{background:rgba(59,91,219,.18);color:#2B4BC8}
+/* Quien queda sin puesto conserva el hueco, para que los nombres sigan alineados. */
+.pk-puesto.vacio{background:transparent}
 /* La fila de totales es la última y no es un puesto. */
 .pk-tabla tbody tr.tot .pk-puesto{display:none}
 
@@ -111,3 +118,31 @@
    En ámbar y no en rojo: no es un error nuestro, es otra forma de contar. */
 .pk-plan{display:block;font-family:'IBM Plex Mono',monospace;font-size:10.5px;font-weight:600;
   line-height:1.3;color:#B45309;margin-top:1px;white-space:nowrap;cursor:help}
+
+/* ── SKU por hora y de dónde salió cada nombre (01/12/2026) ─────────────────────────────────── */
+/* La métrica con la que se ordena: encabezado y celdas resaltados, como en el mockup aprobado. */
+.pk-main.pk-seguimiento .pk-tabla th.metrica{color:#2B4BC8;background:rgba(59,91,219,.08)}
+.pk-tabla td.pk-prin{font-weight:700;color:#2B4BC8;background:rgba(59,91,219,.06)}
+
+/* El nombre y sus etiquetas en UNA línea: con el gráfico abierto la columna quedaba angosta, el
+   nombre se partía en dos y cada fila ocupaba cuatro líneas. La tabla ya se desplaza a lo ancho
+   y la primera columna queda fija, así que el nombre siempre se ve. */
+.pk-tabla td.pk-picker{white-space:nowrap}
+/* Debajo del nombre: la cuenta y cómo se supo quién fue. Corrido lo que mide el puesto, para
+   quedar bajo el nombre y no bajo el número. */
+.pk-origen{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;margin:3px 0 0 31px;
+  font-size:11.5px;color:#6B7280;white-space:normal}
+.pk-via{font-size:10.5px;font-weight:600;padding:1px 7px;border-radius:999px;white-space:nowrap;cursor:help}
+.pk-via.registro{color:#15803D;background:#E3F6EA}
+.pk-via.misma-cuenta{color:#1D4ED8;background:#E8EEFD}
+.pk-via.repartido{color:#A85A06;background:#FDF1DC}
+.pk-via.dia-vecino{color:#5F6B7D;background:#EEF1F5}
+/* Rojo suave: no es un error, pero es el nombre menos firme —el dueño de HOY de la cuenta—. */
+.pk-via.cuenta{color:#B42318;background:#FDECEA}
+
+/* Los que quedan sin puesto: abajo, tenues, y separados por una línea que dice por qué. */
+.pk-tabla tr.pk-sep td{background:#F1F3F6;color:#6B7280;font-size:11px;letter-spacing:.06em;
+  text-transform:uppercase;font-weight:600;padding:6px 12px}
+.pk-tabla tr.pk-sin-puesto td{color:#8A94A6}
+.pk-tabla tr.pk-sin-puesto td b{color:#6B7280}
+.pk-vara{font-size:12px;color:#6B7280;margin:8px 12px 2px}

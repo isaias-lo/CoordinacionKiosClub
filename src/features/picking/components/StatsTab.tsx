@@ -120,7 +120,9 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
       ]);
       const data = (await res.json()) as {
         stats?: PickerStatRow[]; error?: string; sinMedir?: number; truncado?: boolean;
-        unidadesDudosas?: boolean; porEspecialidad?: Record<string, PickerStatRow[]> };
+        unidadesDudosas?: boolean; porEspecialidad?: Record<string, PickerStatRow[]>;
+        /** `false` = la hoja de olas no respondió y los nombres son los dueños actuales. */
+        registroOlas?: boolean };
       if (!res.ok || data.error) throw new Error(data.error ?? 'Error Odoo');
       // Si el período anterior falla, la pantalla sigue andando SIN tendencia. Es un dato de
       // contexto: que falte no puede dejar sin ver los números del período que se pidió.
@@ -130,7 +132,7 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
       const newCache: StatsCache = { cachedAt: new Date().toISOString(), rows: data.stats ?? [], desde: from, hasta: to,
         rowsPrevio: dPrevio?.stats ?? undefined,
         sinMedir: data.sinMedir, truncado: data.truncado, unidadesDudosas: data.unidadesDudosas,
-        porEspecialidad: data.porEspecialidad };
+        porEspecialidad: data.porEspecialidad, registroOlas: data.registroOlas };
       setCache(newCache);
       localStorage.setItem(STATS_CACHE_KEY, JSON.stringify(newCache));
     } catch (e) {
@@ -278,6 +280,7 @@ footer{margin-top:10px;font-size:10px;color:#999;text-align:right}
         onActualizar={() => void loadStats()} onImprimir={exportStats}
         cargando={loading} hayDatos={!!cache} actualizado={cachedAt} error={error} sinMedir={cache?.sinMedir ?? 0}
         truncado={cache?.truncado} unidadesDudosas={cache?.unidadesDudosas}
+        registroOlas={cache?.registroOlas}
         fueraDeLista={reparto}
         sinOdoo={hasOdoo ? null : avisoOdoo(motivoOdoo(odooDesactivado), 'no se pueden cargar las estadísticas')} />
     );
