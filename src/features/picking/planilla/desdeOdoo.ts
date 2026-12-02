@@ -54,6 +54,26 @@ export interface MovimientoOdoo {
 }
 
 /**
+ * ¿El movimiento sigue a nombre de la cuenta que lo creó, sin habérsele dado a nadie?
+ *
+ * Una apertura nace a nombre de «Abastecimiento» —la cuenta que crea los movimientos— y sin tanda.
+ * Hasta que se le pasa a una pistola, la Planilla mostraba «Abastecimiento» como si fuera una
+ * persona (64PTE, 02/12/2026). No lo es: desde octubre esa cuenta no tiene NINGÚN movimiento en
+ * tanda ni validó ninguno de las cuatro secciones; lo que valida a su nombre son Agregados FC.
+ *
+ * La regla no nombra la cuenta. Un movimiento con responsable, sin hora de asignación (`asignadoEn`
+ * ya trae la de su tanda: ver `horaDeAsignacion`) y fuera de toda tanda todavía no se le dio a
+ * nadie. Medido del 01/11 al 02/12/2026: ningún movimiento de las cuatro secciones, asignado o
+ * validado, estaba así al revisarlo; los de 64PTE lo estuvieron solo hasta que se los dieron.
+ *
+ * Uno validado se deja como está: si alguien lo cerró sin tanda, su nombre es el de quien lo
+ * cerró. Y `enTanda` tiene que venir en `false`: sin el dato no se adivina.
+ */
+export function aunSinDar(m: Pick<MovimientoOdoo, 'responsable' | 'asignadoEn' | 'enTanda' | 'estado'>): boolean {
+  return !!m.responsable && !m.asignadoEn && m.enTanda === false && m.estado !== 'done';
+}
+
+/**
  * Normaliza y descarta.
  *
  * `nombres` es el mapa de `picker_canonical_names` («Pickers 15» → «Cristobal Labra»); una cuenta
@@ -88,16 +108,18 @@ export function movimientosDesdeOdoo(
     if (!cod) continue;
     const suDia = diaPorTienda.get(cod);
     if (!suDia || suDia !== m.dia) continue;
+    // A nombre de quien lo creó y sin dárselo a nadie: es trabajo sin asignar, no de esa cuenta.
+    const sinDar = aunSinDar(m);
     out.push({
       ref: m.ref,
       cod,
       seccion,
       registros: m.registros,
-      picker: m.responsable ? personaDeCuenta(buscar, m.responsable) : '',
+      picker: m.responsable && !sinDar ? personaDeCuenta(buscar, m.responsable) : '',
       // La cuenta cruda, además del nombre: la hoja de olas la necesita como llave del cruce
       // del bono, y una vez traducida no se puede volver atrás (dos cuentas pueden compartir
       // persona, así que el nombre no identifica la cuenta).
-      cuenta: m.responsable || undefined,
+      cuenta: (!sinDar && m.responsable) || undefined,
       asignadoEn: m.asignadoEn,
       validadoEn: m.validadoEn,
       estado: m.estado,

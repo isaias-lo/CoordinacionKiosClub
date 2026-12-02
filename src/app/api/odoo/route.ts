@@ -10,6 +10,7 @@ import {
   atribuir, filasDeRegistro, indiceRegistro, opParaAtribuir, resumenAtribucion, traductorDeRegistro,
 } from '@/features/picking/seguimiento/atribucion';
 import { buscadorDeNombres, personaDeCuenta } from '@/features/picking/seguimiento/nombreDeCuenta';
+import { horaDeAsignacion } from '@/features/picking/planilla/horasPlanilla';
 import { leerRegistro } from '@/lib/olasSheet';
 import { agruparPorDia, movimientosDelAviso, type FilaOdooAviso } from '@/features/picking/planilla/diasPendientes';
 import { ESPECIALIDADES, especialidadDeOrigin } from '@/features/picking/seguimiento/especialidad';
@@ -234,7 +235,9 @@ async function _fetchDayPickings(
                'total_weight',
                // [PLANILLA] `move_line_ids` son ids, no registros: no agrega una consulta. Su largo
                // es el número que Odoo muestra en su lista. `user_assigned_date` es la hora de
-               // asignación, lo único que la planilla no podía sacar de ningún otro campo.
+               // asignación, lo único que la planilla no podía sacar de ningún otro campo. Cuando
+               // Odoo no la llenó —lo que nace a nombre de otro, como una apertura— se usa la
+               // creación de su tanda: ver `horaDeAsignacion`.
                'move_line_ids', 'user_assigned_date',
                // [PLANILLA] `backorder_id` es un many2one almacenado: viene como [id, name] en
                // esta misma consulta, sin agregar ninguna llamada.
@@ -254,6 +257,23 @@ async function _fetchDayPickings(
     user_assigned_date: string | false;
     backorder_id: [number, string] | false;
   }>;
+
+  // [PLANILLA] La creación de la tanda de lo que no tiene `user_assigned_date`: es su hora de
+  // asignación (ver `horaDeAsignacion`). Solo de esas tandas, así que un día sin aperturas no hace
+  // ninguna consulta de más. Si falla, el contador de esos movimientos no se dibuja, como antes.
+  const tandasSinHora = [...new Set(allPickings
+    .filter(p => typeof p.user_assigned_date !== 'string' && Array.isArray(p.batch_id))
+    .map(p => (p.batch_id as [number, string])[0]))];
+  const creacionDeTanda = new Map<number, string>();
+  if (tandasSinHora.length) {
+    try {
+      const tandas = (await odooRpc(url, {
+        service: 'object', method: 'execute_kw',
+        args: [db, uid, apiKey, 'stock.picking.batch', 'read', [tandasSinHora], { fields: ['create_date'] }],
+      })) as Array<{ id: number; create_date: string | false }>;
+      for (const t of tandas) if (typeof t.create_date === 'string') creacionDeTanda.set(t.id, t.create_date);
+    } catch { /* sin la hora de la tanda, esos movimientos quedan sin contador */ }
+  }
 
   const allIds = allPickings.map(p => p.id);
   let linesByPicking: Record<number, number> = {};
@@ -291,7 +311,8 @@ async function _fetchDayPickings(
     batch:         Array.isArray(p.batch_id) ? p.batch_id[1] : '',
     pesoTotal:     typeof p.total_weight === 'number' ? p.total_weight : 0,
     registros:     Array.isArray(p.move_line_ids) ? p.move_line_ids.length : 0,
-    assignedAt:    typeof p.user_assigned_date === 'string' ? p.user_assigned_date : null,
+    assignedAt:    horaDeAsignacion(p.user_assigned_date,
+                     Array.isArray(p.batch_id) ? creacionDeTanda.get(p.batch_id[0]) : null),
     backorderDe:   Array.isArray(p.backorder_id) ? p.backorder_id[1] : null,
   }));
 }
