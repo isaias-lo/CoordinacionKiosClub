@@ -101,6 +101,7 @@ import { ocultarSinAsignar } from './sinAsignar';
 import { usaSelectorDeTiendas, seleccionVencida } from './selectorTiendas';
 import { unirBatches } from '@/features/despacho/shared/hojaDespacho';
 import { limitesDiaChile } from '@/lib/fechaChile';
+import { ProveedorPersonas } from './ajustes/PersonasContext';
 
 
 // ─── Session helpers ──────────────────────────────────────────────────────────
@@ -2199,7 +2200,9 @@ export function PickingScreen() {
   }, [ayudaAbierta, adelantoDialogOpen, rightTab, setRightTab]);
 
   return (
-    <>
+    // Una sola lista de «Pickers y apoyos» para toda la pantalla: el selector de cada tarjeta y la
+    // pestaña de Ajustes leen la misma. Ver `ajustes/PersonasContext.tsx`.
+    <ProveedorPersonas duenos={canonicalNames}>
     <style dangerouslySetInnerHTML={{ __html:
       '@media print{' +
       '@page{size:landscape;margin:0}' +
@@ -2479,6 +2482,6 @@ export function PickingScreen() {
       {/* Teléfono y handheld: las pestañas van abajo, al alcance del pulgar. */}
       {!isDesktop && <BarraInferior tab={rightTab} onTab={irAPestanaTelefono} onAyuda={() => setAyudaAbierta(true)} />}
     </div>
-    </>
+    </ProveedorPersonas>
   );
 }

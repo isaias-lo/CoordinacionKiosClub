@@ -16,6 +16,7 @@ import { STATE_INFO, buildCanonicalId, todayISO } from '../picking-utils';
 import { fmtHoraChile } from '@/lib/fechaChile';
 import { categoriasDelPallet } from '../picking-secciones';
 import { Ayudita } from '../marco/Ayudita';
+import { SelectorPersona } from './SelectorPersona';
 
 const TONO_ESTADO: Record<string, string> = { done: 'ok', cancel: 'bad', draft: 'mute' };
 
@@ -113,14 +114,19 @@ export function PanelDetalle(p: PanelDetalleProps) {
         )}
 
         <div className="pk-pd-campos">
-          <label className="pk-col5">
+          {/* Un div y no un <label>: adentro hay un botón que abre la lista, y un label que envuelve
+              un botón lo activa con cualquier toque sobre el texto. */}
+          <div className="pk-col5">
             <span className="pk-lbl2">Nombre en la etiqueta <Ayudita tema="nombre" /></span>
-            <span className="pk-field">
-              <input type="text" value={p.displayName} onChange={e => p.onNameChange(e.target.value)}
-                placeholder={group.key} />
-              {!p.displayName && <span className="pk-pill mute">de Odoo</span>}
-            </span>
-          </label>
+            <SelectorPersona cuenta={group.key} valor={p.displayName} onCambio={p.onNameChange}
+              respaldo={
+                <span className="pk-field">
+                  <input type="text" value={p.displayName} onChange={e => p.onNameChange(e.target.value)}
+                    placeholder={group.key} aria-label="Nombre en la etiqueta" />
+                  {!p.displayName && <span className="pk-pill mute">de Odoo</span>}
+                </span>
+              } />
+          </div>
           <label className="pk-col5">
             <span className="pk-lbl2">Batch <Ayudita tema="batch" /></span>
             {batchDeOdoo ? (

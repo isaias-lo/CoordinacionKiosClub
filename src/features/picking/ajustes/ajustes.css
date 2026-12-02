@@ -93,3 +93,40 @@
 .pk-lado{display:flex;flex-direction:column;gap:12px}
 .pk-lado .pk-card{padding:14px;display:flex;flex-direction:column;gap:6px}
 .pk-lado .grande{font-size:28px;font-weight:700}
+
+/* ── El selector del nombre en Picking (paso 3, mockup aprobado el 02/12/2026, fila 3) ──────────
+   Se carga con ajustes.css porque el layout de /picking incluye todos los CSS del rediseño. */
+.pk-apoyo-tag{flex:none;font-size:9px;font-weight:700;letter-spacing:.06em;padding:1px 6px;border-radius:999px;background:#FFFFFF;color:#334155;border:1px solid #94A3B8}
+.pk-sel{position:relative;width:100%}
+.pk-sel-btn{width:100%;min-height:36px;display:flex;align-items:center;gap:8px;padding:0 10px;font:inherit;font-size:13px;text-align:left;border:1px solid #D7DBE3;border-radius:8px;background:#FFFFFF;color:#2B303B;cursor:pointer}
+.pk-sel-btn .nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.pk-sel-btn .flecha{margin-left:auto;color:#6B7280}
+.pk-sel-btn .nm.vacio{color:#B45309}
+.pk-sel-btn[aria-expanded=true]{border-color:#3B5BDB;box-shadow:0 0 0 3px rgba(59,91,219,.15)}
+.pk-sel-btn:focus-visible{outline:2px solid #3B5BDB;outline-offset:1px}
+.pk-sel-panel{position:absolute;z-index:30;top:calc(100% + 4px);left:0;right:0;min-width:260px;background:#FFFFFF;border:1px solid #D5DBE4;border-radius:10px;box-shadow:0 12px 30px rgba(15,23,42,.16);padding:8px;display:flex;flex-direction:column;gap:6px}
+.pk-sel-busca{width:100%;min-height:36px;box-sizing:border-box;padding:0 10px;font:inherit;font-size:13px;border:1px solid #E4E7EC;border-radius:7px;background:#FFFFFF;color:inherit}
+.pk-sel-lista{display:flex;flex-direction:column;gap:2px;max-height:280px;overflow-y:auto}
+.pk-sel-grupo{display:block;font-size:10px;font-weight:700;letter-spacing:.08em;color:#5F6B7D;padding:4px 8px 2px}
+.pk-sel-op{min-height:38px;width:100%;display:flex;align-items:center;gap:8px;padding:0 8px;font:inherit;font-size:13.5px;text-align:left;border:0;border-radius:7px;background:transparent;color:#1F2937;cursor:pointer}
+.pk-sel-op:hover,.pk-sel-op:focus-visible{background:#F1F4F9;outline:none}
+.pk-sel-op.on{background:#EEF2FF;font-weight:600}
+.pk-sel-op .nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pk-sel-op .nota{margin-left:auto;font-size:11.5px;color:#5F6B7D}
+.pk-sel-op .ok{margin-left:auto;color:#2B4BC8;font-weight:700}
+.pk-sel-op .nota + .ok{margin-left:8px}
+.pk-sel-link,.pk-sel-nueva{min-height:34px;padding:0 8px;font:inherit;font-size:13px;font-weight:600;text-align:left;border:0;background:transparent;color:#2B4BC8;cursor:pointer;border-radius:7px}
+.pk-sel-nueva{border-top:1px solid #EEF0F3;border-radius:0 0 7px 7px}
+.pk-sel-link:hover,.pk-sel-nueva:hover{background:#F5F7FD}
+.pk-sel-alta{display:flex;flex-direction:column;gap:8px}
+.pk-sel-aviso{padding:8px 10px;border:1px solid #F0C36B;background:#FFFBEB;border-radius:8px;font-size:12.5px;color:#6B3D05;display:flex;flex-direction:column;gap:6px}
+.pk-sel-aviso .pk-sel-op{background:#FFFFFF;border:1.5px solid #2B4BC8}
+.pk-sel-tipo{display:flex;gap:6px}
+.pk-sel-tipo button{flex:1;min-height:38px;font:inherit;font-size:12.5px;font-weight:600;border:1.5px solid #CBD5E1;border-radius:8px;background:#FFFFFF;color:#334155;cursor:pointer}
+.pk-sel-tipo button[aria-checked=true]{border-color:#2B4BC8;background:#EEF2FF;color:#1E3A8A}
+.pk-sel-acciones{display:flex;gap:6px;justify-content:flex-end}
+/* En la tarjeta del handheld: letra y toques más grandes, como el campo de texto de antes. */
+.pk-sel.grande .pk-sel-btn{min-height:48px;font-size:16px;padding:0 14px;border-radius:10px}
+.pk-sel.grande .pk-sel-op{min-height:44px;font-size:15px}
+.pk-sel.grande .pk-sel-busca{min-height:44px;font-size:15px}
+

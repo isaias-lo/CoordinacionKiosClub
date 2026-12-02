@@ -4,13 +4,13 @@
 // Diseño: /mnt/project-files/disenos/picking/Configuracion.dc.html. Los cambios se guardan solos,
 // igual que antes (ConfigTab): por eso no hay botón «Guardar cambios».
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { LabelConfig, DEFAULT_LABEL_CONFIG, BarcodeCard } from '@/features/despacho/shared/BarcodeCard';
 import { InlineConfirm } from '../components/InlineConfirm';
 import { Ayudita } from '../marco/Ayudita';
 import { faltaNombreOlas } from './nombresDePicker';
-import { candidatasParaCuenta, elegibles, personasDeCuenta } from './personasPicking';
-import { usePersonasPicking, type ListaPersonas } from './usePersonasPicking';
+import { candidatasParaCuenta, personasDeCuenta } from './personasPicking';
+import { usePersonasDisponibles, type PersonasDisponibles } from './PersonasContext';
 import { TambienLaUsan } from './TambienLaUsan';
 import { TarjetaApoyos } from './TarjetaApoyos';
 
@@ -86,9 +86,10 @@ export function VistaConfiguracion(p: Props) {
   const cfg = p.labelConfig;
   const upd = (field: keyof LabelConfig, val: number | boolean) => p.onLabelConfigChange({ ...cfg, [field]: val });
   const conNombre = p.pickerKeys.filter(k => p.canonicalNames[k]).length;
-  // Quién más usa cada cuenta y los apoyos (paso 2 del plan, mockup aprobado el 02/12/2026). Se
-  // carga acá y no en la pestaña para que el contador de la pestaña sepa cuántos apoyos hay.
-  const pa = usePersonasPicking();
+  // Quién más usa cada cuenta y los apoyos (paso 2 del plan, mockup aprobado el 02/12/2026). Es la
+  // MISMA lista que usa el selector del nombre en las tarjetas (`PersonasContext`): lo que se
+  // agrega acá aparece allá sin recargar.
+  const pa = usePersonasDisponibles() ?? SIN_LISTA;
   const nApoyos = pa.personas.filter(x => x.apoyo).length;
 
   return (
@@ -178,7 +179,13 @@ export function VistaConfiguracion(p: Props) {
   );
 }
 
-function Nombres(p: Props & { pa: ListaPersonas }) {
+/** Fuera de Picking no hay lista compartida: la pestaña se ve como antes del paso 2. */
+const SIN_LISTA: PersonasDisponibles = {
+  estado: 'error', personas: [], vinculos: [], lista: [],
+  error: 'la lista de personas se carga dentro de Picking.', hacer: async () => 'Sin lista de personas.',
+};
+
+function Nombres(p: Props & { pa: PersonasDisponibles }) {
   const { pa } = p;
   const [nuevo, setNuevo] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -189,7 +196,7 @@ function Nombres(p: Props & { pa: ListaPersonas }) {
     if (!e) setNuevo('');
   };
   // Dueños y personas sin cuenta, juntos: es la lista de la que se elige. Ver `personasPicking.ts`.
-  const lista = useMemo(() => elegibles(p.canonicalNames, pa.personas), [p.canonicalNames, pa.personas]);
+  const lista = pa.lista;
   const conUsan = pa.estado === 'listo';
   return (
     <div className="pk-pickers-apoyos">
