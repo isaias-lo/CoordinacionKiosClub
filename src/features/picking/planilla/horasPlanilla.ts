@@ -117,3 +117,32 @@ export function relojDe(asignadoEn: FechaOdoo, validadoEn: FechaOdoo, ahora: Dat
   if (corriendo < 0) return { estado: 'sin-datos', minutos: null, texto: '—' };
   return { estado: 'corre', minutos: corriendo, texto: formatearDuracion(corriendo) };
 }
+
+// ── LA HORA DE ASIGNACIÓN DE LO QUE NACIÓ A NOMBRE DE OTRO ───────────────────────────────────
+//
+// El contador arranca en `user_assigned_date`, y Odoo SOLO lo escribe en la primera asignación, de
+// nadie a alguien. Una apertura no pasa por ahí: cada movimiento nace a nombre de la cuenta
+// «Abastecimiento», que es la que los crea, y después se le pasa a una pistola. Ese cambio queda en
+// el historial (`mail.tracking.value`, «Abastecimiento» → «Pickers 15» a las 15:02) pero no en
+// `user_assigned_date`, que queda vacío. Resultado: 64PTE, el 02/12/2026, con sus 15 movimientos
+// asignados y la Planilla sin un solo contador. Es lo mismo que pasa con las auditorías, que nacen
+// a nombre de Mario Patiño.
+//
+// La hora del pase coincide con la creación de su TANDA: se le crea la tanda al dárselo. Medido del
+// 01/11 al 02/12/2026 sobre los 703 movimientos sin `user_assigned_date` que están en una tanda:
+// 697 coinciden al minuto con el historial y 4 con menos de 5 minutos de diferencia. Los dos que no
+// son una auditoría reasignada 41 min antes de armar su tanda y el 59EGN que Mario creó por error
+// el 01/12. Leer la tanda es una consulta; el historial, dos y bastante más pesadas.
+//
+// Y no hay huecos: en ese mes, NINGÚN movimiento de las cuatro secciones quedó sin hora y sin tanda
+// a la vez (los 4.084 que sí son movimientos sin origen y Agregados, que la Planilla no muestra).
+
+/**
+ * Desde cuándo corre el contador: `user_assigned_date` si Odoo lo tiene, o si no la creación de la
+ * tanda del movimiento. `null` si no hay ninguna de las dos: todavía no se le dio a nadie.
+ */
+export function horaDeAsignacion(asignadoEnOdoo: FechaOdoo, creacionDeSuTanda: FechaOdoo): string | null {
+  if (typeof asignadoEnOdoo === 'string' && asignadoEnOdoo.trim()) return asignadoEnOdoo;
+  if (typeof creacionDeSuTanda === 'string' && creacionDeSuTanda.trim()) return creacionDeSuTanda;
+  return null;
+}

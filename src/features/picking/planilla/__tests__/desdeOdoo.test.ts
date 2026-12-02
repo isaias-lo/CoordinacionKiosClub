@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { movimientosDesdeOdoo, type MovimientoOdoo } from '../desdeOdoo';
+import { aunSinDar, movimientosDesdeOdoo, type MovimientoOdoo } from '../desdeOdoo';
 
 const NOMBRES = { 'Pickers 15': 'Cristobal Labra', 'Pickers 1': 'Maria Camila' };
 const HOY = '2026-11-03';
@@ -194,5 +194,41 @@ describe('movimientosDesdeOdoo: el nombre de la cuenta', () => {
     const [m] = movimientosDesdeOdoo([crudo({ responsable: 'Control Interno' })],
       { 'control interno': 'Cristobal Labra' }, dias());
     expect(m.picker).toBe('Cristobal Labra');
+  });
+});
+
+describe('aunSinDar: lo que sigue a nombre de quien lo creó', () => {
+  // 64PTE, 02/12/2026: los movimientos de la apertura nacen a nombre de «Abastecimiento», sin tanda
+  // y sin hora, hasta que se le dan a una pistola.
+  const recien = { responsable: 'Abastecimiento', asignadoEn: null, enTanda: false, estado: 'assigned' };
+
+  it('con responsable, sin hora y sin tanda, todavía no se le dio a nadie', () => {
+    expect(aunSinDar(recien)).toBe(true);
+  });
+  it('en cuanto tiene tanda, o su hora, ya es de quien lo tiene', () => {
+    expect(aunSinDar({ ...recien, enTanda: true })).toBe(false);
+    expect(aunSinDar({ ...recien, asignadoEn: '2026-12-02 18:02:00' })).toBe(false);
+  });
+  it('uno validado conserva su nombre: es el de quien lo cerró', () => {
+    expect(aunSinDar({ ...recien, estado: 'done' })).toBe(false);
+  });
+  it('sin el dato de la tanda no se adivina', () => {
+    expect(aunSinDar({ ...recien, enTanda: undefined })).toBe(false);
+  });
+  it('sin responsable no hay nada que esconder', () => {
+    expect(aunSinDar({ ...recien, responsable: '' })).toBe(false);
+  });
+
+  it('la Planilla lo muestra sin asignar, sin cuenta y sin hora', () => {
+    const [m] = movimientosDesdeOdoo([crudo({ responsable: 'Abastecimiento', asignadoEn: null,
+      validadoEn: null, estado: 'assigned', enTanda: false })], NOMBRES, dias());
+    expect(m.picker).toBe('');
+    expect(m.cuenta).toBeUndefined();
+    expect(m.asignadoEn).toBeNull();
+  });
+  it('y en cuanto se lo dan, sale la persona de la cuenta, con la hora de su tanda', () => {
+    const [m] = movimientosDesdeOdoo([crudo({ responsable: 'Pickers 15', asignadoEn: '2026-12-02 18:02:00',
+      validadoEn: null, estado: 'assigned', enTanda: true })], NOMBRES, dias());
+    expect(m).toMatchObject({ picker: 'Cristobal Labra', cuenta: 'Pickers 15', asignadoEn: '2026-12-02 18:02:00' });
   });
 });

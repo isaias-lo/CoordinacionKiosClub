@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { horaChile, duracionMinutos, formatearDuracion, relojDe } from '../horasPlanilla';
+import { horaChile, duracionMinutos, formatearDuracion, horaDeAsignacion, relojDe } from '../horasPlanilla';
 
 describe('horaChile: Odoo guarda UTC', () => {
   it('corre las tres horas en horario de verano', () => {
@@ -141,5 +141,29 @@ describe('relojDe: el contador de la celda', () => {
 
   it('recién asignado muestra cero, que sí es un dato', () => {
     expect(relojDe('2026-11-06 15:30:00', null, AHORA).texto).toBe('0 min');
+  });
+});
+
+describe('horaDeAsignacion: lo que nació a nombre de otro', () => {
+  // 64PTE Comida 1, 02/12/2026: nació a nombre de «Abastecimiento» y pasó a Pickers 15 a las 15:02,
+  // que es cuando se creó su tanda. `user_assigned_date` quedó vacío.
+  it('con `user_assigned_date`, manda ese', () => {
+    expect(horaDeAsignacion('2026-12-02 11:24:00', '2026-12-02 18:02:00')).toBe('2026-12-02 11:24:00');
+  });
+  it('sin él, la creación de la tanda', () => {
+    expect(horaDeAsignacion(false, '2026-12-02 18:02:00')).toBe('2026-12-02 18:02:00');
+    expect(horaDeAsignacion(null, '2026-12-02 18:02:00')).toBe('2026-12-02 18:02:00');
+    expect(horaDeAsignacion('  ', '2026-12-02 18:02:00')).toBe('2026-12-02 18:02:00');
+  });
+  it('sin ninguna de las dos no se inventa: todavía no se le dio a nadie', () => {
+    expect(horaDeAsignacion(false, null)).toBeNull();
+    expect(horaDeAsignacion(undefined, false)).toBeNull();
+  });
+  it('con la hora de la tanda el contador corre, y para al validar', () => {
+    const desde = horaDeAsignacion(false, '2026-12-02 18:02:00');
+    // 18:02 UTC = 15:02 en Chile; validado 19:32 UTC = 16:32: una hora y media.
+    expect(relojDe(desde, '2026-12-02 19:32:00', new Date('2026-12-02T20:00:00Z')))
+      .toEqual({ estado: 'listo', minutos: 90, texto: '1 h 30' });
+    expect(relojDe(desde, false, new Date('2026-12-02T18:42:00Z')).estado).toBe('corre');
   });
 });
