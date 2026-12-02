@@ -16,6 +16,7 @@
 // la hoja dice al pie cuántos hay.
 
 import type { OrigenBackorder } from './backorders';
+import type { EleccionDelNombre } from './nombreDePicking';
 import type { ZonaPlanilla } from './zonaPlanilla';
 
 /**
@@ -80,8 +81,9 @@ export interface MovimientoPlanilla {
   backorderDe?: OrigenBackorder;
   /** La persona que se muestra es de apoyo: se imprime «(Apoyo)», pero a olas va solo el nombre. */
   apoyo?: boolean;
-  /** El nombre lo eligieron en Picking, en la tarjeta de esta tienda y cuenta. Ver `nombreDePicking.ts`. */
-  desdePicking?: boolean;
+  /** El nombre salió de la tarjeta de esta tienda y cuenta —elegido en Picking o en la Planilla—, con
+   *  la hora y quién. Ver `nombreDePicking.ts`. */
+  elegido?: EleccionDelNombre;
 }
 
 export interface CeldaPlanilla {
@@ -110,7 +112,7 @@ export interface CeldaPlanilla {
   asignadoEn?: string | null;
   validadoEn?: string | null;
   apoyo?: boolean;
-  desdePicking?: boolean;
+  elegido?: EleccionDelNombre;
 }
 
 export interface FilaPlanilla {
@@ -210,7 +212,7 @@ export function armarPlanilla(
         .sort(porAsignacion)
         .map(m => ({ registros: m.registros, picker: m.picker, ref: m.ref, id: m.id,
                      origen: m.origen, pickerOdoo: m.pickerOdoo, backorderDe: m.backorderDe,
-                     cuenta: m.cuenta, apoyo: m.apoyo, desdePicking: m.desdePicking,
+                     cuenta: m.cuenta, apoyo: m.apoyo, elegido: m.elegido,
                      asignadoEn: m.asignadoEn, validadoEn: m.validadoEn }));
     }
     return { cod: t.cod, zona: t.zona, celdas, sinCarga: suyos.length === 0 };

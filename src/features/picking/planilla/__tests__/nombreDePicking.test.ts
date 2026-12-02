@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
-  claveDeTarjeta, conNombresDePicking, etiquetasPorTarjeta, quienDiceLaEtiqueta,
+  claveDeTarjeta, conNombresDePicking, etiquetasPorTarjeta, faltaTrazaDelNombre, horaDelCambio, notaDeTarjeta,
+  origenDelNombre, otrasTiendasPorPersona, quienDiceLaEtiqueta, textoElegido, textoOtrasTiendas,
+  validarCambioDeNombre, type TarjetaDelDia,
 } from '../nombreDePicking';
 import { conCorrecciones, type FilaGuardada } from '../conCorrecciones';
 import { movimientosDesdeOdoo } from '../desdeOdoo';
@@ -31,7 +33,10 @@ function mov(p: Partial<MovimientoPlanilla> = {}): MovimientoPlanilla & { ref: s
     asignadoEn: '2026-12-01 13:20:00', validadoEn: '2026-12-01 13:39:00', estado: 'done', ...p,
   } as MovimientoPlanilla & { ref: string };
 }
-const etiquetas = (pares: Record<string, string>) => new Map(Object.entries(pares));
+/** Las tarjetas del día como las arma `etiquetasPorTarjeta`: elegidas en Picking a las 12:41. */
+const EN_PICKING = { en: 'picking', hora: '12:41', por: 'Supervisor CD' } as const;
+const etiquetas = (pares: Record<string, string>) =>
+  new Map<string, TarjetaDelDia>(Object.entries(pares).map(([k, etiqueta]) => [k, { etiqueta, eleccion: { ...EN_PICKING } }]));
 
 describe('claveDeTarjeta', () => {
   it('arma la misma llave que la tarjeta de Picking: tienda y cuenta en minúscula', () => {
@@ -47,7 +52,7 @@ describe('etiquetasPorTarjeta', () => {
     const m = etiquetasPorTarjeta([
       { state_key: '59EGN__isaac henriquez', picker_label: 'MANUEL CASTILLO (APOYO)', tipo: 'P' },
     ]);
-    expect([...m]).toEqual([['59EGN__isaac henriquez', 'MANUEL CASTILLO (APOYO)']]);
+    expect([...m].map(([k, tarjeta]) => [k, tarjeta.etiqueta])).toEqual([['59EGN__isaac henriquez', 'MANUEL CASTILLO (APOYO)']]);
   });
   it('lo que no es un nombre no entra: batch, peso, progreso de Odoo, tienda terminada', () => {
     const m = etiquetasPorTarjeta([
@@ -69,7 +74,7 @@ describe('etiquetasPorTarjeta', () => {
   });
   it('sin `tipo` cuenta como nombre, que es el uso original de la tabla', () => {
     const m = etiquetasPorTarjeta([{ state_key: '02SCL__supervisor web', picker_label: 'Benjamin Leiva' }]);
-    expect(m.get('02SCL__supervisor web')).toBe('Benjamin Leiva');
+    expect(m.get('02SCL__supervisor web')?.etiqueta).toBe('Benjamin Leiva');
   });
 });
 
@@ -112,31 +117,31 @@ describe('quienDiceLaEtiqueta', () => {
 describe('conNombresDePicking', () => {
   it('pone en la Planilla a quien eligieron en la tarjeta de esa tienda y cuenta', () => {
     const [m] = conNombresDePicking([mov()], etiquetas({ '59EGN__isaac henriquez': 'MANUEL CASTILLO (APOYO)' }), LISTA);
-    expect(m).toMatchObject({ picker: 'Manuel Castillo', apoyo: true, desdePicking: true, cuenta: 'Isaac Henriquez' });
+    expect(m).toMatchObject({ picker: 'Manuel Castillo', apoyo: true, elegido: EN_PICKING, cuenta: 'Isaac Henriquez' });
   });
   it('reemplaza al dueño de la cuenta cuando la tarjeta dice otra persona', () => {
     const [m] = conNombresDePicking(
       [mov({ cod: '02SCL', picker: 'Francisca Marivil', cuenta: 'Supervisor Web' })],
       etiquetas({ '02SCL__supervisor web': 'BENJAMIN LEIVA (APOYO)' }), LISTA);
-    expect(m).toMatchObject({ picker: 'Benjamín Leiva', apoyo: true, desdePicking: true });
+    expect(m).toMatchObject({ picker: 'Benjamín Leiva', apoyo: true, elegido: EN_PICKING });
   });
   it('si la tarjeta dice el mismo dueño, no marca nada', () => {
     const [m] = conNombresDePicking(
       [mov({ cod: '22LGN', picker: 'Gaston Canales', cuenta: 'Pickers 8' })],
       etiquetas({ '22LGN__pickers 8': 'GASTON CANALES' }), LISTA);
-    expect(m.desdePicking).toBeUndefined();
+    expect(m.elegido).toBeUndefined();
     expect(m.picker).toBe('Gaston Canales');
   });
   it('alguien que no está en la lista también entra: es quien usó la pistola', () => {
     const [m] = conNombresDePicking(
       [mov({ cod: '06MQH', picker: 'Francisca Marivil', cuenta: 'Supervisor Web' })],
       etiquetas({ '06MQH__supervisor web': 'CONSTANZA HUINCA' }), LISTA);
-    expect(m).toMatchObject({ picker: 'Constanza Huinca', apoyo: false, desdePicking: true });
+    expect(m).toMatchObject({ picker: 'Constanza Huinca', apoyo: false, elegido: EN_PICKING });
   });
   it('la tarjeta de OTRA tienda con la misma cuenta no se mezcla', () => {
     const [m] = conNombresDePicking([mov({ cod: '13PIE' })], etiquetas({ '59EGN__isaac henriquez': 'MANUEL CASTILLO (APOYO)' }), LISTA);
     expect(m.picker).toBe('Isaac Henriquez');
-    expect(m.desdePicking).toBeUndefined();
+    expect(m.elegido).toBeUndefined();
   });
   it('la cuenta se cruza sin importar las mayúsculas de Odoo', () => {
     const [m] = conNombresDePicking(
@@ -167,18 +172,18 @@ describe('conNombresDePicking: la corrección de la Planilla manda', () => {
     const corregidos = conCorrecciones([mov()], [guardada({ picker: 'Juliette Mendoza' })]);
     const [m] = conNombresDePicking(corregidos, tarjeta, LISTA);
     expect(m.picker).toBe('Juliette Mendoza');
-    expect(m.desdePicking).toBeUndefined();
+    expect(m.elegido).toBeUndefined();
   });
   it('si corrigió solo el número, el nombre sí sale de Picking', () => {
     const corregidos = conCorrecciones([mov()], [guardada({ registros: 40 })]);
     const [m] = conNombresDePicking(corregidos, tarjeta, LISTA);
-    expect(m).toMatchObject({ registros: 40, picker: 'Manuel Castillo', desdePicking: true });
+    expect(m).toMatchObject({ registros: 40, picker: 'Manuel Castillo', elegido: EN_PICKING });
   });
   it('un nombre corregido que es de apoyo lleva su marca igual', () => {
     const corregidos = conCorrecciones([mov()], [guardada({ picker: 'Johan Cáceres' })]);
     const [m] = conNombresDePicking(corregidos, new Map(), LISTA);
     expect(m).toMatchObject({ picker: 'Johan Cáceres', apoyo: true });
-    expect(m.desdePicking).toBeUndefined();
+    expect(m.elegido).toBeUndefined();
   });
 });
 
@@ -190,7 +195,7 @@ describe('conNombresDePicking: los extras', () => {
       picker: 'Isaac Henriquez', cuenta: 'Isaac Henriquez', estado: 'done', asignadoEn: null, validadoEn: null,
     };
     const [y] = conNombresDePicking([x], etiquetas({ '59EGN__isaac henriquez': 'MANUEL CASTILLO (APOYO)' }), LISTA);
-    expect(y).toMatchObject({ picker: 'Manuel Castillo', apoyo: true, desdePicking: true, tipo: 'Agregado' });
+    expect(y).toMatchObject({ picker: 'Manuel Castillo', apoyo: true, elegido: EN_PICKING, tipo: 'Agregado' });
   });
 });
 
@@ -205,6 +210,106 @@ describe('de Odoo a la Planilla, con la tarjeta de Picking', () => {
     }], DUENOS, new Map([['23PEÑ', '2026-12-01']]));
     const filas = [{ state_key: '23PEÑ__isaac henriquez', picker_label: 'JOSHUA ORTIZ (APOYO)', tipo: 'P' }];
     const [m] = conNombresDePicking(vivos, etiquetasPorTarjeta(filas), LISTA);
-    expect(m).toMatchObject({ cod: '23PEÑ', picker: 'Joshua Ortiz', apoyo: true, desdePicking: true });
+    expect(m).toMatchObject({ cod: '23PEÑ', picker: 'Joshua Ortiz', apoyo: true, elegido: { en: 'picking', hora: null, por: null } });
+  });
+});
+
+describe('la traza del nombre: desde dónde, a qué hora y quién', () => {
+  it('cada tarjeta lleva desde dónde se eligió, la hora de Chile y quién', () => {
+    const m = etiquetasPorTarjeta([{ state_key: '13PIE__isaac henriquez', picker_label: 'Manuel Castillo (Apoyo)', tipo: 'P',
+      updated_at: '2026-12-02T15:41:07.123+00:00', origen: 'planilla', cambiado_por: 'Erick Arcila' }]);
+    expect(m.get('13PIE__isaac henriquez')?.eleccion).toEqual({ en: 'planilla', hora: '12:41', por: 'Erick Arcila' });
+  });
+  it('una fila sin origen es de Picking: hasta el paso 3c era el único que escribía el nombre', () => {
+    const m = etiquetasPorTarjeta([{ state_key: '13PIE__isaac henriquez', picker_label: 'Manuel Castillo', tipo: 'P' }]);
+    expect(m.get('13PIE__isaac henriquez')?.eleccion).toEqual({ en: 'picking', hora: null, por: null });
+  });
+  it('el origen solo puede ser Picking o la Planilla', () => {
+    expect(origenDelNombre('planilla')).toBe('planilla');
+    expect(origenDelNombre('picking')).toBe('picking');
+    expect(origenDelNombre('bodega')).toBeNull();
+    expect(origenDelNombre(null)).toBeNull();
+  });
+  it('la hora es la de Chile, no la de UTC', () => {
+    expect(horaDelCambio('2026-12-02T15:41:07Z')).toBe('12:41');
+    expect(horaDelCambio(null)).toBeNull();
+    expect(horaDelCambio('no es fecha')).toBeNull();
+  });
+  it('la Planilla dice dónde y cuándo se eligió', () => {
+    expect(textoElegido({ en: 'picking', hora: '12:41', por: null })).toBe('elegido en Picking a las 12:41');
+    expect(textoElegido({ en: 'planilla', hora: null, por: null })).toBe('elegido en la Planilla');
+  });
+  it('la tarjeta de Picking avisa SOLO si el nombre lo cambió la Planilla', () => {
+    expect(notaDeTarjeta({ origen: 'planilla', updated_at: '2026-12-02T15:41:07Z' })).toBe('Cambiado en la Planilla a las 12:41');
+    expect(notaDeTarjeta({ origen: 'planilla', updated_at: null })).toBe('Cambiado en la Planilla');
+    expect(notaDeTarjeta({ origen: 'picking', updated_at: '2026-12-02T15:41:07Z' })).toBeNull();
+    expect(notaDeTarjeta({ origen: null, updated_at: '2026-12-02T15:41:07Z' })).toBeNull();
+    expect(notaDeTarjeta(undefined)).toBeNull();
+  });
+});
+
+describe('faltaTrazaDelNombre: el código puede llegar antes que el SQL', () => {
+  it('reconoce la columna que falta, al escribir y al leer', () => {
+    expect(faltaTrazaDelNombre("Could not find the 'cambiado_por' column of 'picking_session_state' in the schema cache")).toBe(true);
+    expect(faltaTrazaDelNombre('column picking_session_state.origen does not exist')).toBe(true);
+  });
+  it('cualquier otro error no se toma por eso: se informa', () => {
+    expect(faltaTrazaDelNombre('duplicate key value violates unique constraint')).toBe(false);
+    expect(faltaTrazaDelNombre('column picking_session_state.otra does not exist')).toBe(false);
+    expect(faltaTrazaDelNombre(null)).toBe(false);
+  });
+});
+
+describe('validarCambioDeNombre', () => {
+  const bien = { fecha: '2026-12-02', cod: '13pie', cuenta: 'Isaac Henriquez', etiqueta: 'Manuel Castillo (Apoyo)' };
+  it('un pedido completo pasa, con la tienda en mayúsculas', () => {
+    expect(validarCambioDeNombre(bien)).toEqual({ ok: true, cambio: { ...bien, cod: '13PIE' } });
+  });
+  it('sin fecha válida, tienda, cuenta o persona, no', () => {
+    expect(validarCambioDeNombre({ ...bien, fecha: '02/12/2026' }).ok).toBe(false);
+    expect(validarCambioDeNombre({ ...bien, cod: ' ' }).ok).toBe(false);
+    expect(validarCambioDeNombre({ ...bien, cuenta: '' }).ok).toBe(false);
+    expect(validarCambioDeNombre({ ...bien, etiqueta: '' }).ok).toBe(false);
+  });
+  it('«(Apoyo)» solo no dice quién', () => {
+    expect(validarCambioDeNombre({ ...bien, etiqueta: '(Apoyo)' }))
+      .toEqual({ ok: false, motivo: 'Hay que elegir quién lo hizo.' });
+  });
+  it('un nombre de más de 80 caracteres no es un nombre', () => {
+    expect(validarCambioDeNombre({ ...bien, etiqueta: 'x'.repeat(81) }).ok).toBe(false);
+  });
+  it('lo que no es un objeto no rompe: se rechaza', () => {
+    expect(validarCambioDeNombre(null).ok).toBe(false);
+    expect(validarCambioDeNombre('hola').ok).toBe(false);
+  });
+});
+
+describe('la pista: en qué otras tiendas usó la cuenta cada persona', () => {
+  // La Planilla del 01/12/2026: Isaac Henriquez la usaron Manuel Castillo y Joshua Ortiz.
+  const movs = [
+    { cod: '13PIE', cuenta: 'Isaac Henriquez', picker: 'Manuel Castillo' },
+    { cod: '59EGN', cuenta: 'Isaac Henriquez', picker: 'Manuel Castillo' },
+    { cod: '76PAN', cuenta: 'Isaac Henriquez', picker: 'Manuel Castillo' },
+    { cod: '76PAN', cuenta: 'Isaac Henriquez', picker: 'Manuel Castillo' },     // otra sección, misma tienda
+    { cod: '23PEÑ', cuenta: 'Isaac Henriquez', picker: 'Joshua Ortiz' },
+    { cod: '16PQA', cuenta: 'isaac henriquez', picker: 'Joshua Ortiz' },        // mayúsculas de Odoo
+    { cod: '02SCL', cuenta: 'Supervisor Web', picker: 'Manuel Castillo' },      // otra cuenta: no cuenta
+    { cod: '20CTC', cuenta: 'Isaac Henriquez', picker: '' },                    // sin nombre: no cuenta
+  ];
+  const otras = otrasTiendasPorPersona(movs, 'Isaac Henriquez', '13PIE');
+
+  it('cada persona con sus otras tiendas de ESTA cuenta, sin repetir y sin la tienda de la celda', () => {
+    expect(otras.get('manuel castillo')).toEqual(['59EGN', '76PAN']);
+    expect(otras.get('joshua ortiz')).toEqual(['16PQA', '23PEÑ']);
+    expect(otras.size).toBe(2);
+  });
+  it('el texto dice «también» para quien ya está en la celda, y «ese día» en un día pasado', () => {
+    expect(textoOtrasTiendas(['59EGN', '76PAN'], true, true)).toBe('hoy con esta cuenta también en 59EGN y 76PAN');
+    expect(textoOtrasTiendas(['16PQA', '23PEÑ'], false, true)).toBe('hoy con esta cuenta en 16PQA y 23PEÑ');
+    expect(textoOtrasTiendas(['16PQA'], false, false)).toBe('ese día con esta cuenta en 16PQA');
+    expect(textoOtrasTiendas(['01TPS', '16PQA', '23PEÑ'], false, true)).toBe('hoy con esta cuenta en 01TPS, 16PQA y 23PEÑ');
+  });
+  it('sin otras tiendas no hay pista', () => {
+    expect(textoOtrasTiendas([], true, true)).toBeNull();
   });
 });

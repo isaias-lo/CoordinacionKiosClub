@@ -29,8 +29,8 @@ import { agruparConsultasPorDia } from '@/features/despacho/shared/consultasPorD
 import { armarPlanilla, SECCIONES, porAsignacion, type CeldaPlanilla, type MovimientoPlanilla, type Planilla, type SeccionPlanilla } from '../planilla/armarPlanilla';
 import { avanceAsignacion, type AvanceAsignacion } from '../planilla/avanceAsignacion';
 import { conCorrecciones, type FilaGuardada } from '../planilla/conCorrecciones';
-import { validarCorreccion, textoConfirmacion, type PedidoCorreccion, type SeccionCorreccion } from '../planilla/correccionPicker';
-import { extrasDesdeOdoo, extrasConCorrecciones, seccionDeCorreccion, DESTINOS_NO_TIENDA,
+import type { SeccionCorreccion } from '../planilla/correccionPicker';
+import { extrasDesdeOdoo, extrasConCorrecciones, DESTINOS_NO_TIENDA,
          type ExtraPlanilla, type ExtrasDelDia } from '../planilla/extrasPlanilla';
 import { movimientosDesdeOdoo, type MovimientoOdoo } from '../planilla/desdeOdoo';
 import { auditoresPorCelda, claveCelda, seAuditoSolo, type AuditorCelda }
@@ -43,7 +43,9 @@ import { horaChile, duracionMinutos, formatearDuracion, relojDe } from '../plani
 import { csvVistaPlanilla, csvVistaDetalle } from '../planilla/csvPlanilla';
 import { htmlDetalle, htmlPlanilla, textoFechaLarga } from '../planilla/hojaImpresa';
 import type { Aviso, Escritura } from '../planilla/registroOlas';
-import { conNombresDePicking, etiquetasPorTarjeta, type FilaNombreDePicking } from '../planilla/nombreDePicking';
+import { conNombresDePicking, etiquetasPorTarjeta, otrasTiendasPorPersona, textoElegido,
+         type FilaNombreDePicking } from '../planilla/nombreDePicking';
+import { CuadroQuienLoHizo, type PedidoQuien } from './CuadroQuienLoHizo';
 import { usePersonasDisponibles } from '../ajustes/PersonasContext';
 import type { Elegible } from '../ajustes/personasPicking';
 
@@ -97,9 +99,8 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
   // dueño de la cuenta, y una corrección hecha acá manda sobre él. Ver `nombreDePicking.ts`.
   const [nombresPicking, setNombresPicking] = useState<FilaNombreDePicking[]>([]);
   const listaPersonas = usePersonasDisponibles()?.lista ?? SIN_PERSONAS;
-  // La celda que se está corrigiendo. `null` = no hay cuadro abierto.
-  const [corrigiendo, setCorrigiendo] = useState<PedidoCorreccion | null>(null);
-  const [guardandoCorr, setGuardandoCorr] = useState(false);
+  // La celda a la que se le está eligiendo quién lo hizo. `null` = no hay cuadro abierto.
+  const [eligiendo, setEligiendo] = useState<PedidoQuien | null>(null);
   // El registro en «Abastecimiento por Olas». `null` = el cuadro está cerrado.
   const [registro, setRegistro] = useState<RespuestaOlas | null>(null);
   const [consultandoOlas, setConsultandoOlas] = useState(false);
@@ -398,52 +399,31 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
     () => avanceAsignacion(movimientos.filter(m => m.estado === 'done' || m.estado === 'assigned')),
     [movimientos]);
 
-  // La lista de personas para elegir sale de Config · Pickers: escribir libre dejaría entrar dos
-  // grafías del mismo nombre, y después esos dos no se pueden sumar en ninguna métrica.
-  const personas = useMemo(
-    () => [...new Set(Object.values(nombres).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
-    [nombres]);
-
+  // Tocar el nombre de una celda abre «¿Quién lo hizo?». Elige para la tienda + cuenta del día, el
+  // mismo dato que la tarjeta de Picking (ver `CuadroQuienLoHizo`): sin cuenta no hay tarjeta, y esa
+  // celda no se puede tocar. La lista para elegir es la de «Pickers y apoyos», no texto libre: dos
+  // grafías del mismo nombre no se pueden sumar después en ninguna métrica.
   const abrirCorreccion = useCallback(
     (celda: CeldaPlanilla, cod: string, seccion: SeccionPlanilla) => {
-      if (!celda.ref) return;
-      setError(null);
-      setCorrigiendo({
-        ref: celda.ref, fecha, cod, seccion,
-        pickerActual: celda.picker ?? '',
-        pickerNuevo: '',
-      });
-    }, [fecha]);
+      if (!celda.cuenta) return;
+      setEligiendo({ fecha, esHoy, cod, cuenta: celda.cuenta, titulo: seccion,
+                     registros: celda.registros, actual: celda.picker ?? '' });
+    }, [fecha, esHoy]);
 
   const abrirCorreccionExtra = useCallback((x: ExtraPlanilla) => {
-    setError(null);
-    setCorrigiendo({
-      ref: x.ref, fecha, cod: x.cod, seccion: seccionDeCorreccion(x),
-      pickerActual: x.picker,
-      pickerNuevo: '',
-    });
-  }, [fecha]);
+    if (!x.cuenta) return;
+    setEligiendo({ fecha, esHoy, cod: x.cod, cuenta: x.cuenta, titulo: x.etiqueta,
+                   registros: x.registros, actual: x.picker });
+  }, [fecha, esHoy]);
 
-  const guardarCorreccion = useCallback(async () => {
-    if (!corrigiendo) return;
-    const v = validarCorreccion(corrigiendo);
-    if (!v.ok) { setError(v.motivo); return; }
-    setGuardandoCorr(true);
-    try {
-      const r = await fetch('/api/planilla-picker', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(corrigiendo),
-      });
-      const j = await r.json().catch(() => null);
-      if (!r.ok || !j?.ok) { setError(j?.error ?? 'No se pudo guardar la corrección'); return; }
-      setCorrigiendo(null);
-      await cargar();
-    } catch {
-      setError('No se pudo guardar la corrección');
-    } finally {
-      setGuardandoCorr(false);
-    }
-  }, [corrigiendo, cargar]);
+  const cerrarQuien = useCallback(() => setEligiendo(null), []);
+
+  // En qué otras tiendas usó esa cuenta cada persona ese día: la pista «hoy con esta cuenta también
+  // en 59EGN y 76PAN» del cuadro.
+  const otrasTiendas = useMemo(
+    () => (eligiendo ? otrasTiendasPorPersona(movimientos, eligiendo.cuenta, eligiendo.cod)
+                     : new Map<string, string[]>()),
+    [eligiendo, movimientos]);
 
   // La vista previa y la escritura son la misma llamada con `confirmar` distinto, para que lo
   // que se muestra sea literalmente lo que se va a escribir.
@@ -805,14 +785,12 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
         document.body,
       )}
 
-      {montado && corrigiendo && createPortal(
-        <CuadroCorreccion
-          pedido={corrigiendo}
-          personas={personas}
-          guardando={guardandoCorr}
-          onElegir={n => setCorrigiendo(c => (c ? { ...c, pickerNuevo: n } : c))}
-          onCancelar={() => setCorrigiendo(null)}
-          onConfirmar={() => void guardarCorreccion()}
+      {montado && eligiendo && createPortal(
+        <CuadroQuienLoHizo
+          pedido={eligiendo}
+          otrasTiendas={otrasTiendas}
+          onCerrar={cerrarQuien}
+          onGuardado={() => void cargar()}
         />,
         document.body,
       )}
@@ -1090,10 +1068,12 @@ function ItemExtra({ x, onCorregir, ahora }: {
 /** El nombre, como botón para corregirlo. Igual que `CeldaPicker`, pero para un extra. */
 function BotonPickerExtra({ x, onCorregir }: { x: ExtraPlanilla; onCorregir: (x: ExtraPlanilla) => void }) {
   const corregido = x.origen === 'corregido';
+  // Sin cuenta no hay tarjeta: igual que en `CeldaPicker`, va como texto.
+  if (!x.cuenta) return <span style={x.picker ? undefined : ESTILO_SIN_ASIGNAR}>{x.picker || '— sin asignar'}</span>;
   return (
     <span style={{ display: 'inline-flex', flexDirection: 'column' }}>
       <button type="button" className="pk-pick" onClick={() => onCorregir(x)}
-              title="Tocar para corregir quién hizo este movimiento"
+              title="Tocar para elegir quién lo hizo"
               style={{
                 font: 'inherit', cursor: 'pointer', textAlign: 'left',
                 padding: '1px 5px', marginLeft: -5, borderRadius: 5,
@@ -1108,8 +1088,11 @@ function BotonPickerExtra({ x, onCorregir }: { x: ExtraPlanilla; onCorregir: (x:
       {corregido && x.pickerOdoo && (
         <span style={{ fontSize: 10.5, color: '#B45309' }}>Odoo decía: {x.pickerOdoo}</span>
       )}
-      {x.desdePicking && (
-        <span style={{ fontSize: 10.5, color: '#64748B' }}>elegido en Picking · cuenta {x.cuenta}</span>
+      {x.elegido && (
+        <span style={{ fontSize: 10.5, color: '#64748B' }}
+              title={x.elegido.por ? `Lo eligió ${x.elegido.por}` : undefined}>
+          {textoElegido(x.elegido)} · cuenta {x.cuenta}
+        </span>
       )}
     </span>
   );
@@ -1240,7 +1223,7 @@ function TablaDetalle({ movimientos, onCorregir }: {
                   <CeldaPicker
                     celda={{ registros: m.registros, picker: m.picker, ref: m.ref,
                              id: m.id, origen: m.origen, pickerOdoo: m.pickerOdoo,
-                             cuenta: m.cuenta, apoyo: m.apoyo, desdePicking: m.desdePicking }}
+                             cuenta: m.cuenta, apoyo: m.apoyo, elegido: m.elegido }}
                     cod={m.cod} seccion={m.seccion} onCorregir={onCorregir} />
                 </td>
                 <td style={{ ...TD_DER, fontWeight: 700 }}>{m.registros}</td>
@@ -1266,8 +1249,9 @@ function TablaDetalle({ movimientos, onCorregir }: {
  * El nombre de la celda, como botón.
  *
  * Es un botón y no un texto con onClick: así se llega con el teclado y los lectores de pantalla
- * dicen que se puede activar. Una celda sin referencia de Odoo —una línea agregada a mano— no se
- * puede corregir por acá y se muestra como texto.
+ * dicen que se puede activar. Abre «¿Quién lo hizo?» (`CuadroQuienLoHizo`), que elige para la
+ * tienda + cuenta del día. Una celda sin referencia de Odoo o sin cuenta no tiene tarjeta a la que
+ * ponerle nombre, y se muestra como texto.
  */
 function CeldaPicker({ celda, cod, seccion, onCorregir, ahora }: {
   celda: CeldaPlanilla;
@@ -1294,10 +1278,12 @@ function CeldaPicker({ celda, cod, seccion, onCorregir, ahora }: {
                    flex: 'none' }}>{celda.registros}</span>
   );
 
-  if (!celda.ref) return (
+  // Sin cuenta no hay tarjeta a la que ponerle nombre: una línea agregada a mano, un movimiento que
+  // nadie tomó todavía, o un resto que Odoo creó sin responsable. Va como texto, no como botón.
+  if (!celda.ref || !celda.cuenta) return (
     <div className="mov">
       <div style={{ display: 'flex', gap: 8, alignItems: 'baseline' }}>
-        {numero}<span style={estiloTexto}>{texto}</span>
+        {numero}<span style={estiloTexto} title={bo ? tituloBackorder(bo) : undefined}>{texto}</span>
         {celda.apoyo && celda.picker && <span className="pk-apoyo-tag">APOYO</span>}
       </div>
       <Contador r={r} />
@@ -1315,8 +1301,8 @@ function CeldaPicker({ celda, cod, seccion, onCorregir, ahora }: {
               title={bo
                 // Las dos cosas: qué es esta línea Y que se puede tocar. Dejando solo la
                 // explicación del resto, la celda perdía la única señal de que es un botón.
-                ? `${tituloBackorder(bo)} · Tocar para corregir quién lo hizo.`
-                : 'Tocar para corregir quién hizo este movimiento'}
+                ? `${tituloBackorder(bo)} · Tocar para elegir quién lo hizo.`
+                : 'Tocar para elegir quién lo hizo'}
               style={{
                 font: 'inherit', cursor: 'pointer', textAlign: 'left',
                 padding: '1px 5px', marginLeft: -5, borderRadius: 5,
@@ -1343,10 +1329,12 @@ function CeldaPicker({ celda, cod, seccion, onCorregir, ahora }: {
         // El nombre original queda A LA VISTA: la hoja no reemplaza en silencio lo que dijo Odoo.
         <div style={{ fontSize: 10.5, color: '#B45309' }}>Odoo decía: {celda.pickerOdoo}</div>
       )}
-      {celda.desdePicking && (
-        // Igual que «Odoo decía»: el nombre no es el del dueño de la cuenta, y se dice de dónde salió.
-        <div style={{ fontSize: 10.5, color: '#64748B' }}>
-          elegido en Picking{celda.cuenta ? ` · cuenta ${celda.cuenta}` : ''}
+      {celda.elegido && (
+        // Igual que «Odoo decía»: el nombre no es el del dueño de la cuenta, y se dice de dónde y
+        // cuándo salió. Quién lo eligió va al pasar el mouse: es dato de consulta, no de lectura.
+        <div style={{ fontSize: 10.5, color: '#64748B' }}
+             title={celda.elegido.por ? `Lo eligió ${celda.elegido.por}` : undefined}>
+          {textoElegido(celda.elegido)}{celda.cuenta ? ` · cuenta ${celda.cuenta}` : ''}
         </div>
       )}
       <Contador r={r} />
@@ -1379,78 +1367,6 @@ function Contador({ r }: { r: ReturnType<typeof relojDe> | null }) {
                                                background: 'currentColor', flex: 'none' }} />
         : <span aria-hidden="true">✓</span>}
       {r.texto}
-    </div>
-  );
-}
-
-/** El cuadro que pregunta antes de cambiar quién hizo un movimiento. */
-function CuadroCorreccion({ pedido, personas, guardando, onElegir, onCancelar, onConfirmar }: {
-  pedido: PedidoCorreccion;
-  personas: string[];
-  guardando: boolean;
-  onElegir: (nombre: string) => void;
-  onCancelar: () => void;
-  onConfirmar: () => void;
-}) {
-  const t = textoConfirmacion(pedido);
-  const v = validarCorreccion(pedido);
-
-  // Escape cierra. Un cuadro del que solo se sale con el mouse deja atrapado a quien usa teclado.
-  useEffect(() => {
-    const alTecla = (e: KeyboardEvent) => { if (e.key === 'Escape') onCancelar(); };
-    document.addEventListener('keydown', alTecla);
-    return () => document.removeEventListener('keydown', alTecla);
-  }, [onCancelar]);
-
-  return (
-    <div role="dialog" aria-modal="true" aria-label={t.titulo}
-         style={{ position: 'fixed', inset: 0, zIndex: 50,
-                  display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-      {/* El fondo es un BOTÓN y no un div con onClick: así se alcanza con el teclado y los
-          lectores de pantalla dicen qué hace. */}
-      <button type="button" onClick={onCancelar} aria-label="Cerrar sin cambiar nada"
-              style={{ position: 'absolute', inset: 0, border: 'none', cursor: 'default',
-                       background: 'rgba(15,23,42,0.45)' }} />
-      <div style={{ position: 'relative', background: '#fff', borderRadius: 14, padding: '20px 22px',
-                    width: 420, maxWidth: '100%', boxShadow: '0 20px 50px rgba(15,23,42,0.3)' }}>
-        <div style={{ fontSize: 16.5, fontWeight: 800, color: '#0F172A', lineHeight: 1.25 }}>{t.titulo}</div>
-
-        <div style={{ margin: '13px 0', padding: '11px 13px', background: '#F8FAFC',
-                      border: '1px solid #E2E8F0', borderRadius: 10, fontSize: 13.5,
-                      color: '#334155', lineHeight: 1.65 }}>
-          {t.lineas.map((l, i) => <div key={i} style={i === 0 ? { fontWeight: 700, color: '#0F172A' } : undefined}>{l}</div>)}
-        </div>
-
-        <label htmlFor="pk-correccion-persona"
-               style={{ display: 'block', fontSize: 11.5, fontWeight: 700, textTransform: 'uppercase',
-                        letterSpacing: '.06em', color: '#64748B', marginBottom: 5 }}>
-          Quién lo hizo de verdad
-        </label>
-        <select id="pk-correccion-persona" value={pedido.pickerNuevo} onChange={e => onElegir(e.target.value)}
-                style={{ width: '100%', minHeight: 44, padding: '0 10px', fontSize: 14,
-                         fontFamily: 'inherit', borderRadius: 10, border: '1.5px solid #CBD5E1' }}>
-          <option value="">Elegir persona…</option>
-          {personas.map(p => <option key={p} value={p}>{p}</option>)}
-        </select>
-
-        <div style={{ margin: '13px 0 16px', padding: '10px 13px', background: '#FFFBEB',
-                      border: '1px solid #FDE68A', borderRadius: 10, fontSize: 12.5,
-                      color: '#78350F', lineHeight: 1.55 }}>
-          {t.aviso}
-        </div>
-
-        {!v.ok && pedido.pickerNuevo.trim() !== '' && (
-          <div style={{ marginBottom: 12, fontSize: 12.5, color: '#B91C1C' }}>{v.motivo}</div>
-        )}
-
-        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-          <button type="button" onClick={onCancelar} style={BTN_SEC}>Cancelar</button>
-          <button type="button" onClick={onConfirmar} disabled={!v.ok || guardando}
-                  style={{ ...BTN_PRI, opacity: (!v.ok || guardando) ? 0.5 : 1 }}>
-            {guardando ? 'Guardando…' : 'Sí, cambiarlo'}
-          </button>
-        </div>
-      </div>
     </div>
   );
 }

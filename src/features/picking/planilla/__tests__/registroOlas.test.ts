@@ -499,7 +499,7 @@ describe('planRegistro: un nombre elegido en Picking', () => {
     const nombres = nombresParaOlas([{ display_name: 'Francisca Marivil', nombre_olas: 'Francisca Marivil' }],
       [{ nombre: 'Benjamín Leiva', apoyo: true, activo: true }]);
     const p = planRegistro(
-      [mov({ cod: '02SCL', picker: 'Benjamín Leiva', cuenta: 'Supervisor Web', apoyo: true, desdePicking: true })],
+      [mov({ cod: '02SCL', picker: 'Benjamín Leiva', cuenta: 'Supervisor Web', apoyo: true, elegido: { en: 'picking', hora: '12:41', por: null } })],
       grupo(10, '02SCL'), nombres);
     expect(p.escrituras).toEqual([
       { fila: 10, columna: 'F', valor: 'Benjamín Leiva' },
@@ -509,7 +509,7 @@ describe('planRegistro: un nombre elegido en Picking', () => {
   });
   it('alguien que no está en la lista se avisa, y el aviso dice dónde se completa', () => {
     const p = planRegistro(
-      [mov({ cod: '06MQH', picker: 'Constanza Huinca', cuenta: 'Supervisor Web', desdePicking: true })],
+      [mov({ cod: '06MQH', picker: 'Constanza Huinca', cuenta: 'Supervisor Web', elegido: { en: 'picking', hora: '12:41', por: null } })],
       grupo(10, '06MQH'), NOMBRES);
     expect(p.escrituras).toEqual([]);
     expect(p.avisos).toEqual([{ tipo: 'sin-nombre-olas',

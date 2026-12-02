@@ -142,13 +142,19 @@ export function SelectorPersona({ cuenta, valor, onCambio, respaldo, grande = fa
   );
 }
 
-/** Agregar a alguien ahí mismo. Antes revisa que no esté con otra grafía. */
-function PersonaNueva({ texto, lista, onVolver, onUsar, onAgregar }: {
+/**
+ * Agregar a alguien ahí mismo. Antes revisa que no esté con otra grafía. Lo usa también el cuadro
+ * «¿Quién lo hizo?» de la Planilla, con su propia nota al pie.
+ */
+export function PersonaNueva({ texto, lista, onVolver, onUsar, onAgregar,
+                               nota = 'Queda en Ajustes › Pickers y apoyos para la próxima vez.' }: {
   texto: string;
-  lista: Elegible[];
+  lista: readonly Elegible[];
   onVolver: () => void;
   onUsar: (p: Elegible) => void;
   onAgregar: (nombre: string, apoyo: boolean, area: AreaApoyo | null) => Promise<string | null>;
+  /** Lo que se le dice debajo de los botones: dónde queda la persona nueva. */
+  nota?: string;
 }) {
   const [nombre, setNombre] = useState(texto);
   const [apoyo, setApoyo] = useState(true);
@@ -203,7 +209,7 @@ function PersonaNueva({ texto, lista, onVolver, onUsar, onAgregar }: {
           {guardando ? 'Guardando…' : 'Agregar y elegir'}
         </button>
       </div>
-      <div className="pk-sub">Queda en Ajustes › Pickers y apoyos para la próxima vez.</div>
+      <div className="pk-sub">{nota}</div>
     </div>
   );
 }

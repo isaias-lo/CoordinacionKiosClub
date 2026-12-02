@@ -104,7 +104,7 @@ describe('textoFechaLarga', () => {
 
 describe('hoja impresa: los apoyos', () => {
   const conApoyo = [mov({ cod: '59EGN', registros: 41, picker: 'Manuel Castillo', apoyo: true,
-                          desdePicking: true, cuenta: 'Isaac Henriquez' })];
+                          elegido: { en: 'picking', hora: '12:41', por: null }, cuenta: 'Isaac Henriquez' })];
 
   it('en la planilla el apoyo sale abreviado y con «(Apoyo)», como en la etiqueta del pallet', () => {
     const html = htmlPlanilla(armarPlanilla(conApoyo, [{ cod: '59EGN', zona: 'mall' }]), '2026-12-01', new Map());

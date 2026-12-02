@@ -33,6 +33,7 @@ import { buscadorDeNombres, personaDeCuenta } from '@/features/picking/seguimien
 import { SECCIONES, type SeccionPlanilla } from './armarPlanilla';
 import type { FilaGuardada } from './conCorrecciones';
 import type { MovimientoOdoo } from './desdeOdoo';
+import type { EleccionDelNombre } from './nombreDePicking';
 
 /**
  * Qué es el movimiento. `Abastecimiento` es lo normal de una sección, pero de una tienda que ese
@@ -64,8 +65,8 @@ export interface ExtraPlanilla {
   pickerOdoo?: string;
   /** La persona es de apoyo. Ver `MovimientoPlanilla.apoyo`. */
   apoyo?: boolean;
-  /** El nombre lo eligieron en Picking. Ver `nombreDePicking.ts`. */
-  desdePicking?: boolean;
+  /** El nombre salió de la tarjeta, con la hora y quién. Ver `nombreDePicking.ts`. */
+  elegido?: EleccionDelNombre;
 }
 
 export interface ExtrasDelDia {
