@@ -4,11 +4,15 @@
 // Diseño: /mnt/project-files/disenos/picking/Configuracion.dc.html. Los cambios se guardan solos,
 // igual que antes (ConfigTab): por eso no hay botón «Guardar cambios».
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { LabelConfig, DEFAULT_LABEL_CONFIG, BarcodeCard } from '@/features/despacho/shared/BarcodeCard';
 import { InlineConfirm } from '../components/InlineConfirm';
 import { Ayudita } from '../marco/Ayudita';
 import { faltaNombreOlas } from './nombresDePicker';
+import { candidatasParaCuenta, elegibles, personasDeCuenta } from './personasPicking';
+import { usePersonasPicking, type ListaPersonas } from './usePersonasPicking';
+import { TambienLaUsan } from './TambienLaUsan';
+import { TarjetaApoyos } from './TarjetaApoyos';
 
 type Pestana = 'etiqueta' | 'nombres' | 'pantalla';
 type Numero = { [K in keyof LabelConfig]: LabelConfig[K] extends number ? K : never }[keyof LabelConfig];
@@ -82,6 +86,10 @@ export function VistaConfiguracion(p: Props) {
   const cfg = p.labelConfig;
   const upd = (field: keyof LabelConfig, val: number | boolean) => p.onLabelConfigChange({ ...cfg, [field]: val });
   const conNombre = p.pickerKeys.filter(k => p.canonicalNames[k]).length;
+  // Quién más usa cada cuenta y los apoyos (paso 2 del plan, mockup aprobado el 02/12/2026). Se
+  // carga acá y no en la pestaña para que el contador de la pestaña sepa cuántos apoyos hay.
+  const pa = usePersonasPicking();
+  const nApoyos = pa.personas.filter(x => x.apoyo).length;
 
   return (
     <main className="pk-main pk-seguimiento" aria-label="Configuración">
@@ -103,10 +111,12 @@ export function VistaConfiguracion(p: Props) {
           </div>
         )}
         <div className="pk-tabs" role="tablist" aria-label="Configuración">
-          {([['etiqueta', 'Etiqueta'], ['nombres', 'Nombres de pickers'], ['pantalla', 'Pantalla']] as const).map(([k, l]) => (
+          {([['etiqueta', 'Etiqueta'], ['nombres', 'Pickers y apoyos'], ['pantalla', 'Pantalla']] as const).map(([k, l]) => (
             <button key={k} type="button" role="tab" aria-selected={pestana === k}
               className={`pk-tab${pestana === k ? ' on' : ''}`} onClick={() => setPestana(k)}>
-              {l}{k === 'nombres' && <span className="k">{conNombre}</span>}
+              {l}{k === 'nombres' && (
+                <span className="k">{conNombre}{pa.estado === 'listo' && nApoyos > 0 ? ` · ${nApoyos}` : ''}</span>
+              )}
             </button>
           ))}
         </div>
@@ -149,7 +159,7 @@ export function VistaConfiguracion(p: Props) {
           </div>
         )}
 
-        {pestana === 'nombres' && <Nombres {...p} />}
+        {pestana === 'nombres' && <Nombres {...p} pa={pa} />}
 
         {pestana === 'pantalla' && (
           <div className="pk-card pk-controles" style={{ maxWidth: 460 }}>
@@ -168,7 +178,8 @@ export function VistaConfiguracion(p: Props) {
   );
 }
 
-function Nombres(p: Props) {
+function Nombres(p: Props & { pa: ListaPersonas }) {
+  const { pa } = p;
   const [nuevo, setNuevo] = useState('');
   const [error, setError] = useState<string | null>(null);
   const agregar = () => {
@@ -177,11 +188,27 @@ function Nombres(p: Props) {
     setError(e);
     if (!e) setNuevo('');
   };
+  // Dueños y personas sin cuenta, juntos: es la lista de la que se elige. Ver `personasPicking.ts`.
+  const lista = useMemo(() => elegibles(p.canonicalNames, pa.personas), [p.canonicalNames, pa.personas]);
+  const conUsan = pa.estado === 'listo';
   return (
-    <div className="pk-card pk-nombres" style={{ maxWidth: 720 }}>
+    <div className="pk-pickers-apoyos">
+    <div className="pk-card pk-nombres">
       <div className="pk-card-t" style={{ display: 'flex', alignItems: 'baseline', gap: 12 }}>
-        Nombres de pickers<span className="pk-sp" /><span className="pk-sub" style={{ fontWeight: 400 }}>Cómo sale en Odoo → cómo sale en la etiqueta → cómo sale en la planilla del bono</span>
+        Cuentas de Odoo<span className="pk-sp" /><span className="pk-sub" style={{ fontWeight: 400 }}>El dueño de cada pistola, cómo sale en la planilla del bono y quién más la usa</span>
       </div>
+      {pa.estado === 'faltaSql' && (
+        // Sin el SQL la pestaña sigue sirviendo como antes; solo falta lo nuevo, y se dice qué correr.
+        <div className="pk-alert" role="status" style={{ margin: '10px 14px' }}><span>
+          Para ver quién más usa cada cuenta y la lista de apoyos falta correr
+          {' '}<b>sql/2026-12-02_pickers_y_apoyos.sql</b> en Supabase.
+        </span></div>
+      )}
+      {pa.estado === 'error' && (
+        <div className="pk-alert" role="alert" style={{ margin: '10px 14px' }}><span>
+          No se pudo cargar quién más usa cada cuenta: {pa.error}
+        </span></div>
+      )}
       <div className="pk-hrow" style={{ padding: '10px 14px', borderBottom: '1px solid #E4E7EC', background: '#F8F9FB' }}>
         <span className="pk-field" style={{ flex: 1 }}>
           <input value={nuevo} placeholder="Nuevo picker o pistola (ej. Pickers 19, Mario Patiño)…" aria-label="Nuevo picker o pistola"
@@ -191,23 +218,48 @@ function Nombres(p: Props) {
         <button type="button" className="pk-btn pri" onClick={agregar} disabled={!nuevo.trim()}>Agregar</button>
       </div>
       {error && <div className="pk-alert" role="alert" style={{ margin: '10px 14px' }}><span>{error}</span></div>}
-      <table className="pk-tabla" aria-label="Nombres de pickers">
+      <div style={{ overflowX: 'auto' }}>
+      <table className="pk-tabla" aria-label="Cuentas de Odoo">
+        <thead>
+          <tr>
+            <th>CUENTA DE ODOO</th>
+            <th>DUEÑO · ETIQUETA</th>
+            <th>PLANILLA DEL BONO</th>
+            {conUsan && <th>TAMBIÉN LA USAN</th>}
+            <th aria-label="Acciones" />
+          </tr>
+        </thead>
         <tbody>
           {p.pickerKeys.map(k => (
             <FilaNombre key={k} pickerKey={k} guardado={p.canonicalNames[k] ?? ''}
               olas={p.nombresOlas[k] ?? ''}
               falta={faltaNombreOlas(p.canonicalNames, p.nombresOlas, k)}
               onGuardar={p.onGuardarNombre} onGuardarOlas={p.onGuardarOlas}
-              onQuitar={p.esAgregado(k) ? p.onQuitarPicker : undefined} />
+              onQuitar={p.esAgregado(k) ? p.onQuitarPicker : undefined}
+              usan={conUsan ? (
+                <TambienLaUsan cuenta={k}
+                  usan={personasDeCuenta(k, pa.vinculos, lista)}
+                  candidatas={candidatasParaCuenta(k, pa.vinculos, lista)}
+                  onVincular={clave => pa.hacer({ accion: 'vincular', cuenta: k, persona: clave })}
+                  onDesvincular={clave => pa.hacer({ accion: 'desvincular', cuenta: k, persona: clave })} />
+              ) : undefined} />
           ))}
         </tbody>
       </table>
+      </div>
+    </div>
+    {conUsan && (
+      <TarjetaApoyos lista={lista} vinculos={pa.vinculos}
+        onAgregar={(nombre, area) => pa.hacer({ accion: 'agregar', nombre, area })}
+        onArea={(id, area) => pa.hacer({ accion: 'area', id, area })}
+        onQuitar={id => pa.hacer({ accion: 'quitar', id })} />
+    )}
     </div>
   );
 }
 
 /** Misma lógica que PickerNameRow (ConfigTab): guardar y quitar piden confirmación. */
-function FilaNombre({ pickerKey, guardado, olas, falta, onGuardar, onGuardarOlas, onQuitar }: {
+function FilaNombre({ pickerKey, guardado, olas, falta, onGuardar, onGuardarOlas, onQuitar, usan }: {
   pickerKey: string; guardado: string;
   /** El nombre con el que la planilla del bono busca a esta persona (`nombre_olas`). */
   olas: string;
@@ -216,6 +268,8 @@ function FilaNombre({ pickerKey, guardado, olas, falta, onGuardar, onGuardarOlas
   onGuardar: (key: string, val: string) => void;
   onGuardarOlas: (key: string, val: string) => void;
   onQuitar?: (key: string) => void;
+  /** La celda «También la usan». Sin ella —el SQL todavía no se corrió— la fila es la de antes. */
+  usan?: ReactNode;
 }) {
   const [borrador, setBorrador] = useState(guardado);
   const [listo, setListo] = useState(false);
@@ -265,6 +319,7 @@ function FilaNombre({ pickerKey, guardado, olas, falta, onGuardar, onGuardarOlas
             </div>
           )}
         </td>
+        {usan !== undefined && <td style={{ minWidth: 260 }}>{usan}</td>}
         <td style={{ width: 110, textAlign: 'right', whiteSpace: 'nowrap' }}>
           {cambiado
             ? <button type="button" className="pk-btn pri" style={{ padding: '4px 10px' }} onClick={() => setPendiente('guardar')}>Guardar</button>
@@ -278,7 +333,7 @@ function FilaNombre({ pickerKey, guardado, olas, falta, onGuardar, onGuardarOlas
         </td>
       </tr>
       {pendiente && (
-        <tr><td colSpan={4}>
+        <tr><td colSpan={usan !== undefined ? 5 : 4}>
           {pendiente === 'guardar' ? (
             <InlineConfirm message={`Cambiar nombre: «${guardado || pickerKey}» → «${borrador.trim() || '(sin nombre)'}». Lo verán todos.`}
               confirmLabel="Guardar" onCancel={() => setPendiente(null)} onConfirm={confirmar} />
