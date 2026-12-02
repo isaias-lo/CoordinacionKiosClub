@@ -37,8 +37,8 @@ describe('tituloDeSolicitud', () => {
 describe('posibleDuplicadoAlCrear', () => {
   const sol = (p: Partial<SolicitudMant>): SolicitudMant => ({
     id: 'x', codigoTienda: '26ALC', nombreTienda: 'Alc', categoria: 'Eléctrico', descripcion: 'd',
-    urgencia: null, estado: 'pendiente', origen: 'app', duplicadaDe: null, esperaMaterial: false,
-    creadaPorNombre: null, creadaEn: '2026-11-20T10:00:00Z', fotos: [], comentarios: [], ...p,
+    urgencia: null, estado: 'pendiente', origen: 'app', duplicadaDe: null, esperaMotivo: null, esperaDesde: null, esperaNota: null,
+    creadaPorNombre: null, creadaEn: '2026-11-20T10:00:00Z', fotos: [], comentarios: [], piezas: [], ...p,
   });
 
   it('misma tienda y misma categoría abierta: avisa con la más vieja', () => {

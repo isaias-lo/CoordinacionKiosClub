@@ -3,7 +3,7 @@ import { alertasDeTienda, nivelDeTienda, UMBRALES_POR_DEFECTO } from '../alertas
 import type { EstadoTienda } from '../alertas';
 
 const tienda = (p: Partial<EstadoTienda> = {}): EstadoTienda => ({
-  sinProgramar: 0, abiertas: 0, urgentes: 0, diasMasAntigua: 0, esperaMaterial: false, ...p,
+  sinProgramar: 0, abiertas: 0, urgentes: 0, diasMasAntigua: 0, ...p,
 });
 const tipos = (t: EstadoTienda) => alertasDeTienda(t).map(a => a.tipo);
 
@@ -36,11 +36,6 @@ describe('alertasDeTienda · qué aplica', () => {
     expect(nivelDeTienda(tienda({ urgentes: 1, abiertas: 1 }))).toBe('roja');
   });
 
-  it('esperar material es ámbar, no rojo: ya está visto', () => {
-    expect(alertasDeTienda(tienda({ esperaMaterial: true })))
-      .toEqual([{ tipo: 'espera_material', nivel: 'ambar', valor: 1 }]);
-    expect(nivelDeTienda(tienda({ esperaMaterial: true }))).toBe('ambar');
-  });
 
   it('las rojas van primero', () => {
     const t = tienda({ sinProgramar: 9, abiertas: 12, urgentes: 2, diasMasAntigua: 20 });

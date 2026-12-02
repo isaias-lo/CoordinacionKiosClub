@@ -13,7 +13,8 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { veTodo } from '@/features/mantencion/utils/permisoMantencion';
-import { etiquetaZonaDeTienda } from '@/features/mantencion/utils/zonaTienda';
+import { etiquetaZona, etiquetaZonaDeTienda } from '@/features/mantencion/utils/zonaTienda';
+import type { ZonaRuteo } from '@/lib/sectores';
 import type { TiendaMant } from '@/features/mantencion/tipos';
 
 export const BUCKET_MANT = 'mantencion-fotos';
@@ -23,12 +24,42 @@ export const SEGUNDOS_URL_FIRMADA = 3600;
 export interface Persona { id: string; role: string; name: string }
 
 /**
- * Las tiendas que esta persona puede ver y para las que puede pedir.
+ * Las tiendas —y los lugares de Mantención— que esta persona puede ver y para las que puede pedir.
  *
  * Quien `veTodo` (admin, encargado de Mantención) ve todas las activas. El supervisor, las que tiene
  * asignadas en `mant_supervisor_tiendas`, estén activas o no: si tiene una asignada, es suya.
+ *
+ * Los lugares que no son tienda (Bodega, el CD) viven en `mant_lugares` y NO en `tiendas`: esa tabla
+ * alimenta el Enrutador, los formularios de Bodega y la hoja TIENDAS, y un «CD» ahí aparecería como
+ * destino de despacho (ver sql/2026-12-01_mantencion_mejoras.sql). Para Mantención son iguales.
  */
 export async function tiendasDe(sb: SupabaseClient, persona: Persona): Promise<TiendaMant[]> {
+  const [tiendas, lugares] = await Promise.all([soloTiendasDe(sb, persona), lugaresDe(sb, persona)]);
+  return [...tiendas, ...lugares];
+}
+
+async function lugaresDe(sb: SupabaseClient, persona: Persona): Promise<TiendaMant[]> {
+  let q = sb.from('mant_lugares').select('codigo, nombre, zona').order('codigo');
+  if (!veTodo(persona.role)) {
+    const { data, error } = await sb
+      .from('mant_supervisor_tiendas').select('codigo_tienda').eq('supervisor_id', persona.id);
+    if (error) throw new Error(`mant_supervisor_tiendas: ${error.message}`);
+    const codigos = (data ?? []).map(r => r.codigo_tienda as string);
+    if (codigos.length === 0) return [];
+    q = q.in('codigo', codigos);
+  } else {
+    q = q.eq('activo', true);
+  }
+  const { data, error } = await q;
+  if (error) throw new Error(`mant_lugares: ${error.message}`);
+  return (data ?? []).map(l => ({
+    codigo: l.codigo as string,
+    nombre: (l.nombre as string | null)?.trim() || (l.codigo as string),
+    zona: etiquetaZona((l.zona as ZonaRuteo | null) ?? 'santiago') || 'Sin zona',
+  }));
+}
+
+async function soloTiendasDe(sb: SupabaseClient, persona: Persona): Promise<TiendaMant[]> {
   let codigos: string[] | null = null;
   if (!veTodo(persona.role)) {
     const { data, error } = await sb

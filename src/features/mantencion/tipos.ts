@@ -9,6 +9,42 @@ export type EstadoSolicitud = (typeof ESTADOS_SOLICITUD)[number];
 export const URGENCIAS = ['leve', 'media', 'urgente'] as const;
 export type Urgencia = (typeof URGENCIAS)[number];
 
+/**
+ * De dónde vino la solicitud. `visita`: Jesús la anotó recorriendo la tienda, varias de una vez.
+ * `planilla`: traída de la planilla «PENDIENTES MANTENCIÓN» que usaba antes de la app.
+ */
+export const ORIGENES = ['app', 'whatsapp', 'visita', 'planilla'] as const;
+export type Origen = (typeof ORIGENES)[number];
+
+/**
+ * Por qué una solicitud está en espera: lo que hoy no depende de Mantención. Salen de las notas de
+ * la planilla de Jesús («compra Adquisiciones», «después de tener patente definitiva»…).
+ */
+export const MOTIVOS_ESPERA = ['material', 'compra', 'aprobacion', 'proveedor', 'permiso'] as const;
+export type MotivoEspera = (typeof MOTIVOS_ESPERA)[number];
+
+export const ETIQUETA_MOTIVO: Record<MotivoEspera, { texto: string; ejemplo: string }> = {
+  material:   { texto: 'Material',                ejemplo: 'falta una pieza o insumo' },
+  compra:     { texto: 'Compra de Adquisiciones', ejemplo: 'la compra la hace otra área' },
+  aprobacion: { texto: 'Aprobación',              ejemplo: 'alguien tiene que autorizarlo' },
+  proveedor:  { texto: 'Proveedor externo',       ejemplo: 'lo hace un tercero' },
+  permiso:    { texto: 'Permiso o patente',       ejemplo: 'depende de un trámite' },
+};
+
+/** La categoría cuyas solicitudes son piezas que fabrica el taller (ranurados, pallets). */
+export const CATEGORIA_TALLER = 'Ranurados y pallets';
+
+/** Una pieza que fabrica el taller. Sin medida = la tienda no la tenía y hay que preguntarla. */
+export interface PiezaMant {
+  id: number;
+  altoCm: number | null;
+  anchoCm: number | null;
+  cantidad: number;
+  ganchos: number;
+  sinMedida: boolean;
+  fabricadaEn: string | null;
+}
+
 export const TIPOS_COMENTARIO = ['pregunta', 'respuesta', 'nota_mantencion'] as const;
 export type TipoComentario = (typeof TIPOS_COMENTARIO)[number];
 
@@ -37,13 +73,17 @@ export interface SolicitudMant {
   /** `null` = sin clasificar: solo Mantención la clasifica. */
   urgencia: Urgencia | null;
   estado: EstadoSolicitud;
-  origen: 'app' | 'whatsapp';
+  origen: Origen;
   duplicadaDe: string | null;
-  esperaMaterial: boolean;
+  /** `null` = no está en espera. */
+  esperaMotivo: MotivoEspera | null;
+  esperaDesde: string | null;
+  esperaNota: string | null;
   creadaPorNombre: string | null;
   creadaEn: string;
   fotos: FotoMant[];
   comentarios: ComentarioMant[];
+  piezas: PiezaMant[];
 }
 
 export interface TiendaMant {

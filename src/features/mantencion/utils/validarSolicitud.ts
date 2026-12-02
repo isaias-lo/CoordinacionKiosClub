@@ -18,8 +18,13 @@
 // Al menos una porque una solicitud sin foto obliga a Jesús a ir a ver qué pasa. Cinco como tope
 // porque son fotos de celular que van a un bucket privado, y el límite evita que una solicitud
 // sola se lleve el espacio de un mes.
+//
+// La excepción es `origen = visita`: la anota el propio Jesús parado frente al problema, varias de
+// una vez (el 27% de su planilla llega así). Ahí la foto es opcional. El supervisor no puede usar
+// ese origen: la ruta de API se lo fuerza a `app`, y con eso vuelve a necesitar la foto.
 
 import { z } from 'zod';
+import { MAX_PIEZAS, PiezaEntradaSchema } from './piezas';
 
 /** De 1 a 5 fotos: ver la cabecera. */
 export const MIN_FOTOS = 1;
@@ -40,11 +45,16 @@ export const SolicitudMantencionSchema = z.object({
    * `fotos.ts`). Acá solo se cuentan; tipo y peso los revisa `leerFotos`.
    */
   fotos: z.array(z.string().trim().min(1))
-    .min(MIN_FOTOS, 'Agregá al menos una foto')
     .max(MAX_FOTOS, `Máximo ${MAX_FOTOS} fotos`),
-  /** Idempotencia de la cola offline. Ausente en las que carga Mantención por WhatsApp. */
+  /** Idempotencia de la cola offline y de cada línea de una visita. */
   clientOpId: z.string().trim().min(1).max(100).optional(),
-  origen: z.enum(['app', 'whatsapp']).default('app'),
+  origen: z.enum(['app', 'whatsapp', 'visita']).default('app'),
+  /** Las piezas del taller, con sus medidas (ver `piezas.ts`). */
+  piezas: z.array(PiezaEntradaSchema).max(MAX_PIEZAS, `Máximo ${MAX_PIEZAS} piezas`).default([]),
+}).superRefine((s, ctx) => {
+  if (s.origen !== 'visita' && s.fotos.length < MIN_FOTOS) {
+    ctx.addIssue({ code: 'custom', path: ['fotos'], message: 'Agregá al menos una foto' });
+  }
 });
 
 export type SolicitudMantencion = z.infer<typeof SolicitudMantencionSchema>;

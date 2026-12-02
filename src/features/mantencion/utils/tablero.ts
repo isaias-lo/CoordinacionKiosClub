@@ -12,13 +12,21 @@
 // La regla de duplicados (misma tienda, misma categoría) se recalcula cada vez. Sin recordar la
 // decisión, el par que Jesús ya descartó volvería a aparecer en el siguiente refresco. La decisión
 // queda en la bitácora (`mant_eventos`, campo `no_es_duplicado`) y llega acá como lista de pares.
+//
+// ── LO QUE ESTÁ EN ESPERA SE MIRA APARTE ──────────────────────────────────────────────────────
+//
+// Una solicitud en espera (compra, aprobación, proveedor…) sigue abierta y suma a «abiertas», pero
+// NO es «sin programar» —alguien ya la vio y sabe qué falta— y NO cuenta para los días de la más
+// antigua. Si contara, el patio de Luis Pasteur, que llevaba 586 días esperando una aprobación en
+// la planilla de Jesús, dejaría la tienda en ámbar para siempre por algo que Mantención no puede
+// mover. La tarjeta la muestra con su motivo, sin color de alerta.
 
 import { posiblesDuplicados, type ParDuplicado } from './duplicados';
 import { ordenarPorPrioridad } from './prioridad';
 import { alertasDeTienda, nivelDeTienda, type Alerta, type NivelAlerta } from './alertas';
 import { esAbierta } from './conversacion';
 import { fechaChileDe } from '@/lib/fechaChile';
-import type { SolicitudMant, TiendaMant } from '../tipos';
+import type { MotivoEspera, SolicitudMant, TiendaMant } from '../tipos';
 
 export interface ConfigMant {
   umbralTotal: number;
@@ -48,7 +56,19 @@ export function esTrabajoAbierto(s: SolicitudMant): boolean {
  * también, porque hay que volver a programarla.
  */
 export function esSinProgramar(s: SolicitudMant): boolean {
-  return s.estado === 'pendiente' || s.estado === 'no_resuelta';
+  return (s.estado === 'pendiente' || s.estado === 'no_resuelta') && !estaEnEspera(s);
+}
+
+/** Espera algo que no depende de Mantención. Ver la cabecera. */
+export function estaEnEspera(s: SolicitudMant): boolean {
+  return !!s.esperaMotivo;
+}
+
+/** Las abiertas que están en espera, la más antigua primero. */
+export function solicitudesEnEspera(solicitudes: readonly SolicitudMant[]): SolicitudMant[] {
+  return solicitudes
+    .filter(s => esTrabajoAbierto(s) && estaEnEspera(s))
+    .sort((a, b) => (a.esperaDesde ?? a.creadaEn).localeCompare(b.esperaDesde ?? b.creadaEn));
 }
 
 /** Los pares de posibles duplicados que todavía esperan una decisión. */
@@ -68,7 +88,8 @@ export function sinClasificar(
 ): SolicitudMant[] {
   const enDuda = new Set(pendientes.map(p => p.posible.id));
   return solicitudes
-    .filter(s => esTrabajoAbierto(s) && s.estado === 'pendiente' && !s.urgencia && !enDuda.has(s.id))
+    .filter(s => esTrabajoAbierto(s) && s.estado === 'pendiente' && !s.urgencia && !estaEnEspera(s)
+      && !enDuda.has(s.id))
     .sort((a, b) => a.creadaEn.localeCompare(b.creadaEn));
 }
 
@@ -88,7 +109,9 @@ export interface FichaTienda {
   sinProgramar: number;
   urgentes: number;
   diasMasAntigua: number;
-  esperaMaterial: boolean;
+  /** Cuántas esperan algo que no depende de Mantención, y qué esperan. */
+  enEspera: number;
+  motivosEspera: MotivoEspera[];
   porRevisar: number;
   puntaje: number;
   alertas: Alerta[];
@@ -127,6 +150,7 @@ export function fichasDelTablero(
 
   const fichas = [...porTienda.entries()].map(([cod, todas]) => {
     const cuentan = todas.filter(s => !enDuda.has(s.id));
+    const esperan = cuentan.filter(estaEnEspera);
     const t = info.get(cod);
     const base = {
       codigoTienda: t?.codigo ?? todas[0].codigoTienda,
@@ -135,8 +159,10 @@ export function fichasDelTablero(
       abiertas: cuentan.length,
       sinProgramar: cuentan.filter(esSinProgramar).length,
       urgentes: cuentan.filter(s => s.urgencia === 'urgente').length,
-      diasMasAntigua: cuentan.reduce((m, s) => Math.max(m, diasDesde(s.creadaEn, ahora)), 0),
-      esperaMaterial: cuentan.some(s => s.esperaMaterial),
+      diasMasAntigua: cuentan.filter(s => !estaEnEspera(s))
+        .reduce((m, s) => Math.max(m, diasDesde(s.creadaEn, ahora)), 0),
+      enEspera: esperan.length,
+      motivosEspera: [...new Set(esperan.map(s => s.esperaMotivo!))],
       porRevisar: todas.filter(s => porRevisarIds.has(s.id)).length,
     };
     const umbrales = {
@@ -172,6 +198,5 @@ export function textoAlerta(a: Alerta): string {
     case 'volumen_total':   return `${a.valor} abiertas`;
     case 'urgencia':        return a.valor === 1 ? '1 urgente' : `${a.valor} urgentes`;
     case 'antiguedad':      return `la más antigua: ${a.valor} días`;
-    case 'espera_material': return 'espera material';
   }
 }
