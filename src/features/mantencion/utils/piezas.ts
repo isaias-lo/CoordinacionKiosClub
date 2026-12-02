@@ -177,3 +177,35 @@ export function efectoCambioPieza(
     evento: { campo: 'pieza_medida', anterior: textoPieza(pieza), nuevo: textoPieza(nueva) },
   };
 }
+
+/* ── Los campos de la pantalla ──────────────────────────────────────────────────────────────── */
+
+/** Lo que la persona escribe: texto en las medidas, para no adivinar comas (ver la cabecera). */
+export interface CamposPieza {
+  alto: string;
+  ancho: string;
+  cantidad: number;
+  ganchos: string;
+  sinMedida: boolean;
+}
+
+export const CAMPOS_PIEZA_VACIOS: CamposPieza = { alto: '', ancho: '', cantidad: 1, ganchos: '', sinMedida: false };
+
+/**
+ * De los campos a una pieza lista para enviar, o qué falta.
+ *
+ * Los ganchos son opcionales: vacío es 0, pero un texto que no es un entero no se ignora en
+ * silencio (`12,5` ganchos es un error de tipeo, no cero ganchos).
+ */
+export function piezaDesdeCampos(c: CamposPieza):
+  { ok: true; pieza: PiezaValida } | { ok: false; falta: string } {
+  const cant = Math.min(50, Math.max(1, Math.trunc(Number(c.cantidad) || 1)));
+  const ganchosTxt = c.ganchos.trim();
+  const g = ganchosTxt === '' ? 0 : (/^\d{1,4}$/.test(ganchosTxt) ? Number(ganchosTxt) : null);
+  if (g === null || g > 1000) return { ok: false, falta: 'los ganchos, como número entero' };
+  if (c.sinMedida) return { ok: true, pieza: { altoCm: null, anchoCm: null, cantidad: cant, ganchos: g, sinMedida: true } };
+  const alto = leerCentimetros(c.alto);
+  const ancho = leerCentimetros(c.ancho);
+  if (alto === null || ancho === null) return { ok: false, falta: 'el alto y el ancho en centímetros (o marcar que no los tienes)' };
+  return { ok: true, pieza: { altoCm: alto, anchoCm: ancho, cantidad: cant, ganchos: g, sinMedida: false } };
+}

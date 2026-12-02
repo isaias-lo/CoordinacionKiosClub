@@ -8,16 +8,23 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { useContextoMant } from '../useContextoMant';
 import { useCambiosMant } from '../useCambiosMant';
 import { traerAjustes, traerPanel, type DatosAjustes, type DatosPanel } from '../apiCliente';
-import { CONFIG_POR_DEFECTO, contadoresDelTablero, fichasDelTablero } from '../utils/tablero';
+import { CONFIG_POR_DEFECTO, contadoresDelTablero, fichasDelTablero, solicitudesEnEspera } from '../utils/tablero';
+import { piezasDelTaller } from '../utils/piezas';
 import { Aviso, Tarjeta } from '../ui';
 import { Tablero } from './Tablero';
 import { PorRevisar } from './PorRevisar';
 import { Ajustes } from './Ajustes';
+import { EnEspera } from './EnEspera';
+import { Taller } from './Taller';
+import { Visita } from './Visita';
 
-type Pestana = 'tablero' | 'revisar' | 'ajustes';
+type Pestana = 'tablero' | 'revisar' | 'espera' | 'taller' | 'visita' | 'ajustes';
 const PESTANAS: { id: Pestana; texto: string }[] = [
   { id: 'tablero', texto: 'Tablero' },
   { id: 'revisar', texto: 'Por revisar' },
+  { id: 'espera', texto: 'En espera' },
+  { id: 'taller', texto: 'Taller' },
+  { id: 'visita', texto: 'Ingresar visita' },
   { id: 'ajustes', texto: 'Ajustes' },
 ];
 
@@ -28,7 +35,8 @@ const PESTANAS: { id: Pestana; texto: string }[] = [
  * solo permiso (`/mantencion`). La pestaña y la tienda abierta viajan en la URL (`?tab=…&tienda=…`)
  * para que un enlace o un recargar dejen todo donde estaba.
  *
- * Las pestañas de rutas, precierres y materiales del mockup son de la Fase 2: no están.
+ * Las pestañas de rutas, precierres y materiales del mockup son de la Fase 2: no están. «En espera»,
+ * «Taller» e «Ingresar visita» salen de la planilla de Jesús (mockup aprobado el 01/12/2026).
  */
 export function PanelMantencion() {
   const router = useRouter();
@@ -73,6 +81,12 @@ export function PanelMantencion() {
     [solicitudes, contexto, config, pares],
   );
   const cuenta = contadoresDelTablero(fichas, solicitudes, pares);
+  const enEspera = useMemo(() => solicitudesEnEspera(solicitudes).length, [solicitudes]);
+  const taller = useMemo(() => {
+    const t = piezasDelTaller(solicitudes, contexto?.tiendas ?? []);
+    return t.porFabricar.length + t.faltaMedida.length;
+  }, [solicitudes, contexto]);
+  const numero: Partial<Record<Pestana, number>> = { revisar: cuenta.porRevisar, espera: enEspera, taller };
 
   const sinPermiso = contexto && !contexto.veTodo;
 
@@ -108,15 +122,15 @@ export function PanelMantencion() {
           <Contador titulo="Por revisar" valor={cuenta.porRevisar} nota="sin clasificar o duplicadas" />
         </div>
 
-        <div role="tablist" aria-label="Secciones" className="flex gap-1 border-b" style={{ borderColor: 'var(--color-border)' }}>
+        <div role="tablist" aria-label="Secciones" className="flex gap-1 overflow-x-auto border-b" style={{ borderColor: 'var(--color-border)' }}>
           {PESTANAS.map(p => (
             <button key={p.id} role="tab" type="button" aria-selected={pestana === p.id}
               onClick={() => ir({ tab: p.id, tienda: null })}
-              className="-mb-px min-h-[44px] border-b-2 px-4 text-sm font-semibold"
+              className="-mb-px min-h-[44px] shrink-0 border-b-2 px-4 text-sm font-semibold"
               style={pestana === p.id
                 ? { borderColor: 'var(--color-primary)', color: 'var(--color-text)' }
                 : { borderColor: 'transparent', color: 'var(--color-text-sub)' }}>
-              {p.texto}{p.id === 'revisar' && cuenta.porRevisar > 0 ? ` (${cuenta.porRevisar})` : ''}
+              {p.texto}{numero[p.id] ? ` (${numero[p.id]})` : ''}
             </button>
           ))}
         </div>
@@ -129,6 +143,13 @@ export function PanelMantencion() {
         )}
         {datos && pestana === 'revisar' && (
           <PorRevisar solicitudes={solicitudes} pares={pares} alCambiar={cargar} />
+        )}
+        {datos && pestana === 'espera' && <EnEspera solicitudes={solicitudes} alCambiar={cargar} />}
+        {datos && pestana === 'taller' && (
+          <Taller solicitudes={solicitudes} tiendas={contexto?.tiendas ?? []} alCambiar={cargar} />
+        )}
+        {pestana === 'visita' && (
+          <Visita tiendas={contexto?.tiendas ?? []} categorias={contexto?.categorias ?? []} alCambiar={cargar} />
         )}
         {pestana === 'ajustes' && (
           ajustes

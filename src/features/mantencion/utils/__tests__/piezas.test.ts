@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   CambioPiezaSchema, PiezaEntradaSchema, comoLlega, efectoCambioPieza, esCategoriaTaller, faltaMedida,
-  leerCentimetros, motivoParaNoPieza, piezasDelTaller, piezasParaGuardar, textoPieza,
+  leerCentimetros, motivoParaNoPieza, piezaDesdeCampos, piezasDelTaller, piezasParaGuardar, textoPieza,
 } from '../piezas';
 import type { PiezaMant, SolicitudMant, TiendaMant } from '../../tipos';
 
@@ -217,5 +217,36 @@ describe('faltaMedida', () => {
     expect(faltaMedida(pieza({ sinMedida: true }))).toBe(true);
     expect(faltaMedida(pieza({ anchoCm: null }))).toBe(true);
     expect(faltaMedida(pieza())).toBe(false);
+  });
+});
+
+describe('piezaDesdeCampos', () => {
+  const campos = { alto: '128', ancho: '82', cantidad: 2, ganchos: '', sinMedida: false };
+
+  it('lee lo escrito: ganchos vacío es cero', () => {
+    expect(piezaDesdeCampos(campos))
+      .toEqual({ ok: true, pieza: { altoCm: 128, anchoCm: 82, cantidad: 2, ganchos: 0, sinMedida: false } });
+  });
+
+  it('sin medida no pide alto ni ancho', () => {
+    expect(piezaDesdeCampos({ ...campos, alto: '', ancho: 'x', sinMedida: true }))
+      .toEqual({ ok: true, pieza: { altoCm: null, anchoCm: null, cantidad: 2, ganchos: 0, sinMedida: true } });
+  });
+
+  it('una medida con coma no pasa: dice qué falta', () => {
+    const r = piezaDesdeCampos({ ...campos, alto: '128,5' });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.falta).toMatch(/alto y el ancho/);
+  });
+
+  it('unos ganchos mal escritos no se vuelven cero en silencio', () => {
+    expect(piezaDesdeCampos({ ...campos, ganchos: '12,5' }).ok).toBe(false);
+  });
+
+  it('la cantidad queda entre 1 y 50', () => {
+    const r = piezaDesdeCampos({ ...campos, cantidad: 99 });
+    expect(r.ok && r.pieza.cantidad).toBe(50);
+    const r0 = piezaDesdeCampos({ ...campos, cantidad: 0 });
+    expect(r0.ok && r0.pieza.cantidad).toBe(1);
   });
 });
