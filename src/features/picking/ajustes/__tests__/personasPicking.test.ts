@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
-  candidatasParaCuenta, claveDeNombre, claveSinMarcas, elegibles, nombreEnEtiqueta, nombreLimpio,
-  personasDeCuenta, personasParecidas, ultimoUsoDe, validarPersonaNueva,
+  candidatasParaCuenta, claveDeNombre, claveSinMarcas, elegibles, esDuenoDe, filtrarPersonas,
+  nombreEnEtiqueta, nombreLimpio, opcionesDeCuenta, personaDeEtiqueta, personasDeCuenta,
+  personasParecidas, ultimoUsoDe, validarPersonaNueva,
   type PersonaPicking, type VinculoCuenta,
 } from '../personasPicking';
 
@@ -164,5 +165,60 @@ describe('personasDeCuenta y candidatasParaCuenta', () => {
   it('el último día de un apoyo es el más reciente de sus cuentas', () => {
     expect(ultimoUsoDe('manuel castillo', vinculos)).toBe('2026-12-01');
     expect(ultimoUsoDe('benjamin leiva', vinculos)).toBeNull();
+  });
+});
+
+describe('el selector: personaDeEtiqueta', () => {
+  it('lo que eligió el selector y lo escrito a mano antes son la misma persona', () => {
+    expect(personaDeEtiqueta('Manuel Castillo (Apoyo)', lista)?.nombre).toBe('Manuel Castillo');
+    expect(personaDeEtiqueta('MANUEL CASTILLO APOYO)', lista)?.nombre).toBe('Manuel Castillo');
+  });
+
+  it('un dueño se reconoce por su nombre de etiqueta', () => {
+    expect(personaDeEtiqueta('Matias Pereira', lista)?.duenoDe).toEqual(['isaac henriquez']);
+  });
+
+  it('dos personas escritas juntas no son nadie de la lista: se muestra tal cual', () => {
+    expect(personaDeEtiqueta('Marjorie Arriagada y Steven', lista)).toBeNull();
+    expect(personaDeEtiqueta('', lista)).toBeNull();
+  });
+});
+
+describe('el selector: opcionesDeCuenta y esDuenoDe', () => {
+  const vinculos: VinculoCuenta[] = [
+    { cuenta: 'isaac henriquez', persona: 'joshua ortiz', origen: 'aprendido', ultimoUso: '2026-11-28' },
+    { cuenta: 'isaac henriquez', persona: 'manuel castillo', origen: 'manual', ultimoUso: '2026-12-01' },
+    { cuenta: 'isaac henriquez', persona: 'benjamin leiva', origen: 'manual', ultimoUso: null },
+  ];
+
+  it('primero el dueño; después quienes la usan, el más reciente arriba', () => {
+    const o = opcionesDeCuenta('Isaac Henriquez', vinculos, lista);
+    expect(o.dueno?.nombre).toBe('Matias Pereira');
+    expect(o.usan.map(p => p.nombre)).toEqual(['Manuel Castillo', 'Joshua Ortiz', 'Benjamín Leiva']);
+  });
+
+  it('una cuenta compartida sin dueño, como Mario Patiño, no tiene dueño que ofrecer', () => {
+    expect(opcionesDeCuenta('Mario Patiño', [], lista).dueno).toBeNull();
+  });
+
+  it('elegir al dueño no enseña nada; elegir a un apoyo, sí', () => {
+    expect(esDuenoDe('Isaac Henriquez', 'matias pereira', lista)).toBe(true);
+    expect(esDuenoDe('Isaac Henriquez', 'manuel castillo', lista)).toBe(false);
+    expect(esDuenoDe('Pickers 4', 'matias pereira', lista)).toBe(false);
+  });
+});
+
+describe('el selector: filtrarPersonas', () => {
+  it('cada palabra es el comienzo de una palabra del nombre, sin tildes', () => {
+    expect(filtrarPersonas('man cas', lista).map(e => e.nombre)).toEqual(['Manuel Castillo']);
+    expect(filtrarPersonas('benjamin', lista).map(e => e.nombre)).toEqual(['Benjamín Leiva']);
+  });
+
+  it('una parte del medio no cuenta: «tillo» no es Castillo', () => {
+    expect(filtrarPersonas('tillo', lista)).toEqual([]);
+  });
+
+  it('sin texto, devuelve todos', () => {
+    expect(filtrarPersonas('  ', lista)).toHaveLength(lista.length);
   });
 });

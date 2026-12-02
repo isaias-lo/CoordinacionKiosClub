@@ -199,6 +199,52 @@ export function ultimoUsoDe(clave: string, vinculos: readonly VinculoCuenta[]): 
   return ultimo;
 }
 
+// ── EL SELECTOR DE PICKING Y DE LA PLANILLA ─────────────────────────────────────────────────
+
+/**
+ * La persona que dice una etiqueta. Sirve para lo que eligió el selector («Manuel Castillo
+ * (Apoyo)») y también para lo escrito a mano antes de que existiera («MANUEL CASTILLO APOYO)»):
+ * las dos dan la misma clave. `null` si no es nadie de la lista —«Marjorie Arriagada y Steven»—.
+ */
+export function personaDeEtiqueta(texto: string, lista: readonly Elegible[]): Elegible | null {
+  const clave = claveSinMarcas(texto);
+  return clave ? lista.find(e => e.clave === clave) ?? null : null;
+}
+
+/** ¿Esta persona es la dueña de esta cuenta? Elegir al dueño no enseña nada: ya se sabe. */
+export function esDuenoDe(cuenta: string, clave: string, lista: readonly Elegible[]): boolean {
+  const c = claveDeCuenta(cuenta);
+  return lista.some(e => e.clave === clave && e.duenoDe.includes(c));
+}
+
+/**
+ * Lo que el selector ofrece primero para una cuenta: su dueño y quienes la usan, el que la usó
+ * más reciente arriba. El resto se busca. Así, en una cuenta prestada, la persona de hoy suele
+ * estar a un toque.
+ */
+export function opcionesDeCuenta(
+  cuenta: string, vinculos: readonly VinculoCuenta[], lista: readonly Elegible[],
+): { dueno: Elegible | null; usan: ReturnType<typeof personasDeCuenta> } {
+  const c = claveDeCuenta(cuenta);
+  const dueno = lista.find(e => e.duenoDe.includes(c)) ?? null;
+  const usan = personasDeCuenta(cuenta, vinculos, lista)
+    .sort((a, b) => (b.ultimoUso ?? '').localeCompare(a.ultimoUso ?? '') || a.nombre.localeCompare(b.nombre, 'es'));
+  return { dueno, usan };
+}
+
+/**
+ * El buscador: cada palabra escrita tiene que ser el comienzo de alguna palabra del nombre, sin
+ * importar tildes ni mayúsculas. «man cas» encuentra a Manuel Castillo; «tillo» no.
+ */
+export function filtrarPersonas(texto: string, lista: readonly Elegible[]): Elegible[] {
+  const buscadas = claveDeNombre(texto).split(' ').filter(Boolean);
+  if (buscadas.length === 0) return [...lista];
+  return lista.filter(e => {
+    const suyas = e.clave.split(' ');
+    return buscadas.every(b => suyas.some(s => s.startsWith(b)));
+  });
+}
+
 /** «manuel castillo» → «Manuel Castillo». Solo para mostrar una clave que perdió su persona. */
 function titulo(clave: string): string {
   return clave.replace(/(^|\s)\S/g, ch => ch.toUpperCase());

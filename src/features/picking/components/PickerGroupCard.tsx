@@ -14,6 +14,7 @@ import { categoriasDeSlotsManual, categoriasDelPallet } from '../picking-seccion
 import { fmtHoraChile } from '@/lib/fechaChile';
 import { PanelDetalle, type PanelDetalleProps } from './PanelDetalle';
 import { CuerpoTelefono } from './CuerpoTelefono';
+import { SelectorPersona } from './SelectorPersona';
 
 // ─── StateBadge ───────────────────────────────────────────────────────────────
 
@@ -292,13 +293,16 @@ export const PickerGroupCard = React.memo(function PickerGroupCard({
               Nombre del picker <span className="text-amber-600 font-semibold">*</span>
               <span className="ml-1 text-[11px] font-normal normal-case text-text-3">(se incluye en el código)</span>
             </label>
-            <input type="text" value={displayName} onChange={e => onNameChange(e.target.value)}
-              placeholder={`${group.key} — ingresa nombre real…`}
-              className="w-full border rounded-lg px-4 py-3 text-[16px] font-barlow text-text bg-white outline-none transition-colors"
-              style={{ borderColor: displayName ? 'rgba(22,163,74,0.5)' : 'rgba(217,119,6,0.5)' }} />
-            {!displayName && (
-              <div className="text-[12px] text-amber-600 mt-1"><AlertTriangle size={12} className="inline text-amber-600 mr-1" />Se usará &quot;{group.key}&quot; si no ingresas nombre</div>
-            )}
+            <SelectorPersona cuenta={group.key} valor={displayName} onCambio={onNameChange} grande
+              respaldo={<>
+                <input type="text" value={displayName} onChange={e => onNameChange(e.target.value)}
+                  placeholder={`${group.key} — ingresa nombre real…`}
+                  className="w-full border rounded-lg px-4 py-3 text-[16px] font-barlow text-text bg-white outline-none transition-colors"
+                  style={{ borderColor: displayName ? 'rgba(22,163,74,0.5)' : 'rgba(217,119,6,0.5)' }} />
+                {!displayName && (
+                  <div className="text-[12px] text-amber-600 mt-1"><AlertTriangle size={12} className="inline text-amber-600 mr-1" />Se usará &quot;{group.key}&quot; si no ingresas nombre</div>
+                )}
+              </>} />
           </div>
 
           {/* Batch (Transferir Agrupación) manual — opcional, solo si no viene ya de Odoo */}

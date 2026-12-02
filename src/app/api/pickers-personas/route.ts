@@ -3,7 +3,7 @@ import { supabaseServer } from '@/lib/supabaseServer';
 import { verifyActor } from '@/lib/apiAuth';
 import { claveDeCuenta } from '@/features/picking/seguimiento/nombreDeCuenta';
 import {
-  AREAS, claveDeNombre, elegibles, validarPersonaNueva, type AreaApoyo, type PersonaPicking,
+  AREAS, claveDeNombre, elegibles, esDuenoDe, validarPersonaNueva, type AreaApoyo, type PersonaPicking,
 } from '@/features/picking/ajustes/personasPicking';
 
 // Ajustes › Pickers y apoyos: las personas sin cuenta propia (apoyos de otras áreas) y quién más usa
@@ -41,11 +41,12 @@ export async function GET(request: NextRequest) {
 }
 
 type Pedido =
-  | { accion: 'agregar'; nombre: string; area?: string | null; cuenta?: string }
+  | { accion: 'agregar'; nombre: string; area?: string | null; cuenta?: string; apoyo?: boolean }
   | { accion: 'area'; id: number; area: string | null }
   | { accion: 'quitar'; id: number }
   | { accion: 'vincular'; cuenta: string; persona: string }
-  | { accion: 'desvincular'; cuenta: string; persona: string };
+  | { accion: 'desvincular'; cuenta: string; persona: string }
+  | { accion: 'usar'; cuenta: string; persona: string; dia: string };
 
 /**
  * Una acción por pedido, dicha en `accion` y no deducida de los campos: es la regla que dejó el
@@ -60,7 +61,9 @@ export async function POST(request: NextRequest) {
   const ahora = new Date().toISOString();
 
   if (body.accion === 'agregar') {
-    const area = body.area ?? null;
+    // Desde Ajustes se agregan apoyos; desde el selector de Picking, también alguien del equipo.
+    const apoyo = body.apoyo ?? true;
+    const area = apoyo ? body.area ?? null : null;
     if (area !== null && !esArea(area)) return NextResponse.json({ error: 'Área desconocida' }, { status: 400 });
     // La misma validación que la pantalla, contra los dueños y las personas ACTIVAS.
     const [duenos, todas] = await Promise.all([
@@ -80,10 +83,10 @@ export async function POST(request: NextRequest) {
     const deBaja = filas.find(p => p.clave === v.clave && !p.activo);
     const guardado = deBaja
       ? await sb.from('personas_picking')
-          .update({ nombre: v.nombre, apoyo: true, area, activo: true, updated_at: ahora })
+          .update({ nombre: v.nombre, apoyo, area, activo: true, updated_at: ahora })
           .eq('id', deBaja.id).select('id, nombre, clave, apoyo, area, activo').single()
       : await sb.from('personas_picking')
-          .insert({ nombre: v.nombre, clave: v.clave, apoyo: true, area, creado_por: actor.name })
+          .insert({ nombre: v.nombre, clave: v.clave, apoyo, area, creado_por: actor.name })
           .select('id, nombre, clave, apoyo, area, activo').single();
     if (guardado.error) return NextResponse.json({ error: guardado.error.message }, { status: 500 });
 
@@ -126,6 +129,33 @@ export async function POST(request: NextRequest) {
     if (error?.code === TABLA_NO_EXISTE) return NextResponse.json(FALTA_SQL, { status: 409 });
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     return NextResponse.json({ ok: true });
+  }
+
+  if (body.accion === 'usar') {
+    // Se eligió a esta persona para esta cuenta en Picking: el sistema lo recuerda, para ofrecerla
+    // arriba la próxima vez. Al dueño no hace falta recordarlo. Un vínculo puesto a mano en Ajustes
+    // sigue siendo 'manual': solo se le actualiza el último día.
+    const cuenta = claveDeCuenta(body.cuenta ?? '');
+    const persona = claveDeNombre(body.persona ?? '');
+    const dia = /^\d{4}-\d{2}-\d{2}$/.test(body.dia ?? '') ? body.dia : null;
+    if (!cuenta || !persona || !dia) return NextResponse.json({ error: 'Falta la cuenta, la persona o el día' }, { status: 400 });
+    const duenos = await sb.from('picker_canonical_names').select('key, display_name');
+    if (duenos.error) return NextResponse.json({ error: duenos.error.message }, { status: 500 });
+    const mapa = Object.fromEntries((duenos.data ?? []).map(d => [d.key, d.display_name ?? '']));
+    if (esDuenoDe(cuenta, persona, elegibles(mapa, []))) return NextResponse.json({ ok: true, aprendido: false });
+
+    const previo = await sb.from('cuenta_personas').select('ultimo_uso')
+      .eq('cuenta', cuenta).eq('persona', persona).maybeSingle();
+    if (previo.error?.code === TABLA_NO_EXISTE) return NextResponse.json(FALTA_SQL, { status: 409 });
+    if (previo.error) return NextResponse.json({ error: previo.error.message }, { status: 500 });
+    const { error } = previo.data
+      ? (previo.data.ultimo_uso && previo.data.ultimo_uso >= dia
+          ? { error: null }
+          : await sb.from('cuenta_personas').update({ ultimo_uso: dia }).eq('cuenta', cuenta).eq('persona', persona))
+      : await sb.from('cuenta_personas').insert(
+          { cuenta, persona, origen: 'aprendido', ultimo_uso: dia, creado_por: actor.name });
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ ok: true, aprendido: !previo.data });
   }
 
   return NextResponse.json({ error: 'Acción desconocida' }, { status: 400 });

@@ -12,11 +12,12 @@ import type { AreaApoyo, PersonaPicking, VinculoCuenta } from './personasPicking
 export type EstadoPersonas = 'cargando' | 'listo' | 'faltaSql' | 'error';
 
 export type PedidoPersonas =
-  | { accion: 'agregar'; nombre: string; area: AreaApoyo | null; cuenta?: string }
+  | { accion: 'agregar'; nombre: string; area: AreaApoyo | null; cuenta?: string; apoyo?: boolean }
   | { accion: 'area'; id: number; area: AreaApoyo | null }
   | { accion: 'quitar'; id: number }
   | { accion: 'vincular'; cuenta: string; persona: string }
-  | { accion: 'desvincular'; cuenta: string; persona: string };
+  | { accion: 'desvincular'; cuenta: string; persona: string }
+  | { accion: 'usar'; cuenta: string; persona: string; dia: string };
 
 export interface ListaPersonas {
   estado: EstadoPersonas;
