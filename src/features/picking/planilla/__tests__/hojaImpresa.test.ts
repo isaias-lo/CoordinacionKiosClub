@@ -101,3 +101,20 @@ describe('textoFechaLarga', () => {
     expect(textoFechaLarga('no-es-fecha')).toBe('no-es-fecha');
   });
 });
+
+describe('hoja impresa: los apoyos', () => {
+  const conApoyo = [mov({ cod: '59EGN', registros: 41, picker: 'Manuel Castillo', apoyo: true,
+                          desdePicking: true, cuenta: 'Isaac Henriquez' })];
+
+  it('en la planilla el apoyo sale abreviado y con «(Apoyo)», como en la etiqueta del pallet', () => {
+    const html = htmlPlanilla(armarPlanilla(conApoyo, [{ cod: '59EGN', zona: 'mall' }]), '2026-12-01', new Map());
+    expect(html).toContain('M. Castillo (Apoyo)');
+  });
+  it('en el detalle sale el nombre entero con «(Apoyo)»', () => {
+    expect(htmlDetalle(conApoyo, '2026-12-01')).toContain('Manuel Castillo (Apoyo)');
+  });
+  it('quien no es apoyo sale sin la marca', () => {
+    const html = htmlPlanilla(armarPlanilla(movimientos, tiendas), '2026-12-01', new Map());
+    expect(html).not.toContain('(Apoyo)');
+  });
+});

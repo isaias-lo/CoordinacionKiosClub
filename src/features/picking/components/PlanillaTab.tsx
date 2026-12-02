@@ -43,6 +43,9 @@ import { horaChile, duracionMinutos, formatearDuracion, relojDe } from '../plani
 import { csvVistaPlanilla, csvVistaDetalle } from '../planilla/csvPlanilla';
 import { htmlDetalle, htmlPlanilla, textoFechaLarga } from '../planilla/hojaImpresa';
 import type { Aviso, Escritura } from '../planilla/registroOlas';
+import { conNombresDePicking, etiquetasPorTarjeta, type FilaNombreDePicking } from '../planilla/nombreDePicking';
+import { usePersonasDisponibles } from '../ajustes/PersonasContext';
+import type { Elegible } from '../ajustes/personasPicking';
 
 export interface PlanillaTabProps {
   /** Los códigos de las tiendas del día, en el orden del calendario. */
@@ -57,6 +60,9 @@ interface FichaTienda {
   /** Para el buscador: escribir «peñalolen» encuentra 23PEÑ sin saberse el código. */
   nombre?: string | null;
 }
+
+/** Sin la lista de «Pickers y apoyos», los nombres de Picking salen tal como se escribieron. */
+const SIN_PERSONAS: Elegible[] = [];
 
 export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
   // El día que se está mirando. Arranca SIEMPRE en hoy: abrir en otro día sería el peor
@@ -87,6 +93,10 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
   const [actualizado, setActualizado] = useState<Date | null>(null);
   const [cargando, setCargando]       = useState(false);
   const [guardados, setGuardados]     = useState<FilaGuardada[]>([]);
+  // El nombre que se eligió en cada tarjeta de Picking ese día (tienda + cuenta). Manda sobre el
+  // dueño de la cuenta, y una corrección hecha acá manda sobre él. Ver `nombreDePicking.ts`.
+  const [nombresPicking, setNombresPicking] = useState<FilaNombreDePicking[]>([]);
+  const listaPersonas = usePersonasDisponibles()?.lista ?? SIN_PERSONAS;
   // La celda que se está corrigiendo. `null` = no hay cuadro abierto.
   const [corrigiendo, setCorrigiendo] = useState<PedidoCorreccion | null>(null);
   const [guardandoCorr, setGuardandoCorr] = useState(false);
@@ -150,7 +160,7 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
     setCargando(true);
     {
       try {
-        const [rOdoo, rNombres, rTiendas, rCorr, rAud] = await Promise.all([
+        const [rOdoo, rNombres, rTiendas, rCorr, rAud, rPicking] = await Promise.all([
           fetch('/api/odoo', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ action: 'planilla_dia', fechas }),
@@ -162,6 +172,9 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ action: 'auditorias_dia', fechas }),
           }),
+          // Con su propio `catch`: si los nombres de Picking no llegan, la hoja igual tiene que
+          // salir, con los dueños de cada cuenta como hasta ahora.
+          fetch(`/api/picking-session-state?date=${fecha}&tipo=P`).catch(() => null),
         ]);
         const jOdoo = await rOdoo.json();
         if (!vivo) return;
@@ -203,6 +216,10 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
             picker: r.picker == null ? null : String(r.picker),
           })));
         }
+        // Los de ESE día y nada más: si la consulta falla se vacían, para no dejar los nombres de
+        // otro día puestos sobre las mismas tiendas y cuentas.
+        const jPicking = rPicking?.ok ? await rPicking.json().catch(() => null) : null;
+        if (vivo) setNombresPicking(Array.isArray(jPicking?.data) ? jPicking.data : []);
         if (vivo) { setError(null); setActualizado(new Date()); }
       } catch {
         if (vivo) setError('No se pudo traer el día de Odoo');
@@ -293,6 +310,8 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
     return m;
   }, [fichas]);
 
+  const etiquetas = useMemo(() => etiquetasPorTarjeta(nombresPicking), [nombresPicking]);
+
   const movimientos: MovimientoPlanilla[] = useMemo(() => {
     if (!crudos) return [];
     const vivos = movimientosDesdeOdoo(crudos, nombres, diaPorTienda);
@@ -300,8 +319,9 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
     // pueden corregir y pasan tal cual.
     const conRef = vivos.filter((m): m is MovimientoPlanilla & { ref: string } => !!m.ref);
     const sinRef = vivos.filter(m => !m.ref);
-    return [...conCorrecciones(conRef, guardados), ...sinRef];
-  }, [crudos, nombres, diaPorTienda, guardados]);
+    // El nombre de Picking va DESPUÉS de las correcciones y las respeta: ver `nombreDePicking.ts`.
+    return conNombresDePicking([...conCorrecciones(conRef, guardados), ...sinRef], etiquetas, listaPersonas);
+  }, [crudos, nombres, diaPorTienda, guardados, etiquetas, listaPersonas]);
 
   // Agregados, Extra y Solicitudes: se ven acá y NO van a la hoja de olas, que se arma solo con
   // `movimientos`. Una tienda es una del catálogo; si el catálogo no cargó, todo menos los destinos
@@ -310,8 +330,12 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
     if (!crudos) return { porTienda: new Map(), fueraDelDia: [] };
     const catalogo = new Set(Object.keys(fichas));
     const esTienda = (cod: string) => (catalogo.size > 0 ? catalogo.has(cod) : !DESTINOS_NO_TIENDA.has(cod));
-    return extrasConCorrecciones(extrasDesdeOdoo(crudos, nombres, diaPorTienda, fecha, esTienda), guardados);
-  }, [crudos, nombres, diaPorTienda, fecha, fichas, guardados]);
+    const e = extrasConCorrecciones(extrasDesdeOdoo(crudos, nombres, diaPorTienda, fecha, esTienda), guardados);
+    return {
+      porTienda: new Map([...e.porTienda].map(([cod, xs]) => [cod, conNombresDePicking(xs, etiquetas, listaPersonas)])),
+      fueraDelDia: conNombresDePicking(e.fueraDelDia, etiquetas, listaPersonas),
+    };
+  }, [crudos, nombres, diaPorTienda, fecha, fichas, guardados, etiquetas, listaPersonas]);
 
   // Quién auditó cada celda. Se empareja por tienda, sección y FECHA DEL ORIGEN: una auditoría
   // se cierra cuando se cierra, y la del 17 puede quedar registrada el 18. Ver `auditores.ts`.
@@ -1079,9 +1103,13 @@ function BotonPickerExtra({ x, onCorregir }: { x: ExtraPlanilla; onCorregir: (x:
                 ...(corregido ? { fontWeight: 700 } : null),
               }}>
         {x.picker || '— sin asignar'}
+        {x.apoyo && x.picker && <span className="pk-apoyo-tag" style={{ marginLeft: 6 }}>APOYO</span>}
       </button>
       {corregido && x.pickerOdoo && (
         <span style={{ fontSize: 10.5, color: '#B45309' }}>Odoo decía: {x.pickerOdoo}</span>
+      )}
+      {x.desdePicking && (
+        <span style={{ fontSize: 10.5, color: '#64748B' }}>elegido en Picking · cuenta {x.cuenta}</span>
       )}
     </span>
   );
@@ -1211,7 +1239,8 @@ function TablaDetalle({ movimientos, onCorregir }: {
                   {/* El mismo botón que en la matriz: el picker se corrige desde las dos vistas. */}
                   <CeldaPicker
                     celda={{ registros: m.registros, picker: m.picker, ref: m.ref,
-                             id: m.id, origen: m.origen, pickerOdoo: m.pickerOdoo }}
+                             id: m.id, origen: m.origen, pickerOdoo: m.pickerOdoo,
+                             cuenta: m.cuenta, apoyo: m.apoyo, desdePicking: m.desdePicking }}
                     cod={m.cod} seccion={m.seccion} onCorregir={onCorregir} />
                 </td>
                 <td style={{ ...TD_DER, fontWeight: 700 }}>{m.registros}</td>
@@ -1269,6 +1298,7 @@ function CeldaPicker({ celda, cod, seccion, onCorregir, ahora }: {
     <div className="mov">
       <div style={{ display: 'flex', gap: 8, alignItems: 'baseline' }}>
         {numero}<span style={estiloTexto}>{texto}</span>
+        {celda.apoyo && celda.picker && <span className="pk-apoyo-tag">APOYO</span>}
       </div>
       <Contador r={r} />
     </div>
@@ -1298,6 +1328,9 @@ function CeldaPicker({ celda, cod, seccion, onCorregir, ahora }: {
                 ...(corregido ? { fontWeight: 700 } : null),
               }}>
         {texto}
+        {/* La marca va DENTRO del botón: es parte del nombre, y así el borde al pasar el mouse
+            encierra las dos cosas en vez de cortar entre el nombre y la marca. */}
+        {celda.apoyo && celda.picker && <span className="pk-apoyo-tag" style={{ marginLeft: 6 }}>APOYO</span>}
       </button>
       {bo && celda.picker && (
         // Con picker, el nombre manda y la marca va debajo: igual hay que saber que esta línea
@@ -1309,6 +1342,12 @@ function CeldaPicker({ celda, cod, seccion, onCorregir, ahora }: {
       {corregido && celda.pickerOdoo && (
         // El nombre original queda A LA VISTA: la hoja no reemplaza en silencio lo que dijo Odoo.
         <div style={{ fontSize: 10.5, color: '#B45309' }}>Odoo decía: {celda.pickerOdoo}</div>
+      )}
+      {celda.desdePicking && (
+        // Igual que «Odoo decía»: el nombre no es el del dueño de la cuenta, y se dice de dónde salió.
+        <div style={{ fontSize: 10.5, color: '#64748B' }}>
+          elegido en Picking{celda.cuenta ? ` · cuenta ${celda.cuenta}` : ''}
+        </div>
       )}
       <Contador r={r} />
       </div>

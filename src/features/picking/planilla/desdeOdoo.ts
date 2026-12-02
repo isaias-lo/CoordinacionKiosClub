@@ -26,6 +26,7 @@
 // normal sumaría dos veces: sus movimientos de hoy y los del día de la apertura.
 
 import { resolveStoreCode } from '@/features/picking/picking-utils';
+import { buscadorDeNombres, personaDeCuenta } from '@/features/picking/seguimiento/nombreDeCuenta';
 import type { MovimientoPlanilla } from './armarPlanilla';
 import { indiceRegistros, resolverOrigen } from './backorders';
 import { seccionDePlanilla } from './seccionDePlanilla';
@@ -57,6 +58,11 @@ export interface MovimientoOdoo {
  *
  * `nombres` es el mapa de `picker_canonical_names` («Pickers 15» → «Cristobal Labra»); una cuenta
  * que no esté sale con su nombre crudo, para que se vea cuál falta configurar en vez de desaparecer.
+ * Lo mismo una cuenta que está pero SIN dueño: hasta el 02/12/2026 se traducía con
+ * `nombres[c] ?? c`, y un nombre vacío no es `null`, así que «Isaac Henriquez» —sin dueño desde esa
+ * mañana— salía en blanco y la celda se leía «sin asignar» teniendo cuenta. Ahora se traduce con
+ * `personaDeCuenta`, la misma regla de Estadísticas, que además no depende de las mayúsculas
+ * («Control Interno» en Odoo, «control interno» en la tabla).
  *
  * `diaPorTienda` es `cod → día de sus movimientos`, como lo arma `agruparConsultasPorDia`. Una
  * tienda que no esté ahí no es de esta hoja.
@@ -70,6 +76,7 @@ export function movimientosDesdeOdoo(
   // suele estar `done`, pero puede estar `cancel` y entonces no llega a la hoja. Armándolo
   // después del descarte, la etiqueta quedaría sin su número justo en esos casos.
   const indice = indiceRegistros(crudos);
+  const buscar = buscadorDeNombres(nombres);
 
   const out: MovimientoPlanilla[] = [];
   for (const m of crudos) {
@@ -86,7 +93,7 @@ export function movimientosDesdeOdoo(
       cod,
       seccion,
       registros: m.registros,
-      picker: m.responsable ? (nombres[m.responsable] ?? m.responsable) : '',
+      picker: m.responsable ? personaDeCuenta(buscar, m.responsable) : '',
       // La cuenta cruda, además del nombre: la hoja de olas la necesita como llave del cruce
       // del bono, y una vez traducida no se puede volver atrás (dos cuentas pueden compartir
       // persona, así que el nombre no identifica la cuenta).

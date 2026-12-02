@@ -144,3 +144,11 @@ describe('armarPlanilla: lo que no puede salir mal en una hoja que se firma', ()
     expect(p.filas.find(f => f.cod === '38SP2')!.sinCarga).toBe(true);
   });
 });
+
+describe('armarPlanilla: el nombre elegido en Picking', () => {
+  it('la celda lleva si es apoyo y si el nombre salió de Picking, con su cuenta', () => {
+    const p = armarPlanilla([mov({ picker: 'Manuel Castillo', cuenta: 'Isaac Henriquez', apoyo: true, desdePicking: true })], TIENDAS);
+    expect(p.filas[0].celdas.Comida[0]).toMatchObject(
+      { picker: 'Manuel Castillo', cuenta: 'Isaac Henriquez', apoyo: true, desdePicking: true });
+  });
+});

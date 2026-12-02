@@ -180,3 +180,19 @@ describe('movimientosDesdeOdoo: los backorders', () => {
     expect(resto?.backorderDe).toEqual({ ref: '99REC/DT/148618', registros: 4 });
   });
 });
+
+describe('movimientosDesdeOdoo: el nombre de la cuenta', () => {
+  it('una cuenta sin dueño sale con su nombre de Odoo, no en blanco', () => {
+    // «Isaac Henriquez» quedó sin dueño el 02/12/2026. Con `nombres[c] ?? c` el nombre vacío no
+    // caía a la cuenta —un texto vacío no es `null`— y la celda se leía «sin asignar».
+    const [m] = movimientosDesdeOdoo([crudo({ responsable: 'Isaac Henriquez' })],
+      { ...NOMBRES, 'Isaac Henriquez': '' }, dias());
+    expect(m.picker).toBe('Isaac Henriquez');
+    expect(m.cuenta).toBe('Isaac Henriquez');
+  });
+  it('el dueño se encuentra aunque Odoo escriba la cuenta con otras mayúsculas', () => {
+    const [m] = movimientosDesdeOdoo([crudo({ responsable: 'Control Interno' })],
+      { 'control interno': 'Cristobal Labra' }, dias());
+    expect(m.picker).toBe('Cristobal Labra');
+  });
+});

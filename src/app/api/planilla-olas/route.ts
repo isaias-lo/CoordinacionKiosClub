@@ -29,7 +29,7 @@ import {
   BloqueNoEncontrado, SinPermisoDeEscritura, correoDeServicio, crearBloqueDia, escribirCeldas,
   leerBloqueDia, leerColaHoja, resumenPorDia,
 } from '@/lib/olasSheet';
-import { planRegistro } from '@/features/picking/planilla/registroOlas';
+import { nombresParaOlas, planRegistro } from '@/features/picking/planilla/registroOlas';
 import { colorAlternado, describirEsqueleto, filasEsqueleto }
   from '@/features/picking/planilla/esqueletoOlas';
 import { SECCIONES, type MovimientoPlanilla, type SeccionPlanilla }
@@ -100,10 +100,14 @@ export async function POST(request: NextRequest) {
     console.error('[planilla-olas] nombres', eNombres);
     return NextResponse.json({ error: 'No se pudieron leer los nombres' }, { status: 500 });
   }
-  const porPersona = new Map<string, string>();
-  for (const r of nombres ?? []) {
-    if (r.display_name && r.nombre_olas) porPersona.set(String(r.display_name), String(r.nombre_olas));
-  }
+  // Los apoyos de «Pickers y apoyos» van con su nombre: ver `nombresParaOlas`. Si la tabla no se
+  // puede leer, el registro sigue igual: esos nombres salen como «sin nombre para esta planilla»,
+  // que es un aviso a la vista y no una fila mal escrita.
+  const { data: personas, error: ePersonas } = await sb
+    .from('personas_picking')
+    .select('nombre, apoyo, activo');
+  if (ePersonas) console.error('[planilla-olas] personas', ePersonas);
+  const porPersona = nombresParaOlas(nombres ?? [], ePersonas ? [] : personas ?? []);
 
   // Las tiendas del día, en el orden del calendario: es lo que haría falta para armar el bloque
   // si todavía no existe.

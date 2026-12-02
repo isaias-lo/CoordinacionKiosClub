@@ -180,3 +180,11 @@ describe('extrasConCorrecciones y seccionDeCorreccion', () => {
     expect(seccionDeCorreccion(x({ tipo: 'Abastecimiento', seccion: 'Hogar' }))).toBe('Hogar');
   });
 });
+
+describe('extrasDesdeOdoo: el nombre de la cuenta', () => {
+  it('una cuenta sin dueño sale con su nombre de Odoo, no en blanco', () => {
+    const r = extrasDesdeOdoo([mov('Agregado Cheaf 27MCH 13/11/2026', { responsable: 'Isaac Henriquez' })],
+      { ...NOMBRES, 'Isaac Henriquez': '' }, DEL_DIA, '2026-11-13', c => CATALOGO.has(c));
+    expect(de(r, '27MCH')[0]).toMatchObject({ picker: 'Isaac Henriquez', cuenta: 'Isaac Henriquez' });
+  });
+});

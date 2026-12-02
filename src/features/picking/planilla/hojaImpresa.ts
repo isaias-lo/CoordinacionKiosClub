@@ -150,6 +150,10 @@ function firmas(nota: string): string {
  * Medido el 16/11/2026 contra `picker_canonical_names`: las 31 cuentas tienen nombres de DOS
  * palabras, y el más largo abreviado son 13 caracteres («B. Montecinos», «D. Echeverria»).
  *
+ * Desde el 02/12/2026 un apoyo lleva « (Apoyo)» detrás —«M. Castillo (Apoyo)», 19 caracteres,
+ * ~80 px—, igual que en la etiqueta del pallet. Cabe; uno más largo pasa a dos líneas, que es el
+ * peor caso que ya estaba aceptado arriba.
+ *
  * ── DE DÓNDE SALE CADA ANCHO (y los dos que estuvieron mal) ──────────────────────────────────
  *
  * Ninguno es redondo: los tres se midieron contra lo que de verdad va adentro.
@@ -204,7 +208,8 @@ export function htmlPlanilla(p: Planilla, fecha: string,
           // La marca ↳4 va ANTES del nombre: en papel la columna es angosta y lo primero que se
           // lee tiene que ser que esta línea quedó de otra.
           const m = x.backorderDe ? esc(marcaBackorder(x.backorderDe)) + ' ' : '';
-          return m + esc(x.picker ? corto(x.picker) : x.backorderDe ? '' : '—');
+          // «(Apoyo)» lo pone el dato, igual que en la etiqueta del pallet. A olas va solo el nombre.
+          return m + esc(x.picker ? corto(x.picker) + (x.apoyo ? ' (Apoyo)' : '') : x.backorderDe ? '' : '—');
         }).join('<br>')}</td>`);
       // Lo que ya se auditó sale impreso; lo que no, en blanco para escribir a mano. Una sección
       // sin carga lleva el mismo gris que su «Usuario»: no hay nada que auditar ahí y pedir una
@@ -237,7 +242,7 @@ export function htmlDetalle(movs: MovimientoPlanilla[], fecha: string, recorte =
   const trs = [...movs].sort(porAsignacion).map(m => `<tr>
       <td class="cod">${esc(m.cod)}</td>
       <td>${esc(m.seccion)}</td>
-      <td>${m.backorderDe ? esc(marcaBackorder(m.backorderDe)) + ' ' : ''}${esc(m.picker || (m.backorderDe ? '' : '—'))}</td>
+      <td>${m.backorderDe ? esc(marcaBackorder(m.backorderDe)) + ' ' : ''}${esc(m.picker ? m.picker + (m.apoyo ? ' (Apoyo)' : '') : m.backorderDe ? '' : '—')}</td>
       <td class="der">${m.registros}</td>
       <td>${esc(horaChile(m.asignadoEn) || '—')}</td>
       <td>${esc(horaChile(m.validadoEn) || '—')}</td>
