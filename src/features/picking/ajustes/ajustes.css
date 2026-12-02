@@ -41,6 +41,45 @@
 .pk-x{border:0;background:transparent;color:#8A91A1;cursor:pointer;font-size:14px;padding:4px 6px;border-radius:6px}
 .pk-x:hover{background:#FCE9E7;color:#A3271A}
 
+/* Pickers y apoyos (paso 2 del plan, mockup aprobado el 02/12/2026): las cuentas a la izquierda y
+   los apoyos a la derecha; en una pantalla angosta, los apoyos bajan. */
+.pk-pickers-apoyos{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
+.pk-pickers-apoyos .pk-nombres{flex:999 1 760px;min-width:0}
+.pk-oculto{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* «También la usan»: un chip por persona. El de un apoyo va blanco con borde y la palabra APOYO:
+   gris pizarra y no morado, porque en la Planilla el morado ya es el del auditor. */
+.pk-usan{display:flex;flex-direction:column;gap:6px}
+.pk-usan-lista{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.pk-usa{display:inline-flex;align-items:center;gap:6px;padding:3px 4px 3px 9px;border-radius:999px;background:#EEF1F6;color:#26304F;font-size:12.5px;font-weight:600}
+.pk-usa.apoyo{background:#FFFFFF;color:#334155;border:1px solid #94A3B8}
+.pk-apoyo{font-size:9.5px;font-weight:700;letter-spacing:.06em}
+.pk-usa-x{width:22px;height:22px;border:0;border-radius:50%;background:transparent;color:inherit;font:inherit;font-size:12px;cursor:pointer}
+.pk-usa-x:hover{background:#FCE9E7;color:#A3271A}
+.pk-usa-x:focus-visible,.pk-mas:focus-visible{outline:2px solid #3B5BDB;outline-offset:1px}
+.pk-mas{min-height:28px;padding:0 10px;border:1px dashed #AEB8C7;border-radius:999px;background:#FFFFFF;color:#3B4A63;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer}
+.pk-mas:disabled{opacity:.45;cursor:not-allowed}
+.pk-usan-nueva{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.pk-usan-nueva select{min-height:34px;padding:0 8px;font:inherit;font-size:13px;border:1px solid #D7DBE3;border-radius:8px;background:#FFFFFF;color:#2B303B}
+
+/* Apoyos de otras áreas */
+/* 440 px de base y no 360: con 360 la columna del nombre quedaba en ~90 px y «Benjamín Leiva» se partía. */
+.pk-apoyos{flex:1 1 440px;min-width:0;padding:16px;display:flex;flex-direction:column;gap:12px}
+.pk-apoyos-t{display:flex;flex-direction:column;gap:3px}
+.pk-apoyos-form{display:grid;grid-template-columns:minmax(0,1fr) 150px;gap:8px}
+.pk-apoyos-form label{display:block;font-size:11px;font-weight:700;letter-spacing:.06em;color:#5F6B7D;margin-bottom:4px}
+.pk-apoyos-form input,.pk-apoyos-form select,.pk-apoyos-lista select{border:0;outline:none;background:transparent;font:inherit;font-size:13px;width:100%;color:inherit}
+.pk-aviso-apoyo{padding:8px 11px;border:1px solid #F0C36B;background:#FFFBEB;border-radius:8px;font-size:12.5px;color:#6B3D05}
+.pk-apoyos-lista{list-style:none;margin:0;padding:0;border:1px solid #E4E7EC;border-radius:8px}
+.pk-apoyos-lista li{display:grid;grid-template-columns:minmax(0,1fr) 128px 44px 32px;gap:8px;align-items:center;padding:8px 10px;border-bottom:1px solid #EEF0F3}
+.pk-apoyos-lista li:last-child{border-bottom:0}
+.pk-apoyos-lista .quien{display:flex;flex-direction:column;min-width:0}
+.pk-apoyos-lista .quien b{font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pk-apoyos-lista .quien .pk-mono{font-size:10.5px;color:#5F6B7D;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pk-apoyos-lista .pk-field{padding:4px 6px;min-height:0}
+/* Un apoyo sin área: ámbar, como en el mockup. No es un error; es un dato que falta completar. */
+.pk-apoyos-lista .pk-field.falta{border-color:#F0C36B;background:#FFFBEB;color:#7A4A06}
+
 /* Calendario */
 .pk-cal{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start}
 @media (max-width:1279px){.pk-cal{grid-template-columns:minmax(0,1fr) 260px}}
