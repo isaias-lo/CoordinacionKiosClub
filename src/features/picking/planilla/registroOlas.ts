@@ -139,6 +139,48 @@ function nombreOlas(persona: string, porPersona: ReadonlyMap<string, string>): s
   return null;
 }
 
+/**
+ * El nombre con que cada persona se escribe en F: `display_name → nombre_olas` de los dueños de
+ * cuenta, más los APOYOS de «Pickers y apoyos» con su nombre tal cual.
+ *
+ * ── POR QUÉ LOS APOYOS VAN CON SU NOMBRE Y EL RESTO NO ───────────────────────────────────────
+ *
+ * Un dueño sin `nombre_olas` no se adivina (ver la cabecera): F es lo que el bono cruza por nombre,
+ * y el string exacto que esa hoja espera solo lo sabe quien lo cargó. Con un apoyo el problema no
+ * existe: no es un picker del bono, así que su F no tiene contra qué cruzar y basta con que diga
+ * quién fue. Decisión del coordinador, 01/12/2026: «que salga sin el (Apoyo), solo el nombre».
+ *
+ * Por eso entran SOLO los apoyos. Alguien del equipo sin cuenta propia sí puede cobrar bono, y
+ * escribirlo con una grafía distinta de la del bono le dejaría el bono en cero sin ningún error:
+ * sigue saliendo como «sin nombre para esta planilla», igual que un dueño sin `nombre_olas`.
+ *
+ * Si un apoyo se llama igual que un dueño, manda el dueño: es la misma persona —`elegibles` las
+ * junta igual— y su `nombre_olas` es el que cruza. Si ese dueño no tiene `nombre_olas`, tampoco se
+ * le inventa uno con el nombre de la lista. Los valores de los dueños pasan sin recortar, como
+ * antes: un espacio de más ahí puede ser justamente lo que la hoja del bono tiene escrito.
+ */
+export function nombresParaOlas(
+  duenos: ReadonlyArray<{ display_name: string | null; nombre_olas: string | null }>,
+  personas: ReadonlyArray<{ nombre: string | null; apoyo?: boolean | null; activo?: boolean | null }>,
+): Map<string, string> {
+  const out = new Map<string, string>();
+  const deDuenos = new Set<string>();
+  for (const d of duenos) {
+    if (!d.display_name) continue;
+    deDuenos.add(normalizar(d.display_name));
+    if (d.nombre_olas) out.set(String(d.display_name), String(d.nombre_olas));
+  }
+  for (const p of personas) {
+    const nombre = (p.nombre ?? '').trim();
+    if (!nombre || p.apoyo !== true || p.activo === false || deDuenos.has(normalizar(nombre))) continue;
+    out.set(nombre, nombre);
+  }
+  return out;
+}
+
+/** Lo que se agrega al aviso de alguien sin nombre: dónde se arregla. */
+const DONDE_SE_COMPLETA = 'se completa en Ajustes › Pickers y apoyos';
+
 /** Un par con el nombre que le toca en esta planilla, o `null` si esa persona no tiene uno. */
 type ParConNombre = Pareja & { nombre: string | null };
 
@@ -234,7 +276,7 @@ export function planRegistro(
     for (const p of conNombre) {
       if (p.nombre !== null) continue;
       avisos.push({ tipo: 'sin-nombre-olas',
-        detalle: `${cod} ${seccion}: «${p.persona}» no tiene nombre para esta planilla` });
+        detalle: `${cod} ${seccion}: «${p.persona}» no tiene nombre para esta planilla — ${DONDE_SE_COMPLETA}` });
     }
 
     // 1. Las filas que ya tienen algo se reconocen PRIMERO. Así registrar dos veces no mueve a
@@ -301,7 +343,7 @@ export function planRegistro(
       const nombre = nombreOlas(persona, nombrePorPersona);
       if (nombre === null) {
         avisos.push({ tipo: 'sin-nombre-olas',
-          detalle: `Chocolates: «${persona}» no tiene nombre para esta planilla` });
+          detalle: `Chocolates: «${persona}» no tiene nombre para esta planilla — ${DONDE_SE_COMPLETA}` });
         return;
       }
       const yaF = f.pistolero.trim(), yaS = f.usuario.trim();

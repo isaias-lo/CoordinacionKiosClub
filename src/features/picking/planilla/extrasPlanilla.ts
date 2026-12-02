@@ -29,6 +29,7 @@
 
 import { categoriaDeOrigin, esAuditoria } from '@/features/despacho/shared/aperturaOdoo';
 import { resolveStoreCode } from '@/features/picking/picking-utils';
+import { buscadorDeNombres, personaDeCuenta } from '@/features/picking/seguimiento/nombreDeCuenta';
 import { SECCIONES, type SeccionPlanilla } from './armarPlanilla';
 import type { FilaGuardada } from './conCorrecciones';
 import type { MovimientoOdoo } from './desdeOdoo';
@@ -61,6 +62,10 @@ export interface ExtraPlanilla {
   origen?: 'corregido';
   /** Lo que decía Odoo antes de corregir. */
   pickerOdoo?: string;
+  /** La persona es de apoyo. Ver `MovimientoPlanilla.apoyo`. */
+  apoyo?: boolean;
+  /** El nombre lo eligieron en Picking. Ver `nombreDePicking.ts`. */
+  desdePicking?: boolean;
 }
 
 export interface ExtrasDelDia {
@@ -131,6 +136,8 @@ export function extrasDesdeOdoo(
   const porTienda = new Map<string, ExtraPlanilla[]>();
   const fueraDelDia: ExtraPlanilla[] = [];
   const vistos = new Set<string>();
+  // La misma traducción que `movimientosDesdeOdoo`: una cuenta sin dueño sale con su nombre.
+  const buscar = buscadorDeNombres(nombres);
 
   for (const m of crudos) {
     const origin = String(m.origin ?? '');
@@ -173,7 +180,7 @@ export function extrasDesdeOdoo(
         ? 'Chocolates' : 'Seco',
       origin,
       registros: m.registros,
-      picker: m.responsable ? (nombres[m.responsable] ?? m.responsable) : '',
+      picker: m.responsable ? personaDeCuenta(buscar, m.responsable) : '',
       cuenta: m.responsable ?? '',
       estado: m.estado,
       asignadoEn: m.asignadoEn,

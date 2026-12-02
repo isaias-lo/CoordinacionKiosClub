@@ -78,6 +78,10 @@ export interface MovimientoPlanilla {
   pickerOdoo?: string;
   /** De qué movimiento quedó este, cuando es un backorder. Ver `backorders.ts`. */
   backorderDe?: OrigenBackorder;
+  /** La persona que se muestra es de apoyo: se imprime «(Apoyo)», pero a olas va solo el nombre. */
+  apoyo?: boolean;
+  /** El nombre lo eligieron en Picking, en la tarjeta de esta tienda y cuenta. Ver `nombreDePicking.ts`. */
+  desdePicking?: boolean;
 }
 
 export interface CeldaPlanilla {
@@ -105,6 +109,8 @@ export interface CeldaPlanilla {
    *  cronómetro que haya que arrancar y guardar. */
   asignadoEn?: string | null;
   validadoEn?: string | null;
+  apoyo?: boolean;
+  desdePicking?: boolean;
 }
 
 export interface FilaPlanilla {
@@ -204,7 +210,7 @@ export function armarPlanilla(
         .sort(porAsignacion)
         .map(m => ({ registros: m.registros, picker: m.picker, ref: m.ref, id: m.id,
                      origen: m.origen, pickerOdoo: m.pickerOdoo, backorderDe: m.backorderDe,
-                     cuenta: m.cuenta,
+                     cuenta: m.cuenta, apoyo: m.apoyo, desdePicking: m.desdePicking,
                      asignadoEn: m.asignadoEn, validadoEn: m.validadoEn }));
     }
     return { cod: t.cod, zona: t.zona, celdas, sinCarga: suyos.length === 0 };

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  fechaDeSerial, normalizar, planRegistro, serialDeFecha, tiendaDeCadaFila, type FilaHoja,
+  fechaDeSerial, nombresParaOlas, normalizar, planRegistro, serialDeFecha, tiendaDeCadaFila, type FilaHoja,
 } from '../registroOlas';
 import type { MovimientoPlanilla } from '../armarPlanilla';
 
@@ -456,5 +456,63 @@ describe('planRegistro: una celda con varias filas', () => {
     const p = planRegistro(MOVS, filas, NOMBRES_PLD);
     const orden = p.escrituras.map(e => e.fila);
     expect(orden).toEqual([...orden].sort((a, b) => a - b));
+  });
+});
+
+describe('nombresParaOlas', () => {
+  const DUENOS = [
+    { display_name: 'Cristian Morales', nombre_olas: 'Cristian Morales ' },
+    { display_name: 'Francisca Marivil', nombre_olas: 'Francisca Marivil' },
+    { display_name: 'Bryan Montecinos', nombre_olas: null },
+    { display_name: null, nombre_olas: null },
+  ];
+
+  it('los dueños van con su nombre de olas, sin recortar', () => {
+    const m = nombresParaOlas(DUENOS, []);
+    expect(m.get('Cristian Morales')).toBe('Cristian Morales ');
+    expect(m.has('Bryan Montecinos')).toBe(false);
+  });
+  it('un apoyo de la lista va con su nombre tal cual', () => {
+    const m = nombresParaOlas(DUENOS, [{ nombre: 'Manuel Castillo', apoyo: true, activo: true }]);
+    expect(m.get('Manuel Castillo')).toBe('Manuel Castillo');
+  });
+  it('alguien del equipo sin cuenta propia NO: su grafía en el bono no se adivina', () => {
+    const m = nombresParaOlas(DUENOS, [{ nombre: 'Valeria Vergara', apoyo: false, activo: true }]);
+    expect(m.has('Valeria Vergara')).toBe(false);
+  });
+  it('quien se quitó de la lista no entra', () => {
+    const m = nombresParaOlas(DUENOS, [{ nombre: 'Joshua Ortiz', apoyo: true, activo: false }]);
+    expect(m.has('Joshua Ortiz')).toBe(false);
+  });
+  it('un apoyo que se llama como un dueño no le pisa el nombre de olas', () => {
+    const m = nombresParaOlas(DUENOS, [{ nombre: 'Cristian Morales', apoyo: true, activo: true }]);
+    expect(m.get('Cristian Morales')).toBe('Cristian Morales ');
+  });
+  it('ni le inventa uno a un dueño que no lo tiene', () => {
+    const m = nombresParaOlas(DUENOS, [{ nombre: 'Bryan Montecinos', apoyo: true, activo: true }]);
+    expect(m.has('Bryan Montecinos')).toBe(false);
+  });
+});
+
+describe('planRegistro: un nombre elegido en Picking', () => {
+  it('el apoyo va a F con su nombre, sin «(Apoyo)», y la cuenta que usó a S', () => {
+    const nombres = nombresParaOlas([{ display_name: 'Francisca Marivil', nombre_olas: 'Francisca Marivil' }],
+      [{ nombre: 'Benjamín Leiva', apoyo: true, activo: true }]);
+    const p = planRegistro(
+      [mov({ cod: '02SCL', picker: 'Benjamín Leiva', cuenta: 'Supervisor Web', apoyo: true, desdePicking: true })],
+      grupo(10, '02SCL'), nombres);
+    expect(p.escrituras).toEqual([
+      { fila: 10, columna: 'F', valor: 'Benjamín Leiva' },
+      { fila: 10, columna: 'S', valor: 'Supervisor Web' },
+    ]);
+    expect(p.avisos).toEqual([]);
+  });
+  it('alguien que no está en la lista se avisa, y el aviso dice dónde se completa', () => {
+    const p = planRegistro(
+      [mov({ cod: '06MQH', picker: 'Constanza Huinca', cuenta: 'Supervisor Web', desdePicking: true })],
+      grupo(10, '06MQH'), NOMBRES);
+    expect(p.escrituras).toEqual([]);
+    expect(p.avisos).toEqual([{ tipo: 'sin-nombre-olas',
+      detalle: '06MQH Comida: «Constanza Huinca» no tiene nombre para esta planilla — se completa en Ajustes › Pickers y apoyos' }]);
   });
 });
