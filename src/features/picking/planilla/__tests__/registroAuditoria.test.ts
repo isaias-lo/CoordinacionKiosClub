@@ -1,0 +1,321 @@
+import { describe, it, expect } from 'vitest';
+import {
+  altasQueNoCalzan, armarPlan, auditorDe, clave, delRango, diaDeLaAuditoria, enLaLista,
+  entraEnLaPlanilla, grafiasDe, idMovimiento, indiceOlas, origenParaHoja, pickerDe, planAltas,
+  planMovimientos, seccionDelOrigen, tiendaDelOrigen,
+  type Alta, type AuditoriaOdoo, type ColaDocumentos, type CuentaConNombre, type FilaOlas,
+  type Propuesta,
+} from '../registroAuditoria';
+
+const aud = (p: Partial<AuditoriaOdoo> = {}): AuditoriaOdoo => ({
+  ref: '99REC/DT/157499',
+  origin: 'AUDITORIA Abastecimiento Comida 43CUR 02/12/2026',
+  estado: 'done',
+  cuenta: 'Laura Roiatti Finato',
+  creadaEl: '2026-12-02 12:39:44',
+  ...p,
+});
+
+const cola = (p: Partial<ColaDocumentos> = {}): ColaDocumentos => ({
+  ultimaFila: 4394, tieneFormulas: () => true, movimientosOcupada: () => false, ...p,
+});
+
+const olas = (fecha: string, filas: Array<[string, string, string, string]>, desde = 100): FilaOlas[] =>
+  filas.map(([tienda, seccion, pistolero, usuario], i) =>
+    ({ fecha, fila: desde + i, tienda, seccion, pistolero, usuario }));
+
+const cuentas: CuentaConNombre[] = [
+  { key: 'Pickers 5', display_name: 'Ariana Nikol Velazco', nombre_olas: 'Ariana Nikol Velazco ', nombre_auditoria: 'NIKOL VELAZCO' },
+  { key: 'Movimiento interno', display_name: 'Josue Suazo', nombre_olas: 'Josué Suazo', nombre_auditoria: null },
+  { key: 'Inventario', display_name: 'Bryan Montecinos', nombre_olas: 'Bryan montesino', nombre_auditoria: null },
+  { key: 'Pickers 15', display_name: 'Cristobal Labra', nombre_olas: 'CRISTOBAL LABRA ', nombre_auditoria: 'CRISTOBAL' },
+  { key: 'Isaac Henriquez', display_name: '', nombre_olas: null, nombre_auditoria: null },
+];
+const listaA = ['JOSUÉ SUAZO', 'JOSUE SUAZO', 'NIKOL VELAZCO', 'BRYAN MONTECINOS', 'CRISTOBAL LABRA '];
+const listaB = ['JOSUÉ SUAZO', 'JOSUE SUAZO', 'NIKOL VELAZCO', 'BRYAN MONTECINOS', 'CRISTOBAL ', 'DIEGOM ECHEVARRIA'];
+const delBono = ['JOSUE SUAZO', 'NIKOL VELAZCO', 'BRYAN MONTECINOS', 'DIEGOM ECHEVARRIA'];
+
+describe('entraEnLaPlanilla', () => {
+  it('entra una auditoría de despacho validada', () => {
+    expect(entraEnLaPlanilla(aud())).toBe(true);
+  });
+  it.each(['auditoria Abastecimiento Hogar 13PIE 20/11/2026', 'AUDIOTORIA Abastecimiento Comida 53VAL 19/11/2026',
+           'AUDITOARIA Abastecimiento Hogar 35BN2 16/10/2026'])('entra escrita como «%s»', origin => {
+    expect(entraEnLaPlanilla(aud({ origin }))).toBe(true);
+  });
+  it.each(['Ajuste por Mala validación de Auditoria', 'PEGADOS AUDITORIA Abastecimiento Comida 43CUR 13/11/2026',
+           'DEVOLUCION POR MERMA AL AUDITAR', 'Abastecimiento Comida 43CUR 02/12/2026'])(
+    'no entra un origen que solo nombra la auditoría: «%s»', origin => {
+      expect(entraEnLaPlanilla(aud({ origin }))).toBe(false);
+    });
+  it('no entra un traslado de tienda aunque diga AUDITORIA', () => {
+    expect(entraEnLaPlanilla(aud({ ref: '43CUR/INT/01320' }))).toBe(false);
+  });
+  it.each(['cancel', 'confirmed', 'assigned'])('no entra en estado %s', estado => {
+    expect(entraEnLaPlanilla(aud({ estado }))).toBe(false);
+  });
+});
+
+describe('origen, tienda, sección e ID', () => {
+  it('colapsa los espacios dobles del origen', () => {
+    expect(origenParaHoja('AUDITORIA Abastecimiento Aseo  27MCH 11/06/2026 ')).toBe('AUDITORIA Abastecimiento Aseo 27MCH 11/06/2026');
+  });
+  it('arma el ID con la fecha del origen y el número de la referencia', () => {
+    expect(idMovimiento('99REC/DT/153983', 'AUDITORIA Abastecimiento Aseo 13PIE 20/11/2026'))
+      .toBe('MOV-20261120-13PIE-ASEO-153983');
+  });
+  it('escribe la Ñ como N, como el equipo', () => {
+    expect(idMovimiento('99REC/DT/98972', 'AUDITORIA Abastecimiento Hogar 23PEÑ 15/06/2026'))
+      .toBe('MOV-20260615-23PEN-HOGAR-98972');
+  });
+  it('usa la palabra después de «Abastecimiento», como la fórmula de G', () => {
+    expect(idMovimiento('99REC/DT/150269', 'AUDITORIA Abastecimiento Apertura Chocolates 2 - 62PLD 30/10/2026'))
+      .toBe('MOV-20261030-62PLD-APERTURA-150269');
+    expect(idMovimiento('99REC/DT/132228', 'AUDITORIA Abastecimiento Chocolates 39PSB 30/09/2026'))
+      .toBe('MOV-20260930-39PSB-CHOCOLATES-132228');
+  });
+  it('acepta puntos pegados a la fecha', () => {
+    expect(idMovimiento('99REC/DT/155007', 'AUDITORIA Abastecimiento Comida 31TLC 24/11/2026..'))
+      .toBe('MOV-20261124-31TLC-COMIDA-155007');
+  });
+  it.each([
+    'AUDITORIA Abastecimiento Comida 09LEO/Entrada 17/08/2026',
+    'Auditoria Comida 27MCH 11/08/2026',
+    'AUDITORIA Abastecimiento Hogar 06MQH10/09/2026',
+    'AUDITORIA Abastecimiento Aseo 60PBL 2/11/2026',
+  ])('no inventa un ID para «%s»', origin => {
+    expect(idMovimiento('99REC/DT/1', origin)).toBeNull();
+  });
+  it('tienda y sección salen igual que las fórmulas de F y G', () => {
+    expect(tiendaDelOrigen('AUDITORIA Abastecimiento Comida 05LP 30/06/2026')).toBe('05LP');
+    expect(seccionDelOrigen('AUDITORIA Abastecimiento Hogar 05LP 30/06/2026')).toBe('HOGAR');
+    expect(seccionDelOrigen('auditoria abastecimiento hogar 05LP 30/06/2026')).toBeNull();
+  });
+});
+
+describe('planAltas', () => {
+  it('agrega al final, ordenadas por fecha del origen y número', () => {
+    const { altas, avisos } = planAltas([
+      aud({ ref: '99REC/DT/157530', origin: 'AUDITORIA Abastecimiento Hogar 43CUR 02/12/2026', cuenta: 'Pickers 17' }),
+      aud({ ref: '99REC/DT/153130', origin: 'AUDITORIA Abastecimiento Comida 62PLD 17/11/2026' }),
+      aud({ ref: '99REC/DT/157499' }),
+    ], new Set(), cola(), '2026-12-03');
+    expect(avisos).toEqual([]);
+    expect(altas.map(a => [a.fila, a.C])).toEqual([
+      [4395, '99REC/DT/153130'], [4396, '99REC/DT/157499'], [4397, '99REC/DT/157530'],
+    ]);
+    expect(altas[2]).toMatchObject({ A: 'MOV-20261202-43CUR-HOGAR-157530', E: 'Pickers 17' });
+  });
+  it('no repite lo que ya está en la hoja ni lo que viene dos veces', () => {
+    const { altas } = planAltas([aud(), aud(), aud({ ref: '99REC/DT/2' })], new Set(['99REC/DT/2']), cola(), '2026-12-03');
+    expect(altas.map(a => a.C)).toEqual(['99REC/DT/157499']);
+  });
+  it('deja fuera las que no son auditorías de despacho', () => {
+    const { altas } = planAltas([aud({ estado: 'cancel' }), aud({ ref: '43CUR/INT/1' })], new Set(), cola(), '2026-12-03');
+    expect(altas).toEqual([]);
+  });
+  it('avisa y no agrega un origen con fecha futura', () => {
+    const { altas, avisos } = planAltas([aud({ origin: 'AUDITORIA Abastecimiento Aseo 24SPP 30/07/2028' })],
+      new Set(), cola(), '2026-12-03');
+    expect(altas).toEqual([]);
+    expect(avisos[0].tipo).toBe('fecha-imposible');
+  });
+  it('avisa y no agrega un origen sin forma', () => {
+    const { avisos } = planAltas([aud({ origin: 'AUDITORIA Abastecimiento Comida 09LEO/Entrada 17/08/2026' })],
+      new Set(), cola(), '2026-12-03');
+    expect(avisos.map(a => a.tipo)).toEqual(['origen-sin-forma']);
+  });
+  it('no agrega NADA si una fila de destino no tiene las fórmulas', () => {
+    const { altas, avisos } = planAltas([aud(), aud({ ref: '99REC/DT/157500' })], new Set(),
+      cola({ tieneFormulas: f => f !== 4396 }), '2026-12-03');
+    expect(altas).toEqual([]);
+    expect(avisos.map(a => a.tipo)).toEqual(['sin-filas-con-formula']);
+  });
+  it('no agrega NADA si MOVIMIENTOS tiene algo escrito donde caerían', () => {
+    const { altas, avisos } = planAltas([aud()], new Set(), cola({ movimientosOcupada: f => f === 4395 }), '2026-12-03');
+    expect(altas).toEqual([]);
+    expect(avisos[0].tipo).toBe('filas-ocupadas');
+  });
+});
+
+describe('indiceOlas', () => {
+  const filas = [
+    ...olas('2026-12-02', [
+      ['43CUR', 'COMIDA', 'Josué Suazo', 'Movimiento interno'],
+      ['', 'ASEO ', 'Ariana Nikol Velazco ', 'Pickers 5'],
+      ['', 'HOGAR', 'Bryan montesino', 'Inventario'],
+      ['', 'HOGAR', 'Josué Suazo', 'Movimiento interno'],
+      ['', 'CHOCOLATES', 'Diego Farr', 'Pickers 11'],
+    ]),
+    ...olas('2026-12-03', [['', 'COMIDA', 'Camilo Sanchez', 'Pickers 17']], 200),
+  ];
+  const ix = indiceOlas(filas);
+  it('arrastra la tienda dentro del día', () => {
+    expect(ix.porCelda.get('2026-12-02|43CUR|ASEO')).toEqual(['Ariana Nikol Velazco ']);
+  });
+  it('junta a las personas de una misma celda', () => {
+    expect(ix.porCelda.get('2026-12-02|43CUR|HOGAR')).toEqual(['Bryan montesino', 'Josué Suazo']);
+  });
+  it('no arrastra la tienda de un día al siguiente', () => {
+    expect([...ix.porCelda.keys()].some(k => k.startsWith('2026-12-03'))).toBe(false);
+  });
+  it('los chocolates no son de una tienda', () => {
+    expect([...ix.porCelda.keys()].some(k => k.endsWith('CHOCOLATES'))).toBe(false);
+  });
+  it('sabe quién usó cada cuenta cada día, sin repetir', () => {
+    expect(ix.porCuenta.get('2026-12-02|MOVIMIENTO INTERNO')).toEqual(['Josué Suazo']);
+    expect(ix.porCuenta.get('2026-12-02|PICKERS 11')).toEqual(['Diego Farr']);
+  });
+});
+
+describe('nombres', () => {
+  it('devuelve el texto EXACTO de la lista, con su espacio', () => {
+    expect(enLaLista(['Cristobal'], listaB)).toBe('CRISTOBAL ');
+  });
+  it('entre dos grafías de la lista prefiere la del bono', () => {
+    expect(enLaLista(['Josué Suazo'], listaB, delBono)).toBe('JOSUE SUAZO');
+  });
+  it('sin preferencia, la primera de la lista', () => {
+    expect(enLaLista(['Josue Suazo'], listaA)).toBe('JOSUÉ SUAZO');
+  });
+  it('null si nadie calza', () => {
+    expect(enLaLista(['Diego Echeverría'], listaB)).toBeNull();
+  });
+  it('nombre_auditoria va primero', () => {
+    expect(grafiasDe('Ariana Nikol Velazco ', cuentas)[0]).toBe('NIKOL VELAZCO');
+  });
+  it('la clave ignora tildes, mayúsculas y espacios', () => {
+    expect(clave(' Josué  suazo ')).toBe('JOSUE SUAZO');
+  });
+});
+
+describe('pickerDe (J)', () => {
+  const ix = indiceOlas(olas('2026-12-02', [
+    ['43CUR', 'COMIDA', 'Josué Suazo', 'Movimiento interno'],
+    ['', 'ASEO ', 'Ariana Nikol Velazco ', 'Pickers 5'],
+    ['', 'HOGAR', 'Bryan montesino', 'Inventario'],
+    ['', 'HOGAR', 'Josué Suazo', 'Movimiento interno'],
+    ['41ANA', 'COMIDA', 'Marcela Ulloa', 'Pickers 12'],
+  ]));
+  it('es quien hizo esa tienda y sección según olas, escrito como en Operarios A', () => {
+    expect(pickerDe(aud({ origin: 'AUDITORIA Abastecimiento Aseo 43CUR 02/12/2026' }), ix, cuentas, listaA))
+      .toEqual({ nombre: 'NIKOL VELAZCO' });
+  });
+  it('no elige si la celda tuvo dos personas', () => {
+    const r = pickerDe(aud({ origin: 'AUDITORIA Abastecimiento Hogar 43CUR 02/12/2026' }), ix, cuentas, listaA);
+    expect('motivo' in r && r.motivo).toMatch(/varias personas/);
+  });
+  it('no inventa a alguien que no está en la lista', () => {
+    const r = pickerDe(aud({ origin: 'AUDITORIA Abastecimiento Comida 41ANA 02/12/2026' }), ix, cuentas, listaA);
+    expect('motivo' in r && r.motivo).toMatch(/Marcela Ulloa.*no está/);
+  });
+  it('avisa si el día no está registrado en olas', () => {
+    const r = pickerDe(aud({ origin: 'AUDITORIA Abastecimiento Comida 43CUR 01/12/2026' }), ix, cuentas, listaA);
+    expect('motivo' in r && r.motivo).toMatch(/no están registradas en olas/);
+  });
+});
+
+describe('auditorDe (K)', () => {
+  const ix = indiceOlas(olas('2026-12-02', [
+    ['43CUR', 'COMIDA', 'Josué Suazo', 'Movimiento interno'],
+    ['', 'ASEO ', 'Marcelo Vergara', 'Pickers 15'],
+    ['', 'HOGAR', 'Gaston Canales', 'Pickers 15'],
+  ]));
+  it('es el dueño de la cuenta, con la grafía del bono, si olas lo muestra a él', () => {
+    expect(auditorDe(aud({ cuenta: 'Movimiento interno' }), ix, cuentas, listaB, delBono))
+      .toEqual({ nombre: 'JOSUE SUAZO' });
+  });
+  it('si nadie registró la cuenta ese día, el dueño de Ajustes', () => {
+    expect(auditorDe(aud({ cuenta: 'Pickers 5' }), ix, cuentas, listaB, delBono)).toEqual({ nombre: 'NIKOL VELAZCO' });
+  });
+  it('no escribe a nadie si ese día olas muestra la cuenta en manos de otra persona', () => {
+    const otro = indiceOlas(olas('2026-12-02', [['43CUR', 'COMIDA', 'Madeley Rivas', 'Inventario']]));
+    const r = auditorDe(aud({ cuenta: 'Inventario' }), otro, cuentas, listaB, delBono);
+    expect('motivo' in r && r.motivo).toMatch(/es de Bryan Montecinos, pero ese día en olas la usó Madeley Rivas/);
+  });
+  it('no elige si la cuenta la usaron dos personas ese día', () => {
+    const r = auditorDe(aud({ cuenta: 'Pickers 15' }), ix, cuentas, listaB, delBono);
+    expect('motivo' in r && r.motivo).toMatch(/varias personas/);
+  });
+  it('una cuenta sin dueño no se adivina', () => {
+    const r = auditorDe(aud({ cuenta: 'Isaac Henriquez' }), ix, cuentas, listaB, delBono);
+    expect('motivo' in r && r.motivo).toMatch(/no tiene dueño/);
+  });
+  it('sin responsable en Odoo no hay auditor', () => {
+    expect('motivo' in auditorDe(aud({ cuenta: '' }), ix, cuentas, listaB, delBono)).toBe(true);
+  });
+  it('mira el día en que se CREÓ la auditoría, en hora de Chile', () => {
+    // 02:00 UTC del 03/12 todavía es el 02/12 en Chile.
+    expect(diaDeLaAuditoria({ creadaEl: '2026-12-03 02:00:00' })).toBe('2026-12-02');
+  });
+});
+
+describe('planMovimientos', () => {
+  const p = (J: string | null, K: string | null, cuenta = 'Inventario'): Propuesta => ({
+    J: J ? { nombre: J } : { motivo: 'sin dato' }, K: K ? { nombre: K } : { motivo: 'sin dato' }, cuenta,
+  });
+  it('escribe J y K solo donde están vacías, por referencia', () => {
+    const { escrituras } = planMovimientos(
+      [{ fila: 10, ref: 'R1', J: '', K: '' }, { fila: 11, ref: 'R2', J: 'ALGUIEN', K: '' }],
+      new Map([['R1', p('NIKOL VELAZCO', 'BRYAN MONTECINOS')], ['R2', p('X', 'BRYAN MONTECINOS')]]),
+      new Map());
+    expect(escrituras).toEqual([
+      { fila: 10, columna: 'J', valor: 'NIKOL VELAZCO', ref: 'R1' },
+      { fila: 10, columna: 'K', valor: 'BRYAN MONTECINOS', ref: 'R1' },
+      { fila: 11, columna: 'K', valor: 'BRYAN MONTECINOS', ref: 'R2' },
+    ]);
+  });
+  it('no toca filas fuera del rango pedido', () => {
+    const { escrituras } = planMovimientos([{ fila: 10, ref: 'OTRA', J: '', K: '' }], new Map([['R1', p('A', 'B')]]), new Map());
+    expect(escrituras).toEqual([]);
+  });
+  it('una referencia en dos filas no se escribe en ninguna', () => {
+    const { escrituras, avisos } = planMovimientos(
+      [{ fila: 10, ref: 'R1', J: '', K: '' }, { fila: 90, ref: 'R1', J: '', K: '' }],
+      new Map([['R1', p('A', 'B')]]), new Map());
+    expect(escrituras).toEqual([]);
+    expect(avisos.every(a => a.tipo === 'referencia-duplicada')).toBe(true);
+  });
+  it('si la hoja tiene otra cuenta que Odoo, K no se escribe', () => {
+    const { escrituras, avisos } = planMovimientos([{ fila: 10, ref: 'R1', J: 'YA', K: '' }],
+      new Map([['R1', p(null, 'BRYAN MONTECINOS', 'Inventario')]]), new Map([['R1', 'Laura Roiatti Finato']]));
+    expect(escrituras).toEqual([]);
+    expect(avisos[0].tipo).toBe('cuenta-distinta');
+  });
+  it('lo que no se resolvió sale como aviso', () => {
+    const { avisos } = planMovimientos([{ fila: 10, ref: 'R1', J: '', K: '' }], new Map([['R1', p(null, null)]]), new Map());
+    expect(avisos.map(a => a.tipo)).toEqual(['sin-picker', 'sin-auditor']);
+  });
+});
+
+describe('control entre los dos pasos', () => {
+  const alta: Alta = { fila: 4395, A: 'MOV-…', C: 'R1', D: '…', E: 'Inventario', fecha: '2026-12-02' };
+  it('calza si MOVIMIENTOS muestra la referencia en la fila', () => {
+    expect(altasQueNoCalzan([alta], [{ fila: 4395, ref: 'R1', J: '', K: '' }])).toEqual([]);
+  });
+  it('no calza si muestra otra o nada', () => {
+    expect(altasQueNoCalzan([alta], [{ fila: 4395, ref: 'R9', J: '', K: '' }])).toEqual([alta]);
+    expect(altasQueNoCalzan([alta], [])).toEqual([alta]);
+  });
+});
+
+describe('delRango y armarPlan', () => {
+  it('filtra por la fecha del ORIGEN, no por la de creación', () => {
+    const a = aud({ origin: 'AUDITORIA Abastecimiento Hogar 50PTM 26/11/2026', creadaEl: '2026-11-30 19:42:30' });
+    expect(delRango([a], '2026-11-26', '2026-11-26')).toEqual([a]);
+    expect(delRango([a], '2026-11-30', '2026-11-30')).toEqual([]);
+  });
+  it('la vista previa escribe J y K en las filas nuevas', () => {
+    const plan = armarPlan({
+      auditorias: [aud({ cuenta: 'Inventario', origin: 'AUDITORIA Abastecimiento Aseo 43CUR 02/12/2026' })],
+      documentos: [], cola: cola(), movimientos: [],
+      olas: olas('2026-12-02', [['43CUR', 'COMIDA', 'X', 'Pickers 1'], ['', 'ASEO ', 'Josué Suazo', 'Movimiento interno']]),
+      cuentas, listaPickers: listaA, listaAuditores: listaB, delBono,
+    }, '2026-12-03');
+    expect(plan.altas.map(a => a.fila)).toEqual([4395]);
+    expect(plan.escrituras).toEqual([
+      { fila: 4395, columna: 'J', valor: 'JOSUÉ SUAZO', ref: '99REC/DT/157499' },
+      { fila: 4395, columna: 'K', valor: 'BRYAN MONTECINOS', ref: '99REC/DT/157499' },
+    ]);
+  });
+});

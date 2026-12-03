@@ -1,0 +1,620 @@
+// De las auditorías de Odoo a la planilla «Auditorias_KIOSCLUB». Módulo puro: sin red ni UI.
+// Decide QUÉ se escribe y DÓNDE; no escribe nada. La lectura y la escritura están en
+// `lib/auditoriaSheet.ts`, y quien junta las dos cosas es `lib/registroAuditoria.ts`.
+//
+// ── LA PLANILLA, LEÍDA EL 02/12/2026 ──────────────────────────────────────────────────────────
+//
+// Es de otro equipo (dueño: analistadeoperaciones). Dos hojas importan:
+//
+//     DOCUMENTOS_ODOO  A ID_Movimiento   valor          ← se escribe
+//                      B Fecha           ARRAYFORMULA   (sale de D; escribir ahí la rompe)
+//                      C Referencia      valor          ← se escribe
+//                      D Origen          valor          ← se escribe
+//                      E «Pickers»       valor          ← se escribe: la CUENTA de la auditoría
+//                      F Tienda, G Mov.  fórmula por fila, precargadas hasta la 5.102
+//
+//     MOVIMIENTOS      espejo POR POSICIÓN de la anterior: B2 = ARRAYFORMULA(DOCUMENTOS_ODOO!C2:C).
+//                      A, C, D, E, H y L son fórmulas. A mano: F, G, I, J y K.
+//                      J Picker   validación estricta contra Operarios!A   ← se escribe
+//                      K Auditor  validación estricta contra Operarios!B   ← se escribe
+//
+// ── POR QUÉ SOLO SE AGREGA AL FINAL Y SE ESCRIBE VERIFICANDO LA REFERENCIA ────────────────────
+//
+// MOVIMIENTOS copia DOCUMENTOS fila por fila, pero sus columnas a mano (F..K) son valores sueltos.
+// Si alguien insertara o reordenara filas en DOCUMENTOS, B..E de MOVIMIENTOS se correrían y F..K
+// NO: cada auditor quedaría al lado de la auditoría equivocada, sin ningún error. Por eso:
+//
+//   - las filas nuevas van SIEMPRE debajo de la última ocupada, nunca en medio;
+//   - J y K se escriben buscando la fila por su REFERENCIA (la B de MOVIMIENTOS), no por la
+//     posición que se calculó antes;
+//   - y nunca se pisa una celda que ya tiene algo: puede ser una corrección hecha a propósito.
+//
+// ── K ES PLATA ────────────────────────────────────────────────────────────────────────────────
+//
+//     BD_B!D = XLOOKUP(referencia; MOVIMIENTOS!B:B; MOVIMIENTOS!K:K)
+//     B (bono de auditores) = SUMIFS(BD_B!F:F; BD_B!D:D; nombre; …)  → $1,5 por unidad
+//
+// El bono suma por el texto EXACTO de K. «JOSUÉ SUAZO» no suma en la fila «JOSUE SUAZO». Por eso
+// K se escribe siempre con un texto copiado de la lista Operarios!B —y, si hay dos grafías, la que
+// usa la hoja del bono—, nunca con el nombre como lo tenemos nosotros.
+//
+// ── DE DÓNDE SALE CADA NOMBRE ─────────────────────────────────────────────────────────────────
+//
+// K (auditor): el dueño de la cuenta de la auditoría en `picker_canonical_names`, siempre que el
+// registro de olas de ese día no muestre la cuenta en manos de otra persona. Medido sobre
+// 01/09 → 20/11/2026: donde esta regla da un nombre, coincide con lo que escribió el equipo en
+// 1.091 de 1.116 filas. De las 25 restantes, 18 son de la cuenta «Calidad» en septiembre —cuando
+// su dueño era otro— y 7 son préstamos sueltos (Diego Farr con la cuenta de Diego, por ejemplo).
+//
+// J (picker): quien hizo esa tienda y sección ese día según el registro de olas. Medido en
+// noviembre: coincide con el equipo en 111 de 117, y en las 6 restantes olas coincide con la cuenta
+// del movimiento original en Odoo.
+//
+// Lo que no se puede resolver sin adivinar —dos personas en la misma celda, una cuenta sin dueño,
+// un nombre que no está en la lista— NO se escribe: se devuelve como aviso para completarlo a mano.
+
+import { fechaChileDe, odooDateToISO } from '@/lib/fechaChile';
+import { fechaDeOrigen } from './auditores';
+import { tiendaDeCadaFila, type FilaHoja } from './registroOlas';
+
+// ── Tipos ──────────────────────────────────────────────────────────────────────────────────────
+
+/** Una auditoría tal como llega de Odoo (`stock.picking`). */
+export interface AuditoriaOdoo {
+  /** `name`, p. ej. «99REC/DT/157499». */
+  ref: string;
+  origin: string;
+  /** `state` de Odoo. */
+  estado: string;
+  /** `user_id[1]`: la cuenta con que se auditó. `''` si no tiene. */
+  cuenta: string;
+  /** `create_date` tal como lo da Odoo: UTC sin zona, «YYYY-MM-DD HH:MM:SS». */
+  creadaEl: string;
+}
+
+/** Una fila de la hoja PICKING de olas, con su fecha (lo que devuelve `leerRegistro`). */
+export type FilaOlas = FilaHoja & { fecha: string };
+
+/** Una fila de `picker_canonical_names`. */
+export interface CuentaConNombre {
+  key: string;
+  display_name: string | null;
+  nombre_olas: string | null;
+  /** El nombre de esa persona en la planilla de auditoría, si difiere del nuestro. */
+  nombre_auditoria: string | null;
+}
+
+/** Una fila ya ocupada de DOCUMENTOS_ODOO. */
+export interface FilaDocumentos {
+  fila: number;
+  /** Columna C. */
+  ref: string;
+  /** Columna E: la cuenta, como la cargó quien la escribió. */
+  cuenta: string;
+}
+
+/** Una fila de MOVIMIENTOS. `ref` es lo que muestra su B (el espejo de DOCUMENTOS C). */
+export interface FilaMovimientos {
+  fila: number;
+  ref: string;
+  J: string;
+  K: string;
+}
+
+/** Una fila a agregar al final de DOCUMENTOS_ODOO. */
+export interface Alta {
+  fila: number;
+  /** ID_Movimiento. */
+  A: string;
+  /** Referencia de Odoo. */
+  C: string;
+  /** Origen, con los espacios dobles colapsados. */
+  D: string;
+  /** La cuenta de la auditoría. */
+  E: string;
+  /** La fecha del origen, `YYYY-MM-DD`. Para mostrar; no se escribe. */
+  fecha: string;
+}
+
+/** Una celda de MOVIMIENTOS a escribir. Solo J o K: ver la cabecera. */
+export interface EscrituraMovimientos {
+  fila: number;
+  columna: 'J' | 'K';
+  valor: string;
+  ref: string;
+}
+
+export type TipoAviso =
+  | 'origen-sin-forma'        // no se le puede armar el ID: va a mano
+  | 'fecha-imposible'         // el origen dice una fecha futura (pasó: «30/07/2028»)
+  | 'sin-filas-con-formula'   // la hoja no tiene fórmulas de F/G donde iría la fila
+  | 'filas-ocupadas'          // MOVIMIENTOS ya tiene datos donde caería la fila nueva
+  | 'referencia-duplicada'    // la misma referencia en dos filas de MOVIMIENTOS
+  | 'cuenta-distinta'         // la cuenta de la hoja no es la de Odoo hoy
+  | 'sin-picker'              // J no se pudo resolver
+  | 'sin-auditor';            // K no se pudo resolver
+
+export interface Aviso {
+  tipo: TipoAviso;
+  ref?: string;
+  detalle: string;
+}
+
+/** Por qué un nombre quedó sin resolver. Va al aviso tal cual. */
+export type Resuelto = { nombre: string } | { motivo: string };
+
+// ── Qué entra en la planilla ──────────────────────────────────────────────────────────────────
+
+/**
+ * ¿Esta auditoría va en la planilla?
+ *
+ * La regla sale de lo que el equipo cargó: de 4.393 filas, las 4.393 son `99REC/DT/` (el despacho
+ * a tiendas de Bodega Recoleta), todas `done`, y su origen EMPIEZA con la palabra de auditoría,
+ * escrita de cualquier forma (AUDITORIA, auditoria, AUDIOTORIA, AUDITOARIA).
+ *
+ * Que EMPIECE importa: «Ajuste por Mala validación de Auditoria», «DEVOLUCION POR MERMA AL
+ * AUDITAR» o «PEGADOS AUDITORIA …» la nombran pero no son auditorías, y el equipo nunca las cargó.
+ * Tampoco los traslados de tienda (`43CUR/INT/…`) que Control Interno marca como auditoría: son
+ * ajustes en la tienda, no la auditoría del CD.
+ */
+export function entraEnLaPlanilla(a: Pick<AuditoriaOdoo, 'ref' | 'estado' | 'origin'>): boolean {
+  return a.ref.startsWith('99REC/DT/')
+    && a.estado === 'done'
+    && /^\s*AUD[A-ZÁÉÍÓÚ]*\s/i.test(a.origin ?? '');
+}
+
+/**
+ * El origen como lo escribe una persona al copiarlo de Odoo: espacios simples y sin bordes.
+ *
+ * Odoo a veces lo guarda con dos espacios seguidos («Aseo  27MCH»). Las 22 filas de la hoja con ese
+ * caso lo tienen con UNO —es lo que muestra la pantalla de Odoo— y ninguna fila de la hoja tiene
+ * espacios dobles. Las fórmulas de B, F y G funcionan igual de las dos formas.
+ */
+export function origenParaHoja(origin: string): string {
+  return (origin ?? '').replace(/\s+/g, ' ').trim();
+}
+
+/** Sin tildes y con la Ñ como N: así escribe el equipo el ID («23PEN», nunca «23PEÑ»). */
+function sinTildes(s: string): string {
+  return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
+/**
+ * La tienda del origen, igual que la fórmula de DOCUMENTOS_ODOO!F: el código pegado a la fecha.
+ * Sale sin espacio interior («13PIE»), que es como va en el ID.
+ */
+export function tiendaDelOrigen(origin: string): string | null {
+  const m = /([0-9]{2}\s*[A-Za-zÑñ0-9]+)\s+[0-9]{2}\/[0-9]{2}\/[0-9]{4}/.exec(origin ?? '');
+  return m ? m[1].replace(/\s+/g, '').toUpperCase() : null;
+}
+
+/**
+ * La sección del origen, igual que la fórmula de DOCUMENTOS_ODOO!G: la palabra que sigue a
+ * «Abastecimiento», en mayúscula. Distingue mayúsculas a propósito, como REGEXEXTRACT: si la
+ * fórmula no la encuentra, el ID tampoco debe inventarla.
+ */
+export function seccionDelOrigen(origin: string): string | null {
+  const m = /Abastecimiento\s+([^ ]+)/.exec(origin ?? '');
+  return m ? m[1].toUpperCase() : null;
+}
+
+/**
+ * El ID_Movimiento: `MOV-AAAAMMDD-TIENDA-SECCIÓN-NÚMERO`.
+ *
+ * Reproduce lo que hace el equipo a mano. Medido el 03/12/2026 sobre las 4.393 filas: la regla da
+ * el mismo ID en todas las de origen normal; las que no calzan son de origen raro (aperturas con
+ * «/Entrada», «Auditoria Comida …» sin «Abastecimiento») o errores de tipeo del ID. A esas se les
+ * devuelve `null` y van a mano: un ID mal armado ensucia DETALLE_ERRORES, que se arma desde él.
+ */
+export function idMovimiento(ref: string, origin: string): string | null {
+  const o = origenParaHoja(origin);
+  const fecha = fechaDeOrigen(o);
+  const tienda = tiendaDelOrigen(o);
+  const seccion = seccionDelOrigen(o);
+  const numero = /(\d+)\s*$/.exec(ref ?? '')?.[1];
+  if (!fecha || !tienda || !seccion || !numero) return null;
+  return `MOV-${fecha.replace(/-/g, '')}-${sinTildes(tienda)}-${sinTildes(seccion)}-${numero}`;
+}
+
+/** El número de la referencia, para ordenar: «99REC/DT/157499» → 157499. */
+function numeroDe(ref: string): number {
+  return Number(/(\d+)\s*$/.exec(ref)?.[1] ?? 0);
+}
+
+/** El día de Chile en que se creó la auditoría: es el día en que alguien usó esa cuenta. */
+export function diaDeLaAuditoria(a: Pick<AuditoriaOdoo, 'creadaEl'>): string {
+  const iso = odooDateToISO(a.creadaEl);
+  return iso ? fechaChileDe(iso) : '';
+}
+
+// ── Las filas nuevas de DOCUMENTOS_ODOO ───────────────────────────────────────────────────────
+
+/** Lo que hace falta saber de la hoja para poder agregar filas. */
+export interface ColaDocumentos {
+  /** La última fila con algo en A, C, D o E. Las nuevas van desde la siguiente. */
+  ultimaFila: number;
+  /** ¿La fila tiene las fórmulas de F y G? Sin ellas, Tienda y Movimiento quedarían vacíos. */
+  tieneFormulas: (fila: number) => boolean;
+  /** ¿MOVIMIENTOS ya tiene algo escrito a mano en esa fila? */
+  movimientosOcupada: (fila: number) => boolean;
+}
+
+/**
+ * Las auditorías que faltan en DOCUMENTOS_ODOO, con la fila donde va cada una.
+ *
+ * Van ordenadas por la fecha del origen y, dentro del día, por número de referencia —el orden en
+ * que se crearon, que es el orden en que el auditor recorrió las tiendas—.
+ *
+ * Si alguna de las filas de destino no tiene fórmulas o ya tiene algo en MOVIMIENTOS, no se agrega
+ * NINGUNA: agregar media tanda dejaría el atraso partido en dos y difícil de seguir.
+ */
+export function planAltas(
+  auditorias: readonly AuditoriaOdoo[],
+  enHoja: ReadonlySet<string>,
+  cola: ColaDocumentos,
+  hoy: string,
+): { altas: Alta[]; avisos: Aviso[] } {
+  const avisos: Aviso[] = [];
+  const vistas = new Set<string>();
+  const candidatas: Array<Omit<Alta, 'fila'>> = [];
+
+  for (const a of auditorias) {
+    const ref = a.ref.trim();
+    if (!entraEnLaPlanilla(a) || enHoja.has(ref) || vistas.has(ref)) continue;
+    vistas.add(ref);
+
+    const D = origenParaHoja(a.origin);
+    const fecha = fechaDeOrigen(D);
+    const A = idMovimiento(ref, D);
+    if (!fecha || !A) {
+      avisos.push({ tipo: 'origen-sin-forma', ref,
+        detalle: `${ref}: el origen «${D}» no tiene la forma de siempre (tienda, sección y fecha). ` +
+                 'Va a mano.' });
+      continue;
+    }
+    if (fecha > hoy) {
+      avisos.push({ tipo: 'fecha-imposible', ref,
+        detalle: `${ref}: el origen dice ${fecha.split('-').reverse().join('/')}, una fecha que todavía ` +
+                 'no llega. Seguramente es un error de tipeo en Odoo. Va a mano.' });
+      continue;
+    }
+    candidatas.push({ A, C: ref, D, E: a.cuenta.trim(), fecha });
+  }
+
+  candidatas.sort((x, y) => x.fecha.localeCompare(y.fecha) || numeroDe(x.C) - numeroDe(y.C));
+  const altas = candidatas.map((c, i) => ({ ...c, fila: cola.ultimaFila + 1 + i }));
+
+  const sinFormula = altas.filter(a => !cola.tieneFormulas(a.fila)).map(a => a.fila);
+  if (sinFormula.length) {
+    return { altas: [], avisos: [...avisos, { tipo: 'sin-filas-con-formula',
+      detalle: `Las filas ${tramos(sinFormula)} de DOCUMENTOS_ODOO no tienen las fórmulas de Tienda y ` +
+               'Movimiento (F y G). Hay que extenderlas antes de agregar; no se agregó nada.' }] };
+  }
+  const ocupadas = altas.filter(a => cola.movimientosOcupada(a.fila)).map(a => a.fila);
+  if (ocupadas.length) {
+    return { altas: [], avisos: [...avisos, { tipo: 'filas-ocupadas',
+      detalle: `MOVIMIENTOS ya tiene datos escritos en las filas ${tramos(ocupadas)}, donde caerían ` +
+               'las auditorías nuevas: quedarían al lado de datos que no son suyos. No se agregó nada.' }] };
+  }
+  return { altas, avisos };
+}
+
+/** «4395-4397, 4401» */
+function tramos(filas: number[]): string {
+  const t: Array<[number, number]> = [];
+  for (const f of [...filas].sort((a, b) => a - b)) {
+    const u = t[t.length - 1];
+    if (u && u[1] === f - 1) u[1] = f; else t.push([f, f]);
+  }
+  return t.map(([a, b]) => (a === b ? `${a}` : `${a}-${b}`)).join(', ');
+}
+
+// ── El registro de olas, indexado ─────────────────────────────────────────────────────────────
+
+/** La clave para comparar dos grafías: sin tildes, en mayúscula, con espacios simples. */
+export function clave(s: string | null | undefined): string {
+  return sinTildes(String(s ?? '')).toUpperCase().replace(/\s+/g, ' ').trim();
+}
+
+const POR_TIENDA = new Set(['COMIDA', 'ASEO', 'HOGAR']);
+
+export interface IndiceOlas {
+  /** `fecha|TIENDA|SECCIÓN` → las personas registradas en esa celda. */
+  porCelda: Map<string, string[]>;
+  /** `fecha|CUENTA` → las personas que usaron esa cuenta ese día. */
+  porCuenta: Map<string, string[]>;
+}
+
+function agregar(m: Map<string, string[]>, k: string, nombre: string): void {
+  const l = m.get(k) ?? [];
+  if (!l.some(x => clave(x) === clave(nombre))) l.push(nombre);
+  m.set(k, l);
+}
+
+/**
+ * Indexa las filas de olas de varios días.
+ *
+ * La tienda se arrastra con `tiendaDeCadaFila` —la hoja la pone solo en la primera fila de cada
+ * grupo— y DÍA POR DÍA: si se arrastrara de corrido, la primera tienda de un día heredaría la
+ * última del anterior. Esa función ya deja fuera chocolates y congelados, que no son de una tienda.
+ */
+export function indiceOlas(filas: readonly FilaOlas[]): IndiceOlas {
+  const porCelda = new Map<string, string[]>();
+  const porCuenta = new Map<string, string[]>();
+  const porDia = new Map<string, FilaOlas[]>();
+  for (const f of filas) (porDia.get(f.fecha) ?? porDia.set(f.fecha, []).get(f.fecha)!).push(f);
+
+  for (const [fecha, delDia] of porDia) {
+    const tiendas = tiendaDeCadaFila(delDia);
+    for (const f of delDia) {
+      const nombre = f.pistolero.trim() ? f.pistolero : '';
+      if (!nombre) continue;
+      if (f.usuario.trim()) agregar(porCuenta, `${fecha}|${clave(f.usuario)}`, nombre);
+      const tienda = tiendas.get(f.fila);
+      const seccion = clave(f.seccion);
+      if (tienda && POR_TIENDA.has(seccion)) {
+        agregar(porCelda, `${fecha}|${clave(tienda).replace(/\s/g, '')}|${seccion}`, nombre);
+      }
+    }
+  }
+  return { porCelda, porCuenta };
+}
+
+// ── Nombres: de la persona al texto exacto de la lista ────────────────────────────────────────
+
+/**
+ * Las grafías posibles de una persona, en orden de preferencia.
+ *
+ * Primero `nombre_auditoria` de su cuenta —el texto que la planilla de auditoría espera cuando
+ * difiere del nuestro: «NIKOL VELAZCO» para Ariana Nikol Velazco—, después el nombre tal como
+ * vino y al final los otros nombres que tenemos de esa misma persona.
+ */
+export function grafiasDe(persona: string, cuentas: readonly CuentaConNombre[]): string[] {
+  const k = clave(persona);
+  const suyas = cuentas.filter(c => clave(c.display_name) === k || clave(c.nombre_olas) === k);
+  const out: string[] = [];
+  for (const s of [
+    ...suyas.map(c => c.nombre_auditoria), persona,
+    ...suyas.map(c => c.display_name), ...suyas.map(c => c.nombre_olas),
+  ]) {
+    if (s && s.trim() && !out.includes(s)) out.push(s);
+  }
+  return out;
+}
+
+/**
+ * El texto EXACTO de la lista que corresponde a alguna de las grafías, o `null`.
+ *
+ * Compara sin tildes, mayúsculas ni espacios, pero devuelve el texto de la lista con sus verrugas
+ * («CRISTOBAL » con el espacio): es lo que la validación de la columna acepta. Si la lista tiene
+ * dos grafías de la misma persona («JOSUE SUAZO» y «JOSUÉ SUAZO»), gana la que está en
+ * `preferidos` —la hoja del bono—, porque es la que suma; sin eso, la primera de la lista.
+ */
+export function enLaLista(
+  grafias: readonly string[], lista: readonly string[], preferidos: readonly string[] = [],
+): string | null {
+  for (const g of grafias) {
+    const k = clave(g);
+    if (!k) continue;
+    const iguales = [...new Set(lista.filter(x => clave(x) === k))];
+    if (iguales.length === 0) continue;
+    return iguales.find(x => preferidos.includes(x)) ?? iguales[0];
+  }
+  return null;
+}
+
+/** El dueño de una cuenta según `picker_canonical_names`, o `null`. */
+function duenoDe(cuenta: string, cuentas: readonly CuentaConNombre[]): string | null {
+  const c = cuentas.find(x => clave(x.key) === clave(cuenta));
+  const n = c?.display_name?.trim() || c?.nombre_olas?.trim() || '';
+  return n || null;
+}
+
+/** Quién pickeó la celda auditada (columna J). */
+export function pickerDe(
+  a: AuditoriaOdoo, olas: IndiceOlas, cuentas: readonly CuentaConNombre[], listaA: readonly string[],
+): Resuelto {
+  const fecha = fechaDeOrigen(a.origin);
+  const tienda = tiendaDelOrigen(origenParaHoja(a.origin));
+  const seccion = clave(seccionDelOrigen(origenParaHoja(a.origin)));
+  if (!fecha || !tienda) return { motivo: 'el origen no dice tienda y fecha' };
+  if (!POR_TIENDA.has(seccion)) return { motivo: `la sección «${seccion}» no tiene fila por tienda en olas` };
+
+  const personas = olas.porCelda.get(`${fecha}|${clave(tienda)}|${seccion}`) ?? [];
+  if (personas.length === 0) return { motivo: 'esa tienda y sección no están registradas en olas' };
+  if (personas.length > 1) return { motivo: `en olas la hicieron varias personas: ${personas.join(', ')}` };
+
+  const nombre = enLaLista(grafiasDe(personas[0], cuentas), listaA);
+  return nombre ? { nombre }
+    : { motivo: `«${personas[0].trim()}» no está en la lista de pickers (Operarios, columna A)` };
+}
+
+/**
+ * Quién auditó (columna K): el dueño de la cuenta, siempre que el registro de olas no diga otra cosa.
+ *
+ * Se piden las DOS fuentes y se escribe solo si no se contradicen. La primera versión tomaba a
+ * quien olas mostraba usando la cuenta ese día aunque no fuera el dueño, y medido sobre
+ * 01/09 → 20/11/2026 eso falló justo en las cuentas de equipo: «Control Interno» figuraba en olas a
+ * nombre de Francisca Farías los días en que auditaron Geraldine Guerra y Mildred Jazpe. Con
+ * cuentas así no hay cómo saber quién tenía el teclado, y una celda vacía que alguien completa es
+ * mejor que un nombre que desvía un bono.
+ *
+ * Que olas NO muestre la cuenta ese día es lo normal para quien solo audita, y ahí vale el dueño.
+ */
+export function auditorDe(
+  a: AuditoriaOdoo, olas: IndiceOlas, cuentas: readonly CuentaConNombre[],
+  listaB: readonly string[], delBono: readonly string[],
+): Resuelto {
+  const cuenta = a.cuenta.trim();
+  if (!cuenta) return { motivo: 'la auditoría no tiene responsable en Odoo' };
+
+  const persona = duenoDe(cuenta, cuentas);
+  if (!persona) return { motivo: `la cuenta «${cuenta}» no tiene dueño en Ajustes` };
+
+  const usaron = olas.porCuenta.get(`${diaDeLaAuditoria(a)}|${clave(cuenta)}`) ?? [];
+  if (usaron.length > 1) {
+    return { motivo: `ese día la cuenta «${cuenta}» la usaron varias personas: ${usaron.join(', ')}` };
+  }
+  if (usaron.length === 1 && !grafiasDe(persona, cuentas).some(g => clave(g) === clave(usaron[0]))) {
+    return { motivo: `la cuenta «${cuenta}» es de ${persona}, pero ese día en olas la usó ${usaron[0].trim()}` };
+  }
+
+  const nombre = enLaLista(grafiasDe(persona, cuentas), listaB, delBono);
+  return nombre ? { nombre }
+    : { motivo: `«${persona.trim()}» (cuenta ${cuenta}) no está en la lista de auditores (Operarios, columna B)` };
+}
+
+// ── J y K en MOVIMIENTOS ──────────────────────────────────────────────────────────────────────
+
+/** Lo que se propone para una referencia. `null` = no se pudo resolver. */
+export interface Propuesta {
+  J: Resuelto;
+  K: Resuelto;
+  /** La cuenta de Odoo hoy. Si la hoja tiene otra, K no se escribe. */
+  cuenta: string;
+}
+
+/**
+ * Las celdas J y K a escribir en MOVIMIENTOS.
+ *
+ * Se recorre MOVIMIENTOS por su columna B —la referencia que la fila muestra HOY— y no por la
+ * posición calculada antes: es lo que garantiza que el nombre cae al lado de su auditoría aunque
+ * alguien haya movido filas entremedio.
+ *
+ * Solo se escriben celdas VACÍAS. Una referencia que aparece en dos filas se salta entera: no hay
+ * forma de saber cuál de las dos es la buena.
+ */
+export function planMovimientos(
+  filas: readonly FilaMovimientos[],
+  propuestas: ReadonlyMap<string, Propuesta>,
+  cuentaEnHoja: ReadonlyMap<string, string>,
+): { escrituras: EscrituraMovimientos[]; avisos: Aviso[] } {
+  const escrituras: EscrituraMovimientos[] = [];
+  const avisos: Aviso[] = [];
+
+  const veces = new Map<string, number>();
+  for (const f of filas) if (f.ref) veces.set(f.ref, (veces.get(f.ref) ?? 0) + 1);
+
+  for (const f of filas) {
+    const p = propuestas.get(f.ref);
+    if (!p) continue;
+    if ((veces.get(f.ref) ?? 0) > 1) {
+      avisos.push({ tipo: 'referencia-duplicada', ref: f.ref,
+        detalle: `${f.ref} está en ${veces.get(f.ref)} filas de MOVIMIENTOS: no se escribe en ninguna.` });
+      continue;
+    }
+
+    if (!f.J.trim()) {
+      if ('nombre' in p.J) escrituras.push({ fila: f.fila, columna: 'J', valor: p.J.nombre, ref: f.ref });
+      else avisos.push({ tipo: 'sin-picker', ref: f.ref, detalle: `Fila ${f.fila} · ${f.ref}: ${p.J.motivo}.` });
+    }
+
+    if (!f.K.trim()) {
+      const enHoja = cuentaEnHoja.get(f.ref);
+      if (enHoja !== undefined && enHoja.trim() && clave(enHoja) !== clave(p.cuenta)) {
+        avisos.push({ tipo: 'cuenta-distinta', ref: f.ref,
+          detalle: `Fila ${f.fila} · ${f.ref}: la hoja dice «${enHoja}» y Odoo hoy dice «${p.cuenta}». ` +
+                   'No se adivina cuál vale.' });
+      } else if ('nombre' in p.K) {
+        escrituras.push({ fila: f.fila, columna: 'K', valor: p.K.nombre, ref: f.ref });
+      } else {
+        avisos.push({ tipo: 'sin-auditor', ref: f.ref, detalle: `Fila ${f.fila} · ${f.ref}: ${p.K.motivo}.` });
+      }
+    }
+  }
+  return { escrituras, avisos };
+}
+
+/** Las propuestas de J y K para cada auditoría que va en la planilla. */
+export function propuestas(
+  auditorias: readonly AuditoriaOdoo[], olas: IndiceOlas, cuentas: readonly CuentaConNombre[],
+  listaA: readonly string[], listaB: readonly string[], delBono: readonly string[],
+): Map<string, Propuesta> {
+  const out = new Map<string, Propuesta>();
+  for (const a of auditorias) {
+    if (!entraEnLaPlanilla(a)) continue;
+    out.set(a.ref.trim(), {
+      J: pickerDe(a, olas, cuentas, listaA),
+      K: auditorDe(a, olas, cuentas, listaB, delBono),
+      cuenta: a.cuenta.trim(),
+    });
+  }
+  return out;
+}
+
+/**
+ * MOVIMIENTOS como va a quedar después de agregar las filas nuevas: sus B muestran la referencia
+ * y J y K están vacías. Sirve para la VISTA PREVIA. Al confirmar no se usa: se vuelve a leer la
+ * hoja después de escribir DOCUMENTOS, y J y K se calculan sobre lo leído.
+ */
+export function conAltas(filas: readonly FilaMovimientos[], altas: readonly Alta[]): FilaMovimientos[] {
+  return [...filas, ...altas.map(a => ({ fila: a.fila, ref: a.C, J: '', K: '' }))];
+}
+
+/**
+ * ¿Cada fila nueva muestra en MOVIMIENTOS la referencia que se le escribió?
+ *
+ * Es el control entre los dos pasos. Si DOCUMENTOS se escribió pero el espejo no la refleja donde
+ * debía —alguien ordenó la hoja en el medio, o la fórmula de B2 cambió—, escribir J y K por
+ * posición sería poner nombres al lado de otra auditoría. Devuelve las que no calzan.
+ */
+export function altasQueNoCalzan(altas: readonly Alta[], filas: readonly FilaMovimientos[]): Alta[] {
+  const porFila = new Map(filas.map(f => [f.fila, f.ref]));
+  return altas.filter(a => porFila.get(a.fila) !== a.C);
+}
+
+// ── El plan completo ──────────────────────────────────────────────────────────────────────────
+
+/** Las auditorías cuyo ORIGEN cae entre `desde` y `hasta`, ambos incluidos. */
+export function delRango(auditorias: readonly AuditoriaOdoo[], desde: string, hasta: string): AuditoriaOdoo[] {
+  return auditorias.filter(a => {
+    const f = fechaDeOrigen(a.origin);
+    return !!f && f >= desde && f <= hasta;
+  });
+}
+
+/** Lo que el registro necesita, ya leído. */
+export interface DatosRegistro {
+  /** Las auditorías de Odoo del rango (por fecha del origen). */
+  auditorias: AuditoriaOdoo[];
+  documentos: FilaDocumentos[];
+  cola: ColaDocumentos;
+  movimientos: FilaMovimientos[];
+  olas: FilaOlas[];
+  cuentas: CuentaConNombre[];
+  listaPickers: string[];
+  listaAuditores: string[];
+  delBono: string[];
+}
+
+export interface PlanAuditoria {
+  altas: Alta[];
+  escrituras: EscrituraMovimientos[];
+  avisos: Aviso[];
+  propuestas: Map<string, Propuesta>;
+}
+
+/**
+ * Todo lo que se va a escribir, sin escribir nada.
+ *
+ * Es lo que muestra la vista previa y lo primero que hace la confirmación. Al confirmar, J y K se
+ * vuelven a calcular con `planMovimientos` sobre MOVIMIENTOS RELEÍDA después de agregar las filas:
+ * acá se calculan sobre la hoja SIMULADA (`conAltas`), que es lo que corresponde mostrar antes.
+ */
+export function armarPlan(d: DatosRegistro, hoy: string): PlanAuditoria {
+  const enHoja = new Set(d.documentos.map(f => f.ref));
+  const { altas, avisos: avisosAltas } = planAltas(d.auditorias, enHoja, d.cola, hoy);
+  const indice = indiceOlas(d.olas);
+  const props = propuestas(d.auditorias, indice, d.cuentas, d.listaPickers, d.listaAuditores, d.delBono);
+  const { escrituras, avisos } = planMovimientos(
+    conAltas(d.movimientos, altas), props, cuentaEnHoja(d.documentos, altas));
+  return { altas, escrituras, avisos: [...avisosAltas, ...avisos], propuestas: props };
+}
+
+/** La cuenta que muestra la hoja para cada referencia (columna E), contando las filas nuevas. */
+export function cuentaEnHoja(documentos: readonly FilaDocumentos[], altas: readonly Alta[]): Map<string, string> {
+  const m = new Map<string, string>();
+  for (const f of documentos) m.set(f.ref, f.cuenta);
+  for (const a of altas) m.set(a.C, a.E);
+  return m;
+}
