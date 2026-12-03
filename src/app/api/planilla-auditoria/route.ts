@@ -19,7 +19,9 @@ import { verifyActor } from '@/lib/apiAuth';
 import { fechaChile } from '@/lib/fechaChile';
 import { SinPermisoEnAuditoria, correoDeServicio } from '@/lib/auditoriaSheet';
 import { escribirPlan, leerDatos } from '@/lib/registroAuditoria';
-import { armarPlan, type CuentaConNombre } from '@/features/picking/planilla/registroAuditoria';
+import {
+  armarPlan, filasVista, PRIMER_DIA_DEL_BOTON, type CuentaConNombre,
+} from '@/features/picking/planilla/registroAuditoria';
 
 /** Tope del rango: alcanza para ponerse al día de un mes y medio, y no deja pedir la historia entera. */
 const MAX_DIAS = 62;
@@ -44,6 +46,12 @@ export async function POST(request: NextRequest) {
   const hasta = String(body.hasta ?? desde).trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(desde) || !/^\d{4}-\d{2}-\d{2}$/.test(hasta) || hasta < desde) {
     return NextResponse.json({ error: 'Rango de fechas inválido' }, { status: 400 });
+  }
+  // Lo anterior al primer día del botón se completa a mano: ver `PRIMER_DIA_DEL_BOTON`. Se corta
+  // acá, en el servidor, y no solo en la pantalla: el registro escribe en TODA celda vacía del rango.
+  if (desde < PRIMER_DIA_DEL_BOTON) {
+    const d = PRIMER_DIA_DEL_BOTON.split('-').reverse().join('/');
+    return NextResponse.json({ error: `El botón registra desde el ${d}. Lo anterior se completa a mano en la planilla.` }, { status: 400 });
   }
   if (dias(desde, hasta) > MAX_DIAS) {
     return NextResponse.json({ error: `El rango no puede pasar de ${MAX_DIAS} días` }, { status: 400 });
@@ -73,7 +81,7 @@ export async function POST(request: NextRequest) {
   }
   const plan = armarPlan(datos, fechaChile());
   const resumen = (p: typeof plan) => ({
-    altas: p.altas, escrituras: p.escrituras, avisos: p.avisos,
+    altas: p.altas, escrituras: p.escrituras, avisos: p.avisos, filas: filasVista(p, datos),
     cuenta: { auditorias: datos.auditorias.length, filasNuevas: p.altas.length,
               pickers: p.escrituras.filter(e => e.columna === 'J').length,
               auditores: p.escrituras.filter(e => e.columna === 'K').length },
