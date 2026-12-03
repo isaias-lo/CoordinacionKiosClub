@@ -17,8 +17,11 @@
 // No ordena —eso es `prioridad.ts`— y no sabe de pantallas. Devuelve qué alertas aplican y con
 // qué número, y quien dibuja elige cómo mostrarlas.
 
-export type TipoAlerta =
-  | 'sin_programar' | 'volumen_total' | 'urgencia' | 'antiguedad' | 'espera_material';
+// Lo que está EN ESPERA no es una alerta: no tiene a nadie encima que pueda moverlo (ver la
+// cabecera de `tablero.ts`). La tarjeta lo muestra con su motivo, sin color. Hasta el 01/12/2026
+// «espera material» era un ámbar fijo, y con la planilla de Jesús eso teñía tiendas para siempre.
+
+export type TipoAlerta = 'sin_programar' | 'volumen_total' | 'urgencia' | 'antiguedad';
 
 export type NivelAlerta = 'roja' | 'ambar';
 
@@ -31,16 +34,14 @@ export interface Alerta {
 
 /** Lo que hace falta saber de una tienda para decidir sus alertas. */
 export interface EstadoTienda {
-  /** Abiertas sin fecha de visita. */
+  /** Abiertas sin fecha de visita y sin estar en espera. */
   sinProgramar: number;
   /** Abiertas en total, programadas o no. */
   abiertas: number;
   /** Abiertas marcadas urgentes. */
   urgentes: number;
-  /** Días de la más antigua sin cerrar. */
+  /** Días de la más antigua sin cerrar, sin contar las que están en espera. */
   diasMasAntigua: number;
-  /** Alguna está esperando material. */
-  esperaMaterial: boolean;
 }
 
 /** Los umbrales de `mant_config`. */
@@ -86,12 +87,6 @@ export function alertasDeTienda(
   }
   if (dias > n(u.diasAntiguedad)) {
     ambares.push({ tipo: 'antiguedad', nivel: 'ambar', valor: dias });
-  }
-  if (t.esperaMaterial) {
-    // Esperar material no es culpa de la tienda ni de Mantención: es un estado, y por eso es
-    // ámbar aunque la solicitud lleve semanas. Marcarla en rojo mandaría a Jesús a revisar algo
-    // que ya está resuelto hasta que llegue el material.
-    ambares.push({ tipo: 'espera_material', nivel: 'ambar', valor: 1 });
   }
 
   return [...rojas, ...ambares];

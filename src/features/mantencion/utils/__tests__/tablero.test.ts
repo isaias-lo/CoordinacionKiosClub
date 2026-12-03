@@ -1,15 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import {
   CONFIG_POR_DEFECTO, contadoresDelTablero, diasDesde, duplicadosPendientes, esSinProgramar,
-  esTrabajoAbierto, fichasDelTablero, sinClasificar, textoAlerta,
+  esTrabajoAbierto, estaEnEspera, fichasDelTablero, sinClasificar, solicitudesEnEspera, textoAlerta,
 } from '../tablero';
 import type { SolicitudMant, TiendaMant } from '../../tipos';
 
 let n = 0;
 const sol = (p: Partial<SolicitudMant> = {}): SolicitudMant => ({
   id: `s${++n}`, codigoTienda: '26ALC', nombreTienda: 'Alcántara', categoria: null, descripcion: 'd',
-  urgencia: null, estado: 'pendiente', origen: 'app', duplicadaDe: null, esperaMaterial: false,
-  creadaPorNombre: null, creadaEn: '2026-11-21T13:00:00Z', fotos: [], comentarios: [], ...p,
+  urgencia: null, estado: 'pendiente', origen: 'app', duplicadaDe: null, esperaMotivo: null, esperaDesde: null, esperaNota: null,
+  creadaPorNombre: null, creadaEn: '2026-11-21T13:00:00Z', fotos: [], comentarios: [], piezas: [], ...p,
 });
 const tiendas: TiendaMant[] = [
   { codigo: '26ALC', nombre: 'Alcántara', zona: 'RM' },
@@ -135,5 +135,42 @@ describe('textoAlerta', () => {
     expect(textoAlerta({ tipo: 'urgencia', nivel: 'roja', valor: 1 })).toBe('1 urgente');
     expect(textoAlerta({ tipo: 'sin_programar', nivel: 'roja', valor: 6 })).toBe('6 sin programar');
     expect(textoAlerta({ tipo: 'antiguedad', nivel: 'ambar', valor: 9 })).toBe('la más antigua: 9 días');
+  });
+});
+
+describe('en espera', () => {
+  const espera = (p: Partial<SolicitudMant> = {}) =>
+    sol({ esperaMotivo: 'aprobacion', esperaDesde: '2026-11-25T12:00:00Z', ...p });
+
+  it('lo que espera no está sin programar, pero sigue abierto', () => {
+    const s = espera();
+    expect(estaEnEspera(s)).toBe(true);
+    expect(esSinProgramar(s)).toBe(false);
+    expect(esTrabajoAbierto(s)).toBe(true);
+  });
+
+  it('suma a abiertas, no a sin programar ni a los días de la más antigua', () => {
+    // El caso del patio de Luis Pasteur: 586 días esperando una aprobación.
+    const vieja = espera({ creadaEn: '2025-04-23T12:00:00Z' });
+    const nueva = sol({ creadaEn: '2026-11-19T15:00:00Z' });
+    const [f] = fichasDelTablero([vieja, nueva], tiendas, CONFIG_POR_DEFECTO, [], ahora);
+    expect(f).toMatchObject({ abiertas: 2, sinProgramar: 1, diasMasAntigua: 2, enEspera: 1, motivosEspera: ['aprobacion'] });
+    expect(f.alertas.map(a => a.tipo)).not.toContain('antiguedad');
+  });
+
+  it('los motivos de una tienda no se repiten', () => {
+    const [f] = fichasDelTablero([espera(), espera(), espera({ esperaMotivo: 'compra' })], tiendas, CONFIG_POR_DEFECTO, [], ahora);
+    expect(f.motivosEspera.sort()).toEqual(['aprobacion', 'compra']);
+  });
+
+  it('lo que espera ya no está «por revisar» aunque no tenga urgencia', () => {
+    expect(sinClasificar([espera()], [])).toEqual([]);
+  });
+
+  it('la lista de espera: solo abiertas, la que espera hace más tiempo primero', () => {
+    const a = espera({ esperaDesde: '2026-11-28T12:00:00Z' });
+    const b = espera({ esperaDesde: '2026-11-02T12:00:00Z' });
+    const c = espera({ estado: 'descartada' });
+    expect(solicitudesEnEspera([a, b, c, sol()]).map(x => x.id)).toEqual([b.id, a.id]);
   });
 });

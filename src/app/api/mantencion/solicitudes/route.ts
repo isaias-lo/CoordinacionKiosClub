@@ -9,9 +9,13 @@ import {
 import { veTodo } from '@/features/mantencion/utils/permisoMantencion';
 import { validarSolicitud } from '@/features/mantencion/utils/validarSolicitud';
 import { leerFotos, rutaFoto } from '@/features/mantencion/utils/fotos';
-import { comentarioDeFila, solicitudDeFila, type FilaComentario, type FilaSolicitud } from '@/features/mantencion/utils/filas';
+import {
+  COLUMNAS_PIEZA, COLUMNAS_SOLICITUD, comentarioDeFila, piezaDeFila, solicitudDeFila,
+  type FilaComentario, type FilaPieza, type FilaSolicitud,
+} from '@/features/mantencion/utils/filas';
 import { comentariosParaTienda } from '@/features/mantencion/utils/conversacion';
-import type { ComentarioMant, FotoMant } from '@/features/mantencion/tipos';
+import { piezasParaGuardar, type PiezaValida } from '@/features/mantencion/utils/piezas';
+import type { ComentarioMant, FotoMant, PiezaMant } from '@/features/mantencion/tipos';
 import type { ParDescartado } from '@/features/mantencion/utils/tablero';
 
 /**
@@ -26,9 +30,6 @@ export const dynamic = 'force-dynamic';
 
 /** Las últimas N: la pantalla de la tienda muestra lo reciente, no el archivo entero. */
 const MAX_SOLICITUDES = 300;
-
-const COLUMNAS = 'id, codigo_tienda, categoria, descripcion, urgencia, estado, origen, duplicada_de, '
-  + 'espera_material, creada_por_nombre, created_at';
 
 export async function GET(request: NextRequest) {
   const persona = await verifyPersona(request);
@@ -46,7 +47,7 @@ export async function GET(request: NextRequest) {
     }
     if (!todo && tiendas.length === 0) return NextResponse.json({ solicitudes: [], paresDescartados: [] });
 
-    let q = sb.from('mant_solicitudes').select(COLUMNAS)
+    let q = sb.from('mant_solicitudes').select(COLUMNAS_SOLICITUD)
       .order('created_at', { ascending: false }).limit(MAX_SOLICITUDES);
     if (pedida) {
       const real = tiendas.find(t => t.codigo.toUpperCase() === pedida)?.codigo ?? pedida;
@@ -56,12 +57,13 @@ export async function GET(request: NextRequest) {
     }
     const { data: filas, error } = await q;
     if (error) throw new Error(`mant_solicitudes: ${error.message}`);
-    // `COLUMNAS` es un string armado, así que el cliente no puede deducir el tipo de la fila.
+    // `COLUMNAS_SOLICITUD` es un string armado: el cliente no puede deducir el tipo de la fila.
     const lista = (filas ?? []) as unknown as FilaSolicitud[];
     const ids = lista.map(s => s.id);
 
-    const [fotos, comentarios, paresDescartados] = await Promise.all([
-      fotosDe(sb, ids), comentariosDe(sb, ids), todo ? paresNoDuplicados(sb, ids) : Promise.resolve([]),
+    const [fotos, comentarios, piezas, paresDescartados] = await Promise.all([
+      fotosDe(sb, ids), comentariosDe(sb, ids), piezasDe(sb, ids),
+      todo ? paresNoDuplicados(sb, ids) : Promise.resolve([]),
     ]);
 
     const solicitudes = lista.map(f => {
@@ -69,6 +71,7 @@ export async function GET(request: NextRequest) {
       return solicitudDeFila(f, {
         nombreTienda: nombres.get(f.codigo_tienda.toUpperCase()),
         fotos: fotos.get(f.id) ?? [],
+        piezas: piezas.get(f.id) ?? [],
         // La tienda no ve las notas para el técnico: ver `conversacion.ts`.
         comentarios: todo ? propios : comentariosParaTienda(propios),
       });
@@ -114,6 +117,22 @@ async function paresNoDuplicados(sb: SupabaseClient, ids: string[]): Promise<Par
         .eq('campo', 'no_es_duplicado').in('solicitud_id', tanda).order('id').range(desde, hasta),
     );
     for (const f of filas) if (f.valor_nuevo) out.push({ originalId: f.valor_nuevo, posibleId: f.solicitud_id });
+  }
+  return out;
+}
+
+async function piezasDe(sb: SupabaseClient, ids: string[]): Promise<Map<string, PiezaMant[]>> {
+  const out = new Map<string, PiezaMant[]>();
+  for (const tanda of enTandas(ids)) {
+    const filas = await todasLasFilas<FilaPieza>(
+      (desde, hasta) => sb.from('mant_piezas').select(COLUMNAS_PIEZA)
+        .in('solicitud_id', tanda).order('id').range(desde, hasta),
+    );
+    for (const f of filas) {
+      const lista = out.get(f.solicitud_id) ?? [];
+      lista.push(piezaDeFila(f));
+      out.set(f.solicitud_id, lista);
+    }
   }
   return out;
 }
@@ -167,6 +186,7 @@ export async function POST(request: NextRequest) {
 
     const codigo = tiendas.find(t => t.codigo.toUpperCase() === v.datos.codigoTienda.toUpperCase())!.codigo;
     const clientOpId = v.datos.clientOpId ?? null;
+    const piezas = piezasParaGuardar(v.datos.categoria, v.datos.piezas);
 
     // Idempotencia: el reenvío de la cola offline trae el mismo `clientOpId`. Si la solicitud ya
     // llegó —y lo que se perdió fue la respuesta— se devuelve la que existe, sin crear otra.
@@ -174,6 +194,7 @@ export async function POST(request: NextRequest) {
       const ya = await solicitudPorOp(sb, clientOpId);
       if (ya) {
         await completarFotosSiFaltan(sb, persona, ya, fotos.fotos);
+        await completarPiezasSiFaltan(sb, ya.id, piezas);
         return NextResponse.json({ id: ya.id, yaExistia: true });
       }
     }
@@ -207,14 +228,26 @@ export async function POST(request: NextRequest) {
       throw new Error(`insert mant_solicitudes: ${insErr.message}`);
     }
 
-    const { error: fotoErr } = await sb.from('mant_fotos').insert(subidas.rutas.map(ruta => ({
-      solicitud_id: id, tipo: 'antes', ruta, subida_por: persona.id, subida_por_nombre: persona.name,
-    })));
+    // Una visita puede no traer fotos: un INSERT vacío no tiene nada que registrar.
+    const { error: fotoErr } = subidas.rutas.length
+      ? await sb.from('mant_fotos').insert(subidas.rutas.map(ruta => ({
+        solicitud_id: id, tipo: 'antes', ruta, subida_por: persona.id, subida_por_nombre: persona.name,
+      })))
+      : { error: null };
     if (fotoErr) {
       // La solicitud ya existe y no se puede borrar. Se responde error para que la cola reintente:
       // el reintento entra por la idempotencia y `completarFotosSiFaltan` las vuelve a colgar.
       console.error('[mantencion] fotos sin registrar de', id, fotoErr.message);
       return NextResponse.json({ error: 'La solicitud llegó, pero las fotos no. Reintenta.' }, { status: 500 });
+    }
+
+    if (piezas.length) {
+      const { error: piezaErr } = await sb.from('mant_piezas').insert(filasDePiezas(id, piezas));
+      if (piezaErr) {
+        // Igual que las fotos: el reintento entra por la idempotencia y `completarPiezasSiFaltan`.
+        console.error('[mantencion] piezas sin registrar de', id, piezaErr.message);
+        return NextResponse.json({ error: 'La solicitud llegó, pero las medidas no. Reintenta.' }, { status: 500 });
+      }
     }
 
     await anotarEventos(sb, persona, id, [{ campo: 'creada', anterior: null, nuevo: v.datos.origen }]);
@@ -254,6 +287,22 @@ async function subirFotos(
     rutas.push(ruta);
   }
   return { ok: true, rutas };
+}
+
+function filasDePiezas(solicitudId: string, piezas: readonly PiezaValida[]) {
+  return piezas.map(p => ({
+    solicitud_id: solicitudId, alto_cm: p.altoCm ?? null, ancho_cm: p.anchoCm ?? null,
+    cantidad: p.cantidad, ganchos: p.ganchos, sin_medida: p.sinMedida,
+  }));
+}
+
+/** Si un envío anterior creó la solicitud pero no alcanzó a registrar las piezas, las registra ahora. */
+async function completarPiezasSiFaltan(sb: SupabaseClient, solicitudId: string, piezas: readonly PiezaValida[]) {
+  if (piezas.length === 0) return;
+  const { count } = await sb.from('mant_piezas').select('id', { count: 'exact', head: true }).eq('solicitud_id', solicitudId);
+  if ((count ?? 0) > 0) return;
+  const { error } = await sb.from('mant_piezas').insert(filasDePiezas(solicitudId, piezas));
+  if (error) console.error('[mantencion] completar piezas de', solicitudId, error.message);
 }
 
 /** Si un envío anterior creó la solicitud pero no alcanzó a registrar las fotos, las cuelga ahora. */

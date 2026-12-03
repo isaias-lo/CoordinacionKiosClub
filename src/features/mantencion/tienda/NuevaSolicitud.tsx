@@ -11,25 +11,14 @@ import { encolarSolicitud, type CuerpoSolicitud } from '../colaMantencion';
 import { MAX_FOTOS } from '../utils/validarSolicitud';
 import { leerFotos } from '../utils/fotos';
 import { faltaParaEnviar, posibleDuplicadoAlCrear, tituloDeSolicitud } from '../utils/formulario';
+import { CAMPOS_PIEZA_VACIOS, esCategoriaTaller, piezaDesdeCampos, type CamposPieza } from '../utils/piezas';
+import { CamposPiezaForm } from '../CamposPieza';
+import { aDataUrl, nuevoId } from '../navegador';
 import { haceCuanto } from '../utils/conversacion';
 import type { SolicitudMant } from '../tipos';
 import { Aviso, BotonPrincipal, Tarjeta, estiloCampo } from '../ui';
 
 interface FotoLocal { id: string; file: File; previewUrl: string; aviso: string }
-
-function nuevoId(): string {
-  try { return crypto.randomUUID(); }
-  catch { return `op-${Date.now()}-${Math.random().toString(36).slice(2)}`; }
-}
-
-function aDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(String(r.result));
-    r.onerror = () => reject(r.error ?? new Error('No se pudo leer la foto'));
-    r.readAsDataURL(file);
-  });
-}
 
 /**
  * /mantencion/tienda/nueva — el supervisor pide un arreglo desde el celular.
@@ -38,6 +27,7 @@ function aDataUrl(file: File): Promise<string> {
  *   · La urgencia NO la elige la tienda: no hay campo, y el texto fijo lo explica.
  *   · Categoría opcional: sugerida o escrita.
  *   · De 1 a 5 fotos, comprimidas en el celular antes de mandarlas.
+ *   · «Ranurados y pallets» pide las medidas para el taller, o marcar que no se tienen.
  *   · Sin señal se guarda en la cola offline y sale sola.
  *
  * Con `modo="whatsapp"` es la misma pantalla para Mantención (`/mantencion/nueva`): Jesús carga a
@@ -56,6 +46,7 @@ export function NuevaSolicitud({ modo = 'tienda' }: { modo?: 'tienda' | 'whatsap
   const [otraActiva, setOtraActiva] = useState(false);
   const [otra, setOtra] = useState('');
   const [descripcion, setDescripcion] = useState('');
+  const [medidas, setMedidas] = useState<CamposPieza>(CAMPOS_PIEZA_VACIOS);
   const [fotos, setFotos] = useState<FotoLocal[]>([]);
   const [procesando, setProcesando] = useState(false);
   const [enviando, setEnviando] = useState(false);
@@ -82,7 +73,11 @@ export function NuevaSolicitud({ modo = 'tienda' }: { modo?: 'tienda' | 'whatsap
 
   const categoria = otraActiva ? otra.trim() : cat;
   const duplicado = posibleDuplicadoAlCrear({ codigoTienda: tienda, categoria }, existentes);
-  const falta = faltaParaEnviar({ tienda, descripcion, fotos: fotos.length });
+  const esTaller = esCategoriaTaller(categoria);
+  const pieza = esTaller ? piezaDesdeCampos(medidas) : null;
+  const falta = faltaParaEnviar({
+    tienda, descripcion, fotos: fotos.length, medidas: pieza && !pieza.ok ? pieza.falta : null,
+  });
 
   const agregarFotos = async (lista: FileList | null) => {
     if (!lista?.length) return;
@@ -126,6 +121,7 @@ export function NuevaSolicitud({ modo = 'tienda' }: { modo?: 'tienda' | 'whatsap
       const cuerpo: CuerpoSolicitud = {
         codigoTienda: tienda, categoria, descripcion: descripcion.trim(), fotos: datos, clientOpId: nuevoId(),
         origen: porWhatsapp ? 'whatsapp' : 'app',
+        ...(pieza?.ok ? { piezas: [pieza.pieza] } : {}),
       };
       const vista = {
         nombreTienda: tiendas.find(t => t.codigo === tienda)?.nombre ?? tienda,
@@ -208,6 +204,8 @@ export function NuevaSolicitud({ modo = 'tienda' }: { modo?: 'tienda' | 'whatsap
             no hace falta crear otra. Si es otra cosa, envíala igual.
           </Aviso>
         )}
+
+        {esTaller && <CamposPiezaForm valor={medidas} cambiar={setMedidas} idBase="mant-pieza" />}
 
         <Tarjeta className="space-y-2">
           <label htmlFor="mant-desc" className="block font-semibold">¿Qué pasa y dónde?</label>

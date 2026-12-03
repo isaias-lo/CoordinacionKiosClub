@@ -7,6 +7,7 @@ import type { ComentarioMant, ContextoMant, SolicitudMant } from './tipos';
 import type { CuerpoSolicitud } from './colaMantencion';
 import type { ConfigMant, ParDescartado } from './utils/tablero';
 import type { AccionSolicitud } from './utils/acciones';
+import type { CambioPieza } from './utils/piezas';
 
 async function leer<T>(res: Response): Promise<T> {
   let json: unknown = null;
@@ -82,6 +83,13 @@ export async function traerPanel(): Promise<DatosPanel> {
 export async function decidir(solicitudId: string, accion: AccionSolicitud): Promise<void> {
   await leer<{ ok: true }>(await fetch(`/api/mantencion/solicitudes/${encodeURIComponent(solicitudId)}`, {
     method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(accion),
+  }));
+}
+
+/** Marcar una pieza del taller como fabricada, o anotarle la medida que faltaba. */
+export async function cambiarPieza(cambio: CambioPieza): Promise<void> {
+  await leer<{ ok: true }>(await fetch('/api/mantencion/piezas', {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cambio),
   }));
 }
 

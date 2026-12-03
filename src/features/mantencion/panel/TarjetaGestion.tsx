@@ -5,7 +5,11 @@ import { comentar, decidir } from '../apiCliente';
 import { haceCuanto, preguntasSinResponder } from '../utils/conversacion';
 import { tituloDeSolicitud } from '../utils/formulario';
 import { esTrabajoAbierto } from '../utils/tablero';
-import { URGENCIAS, type SolicitudMant, type Urgencia } from '../tipos';
+import { textoPieza } from '../utils/piezas';
+import { fmtFechaChile } from '@/lib/fechaChile';
+import {
+  ETIQUETA_MOTIVO, MOTIVOS_ESPERA, URGENCIAS, type MotivoEspera, type SolicitudMant, type Urgencia,
+} from '../tipos';
 import { Insignia, Tarjeta, estiloCampo } from '../ui';
 import type { Tono } from '../utils/conversacion';
 
@@ -17,7 +21,8 @@ const URGENCIA: Record<Urgencia, { texto: string; tono: Tono }> = {
 
 /**
  * Una solicitud vista por Mantención, con lo que puede decidir sobre ella: urgencia, pregunta a la
- * tienda, nota para el técnico y descartar. Se usa en «Por revisar» y en el detalle de tienda.
+ * tienda, nota para el técnico, ponerla en espera y descartar. Se usa en «Por revisar», en «En
+ * espera» y en el detalle de tienda.
  */
 export function TarjetaGestion(
   { s, alCambiar, abiertaDeEntrada = false }:
@@ -45,7 +50,7 @@ export function TarjetaGestion(
           <div className="min-w-0">
             <p className="text-xs" style={{ color: 'var(--color-text-sub)' }}>
               {s.nombreTienda} · {s.categoria ?? 'Sin categoría'} · {haceCuanto(s.creadaEn)}
-              {s.origen === 'whatsapp' ? ' · por WhatsApp' : ''}
+              {s.origen === 'whatsapp' ? ' · por WhatsApp' : s.origen === 'visita' ? ' · en visita' : ''}
             </p>
             <p className="mt-0.5 font-semibold">{tituloDeSolicitud(s.descripcion)}</p>
           </div>
@@ -55,6 +60,7 @@ export function TarjetaGestion(
               : s.urgencia ? <Insignia tono={URGENCIA[s.urgencia].tono}>{URGENCIA[s.urgencia].texto}</Insignia>
               : <Insignia tono="neutro">Sin clasificar</Insignia>}
             {esperaRespuesta && <Insignia tono="azul">Esperando a la tienda</Insignia>}
+            {s.esperaMotivo && <Insignia tono="gris">En espera · {ETIQUETA_MOTIVO[s.esperaMotivo].texto}</Insignia>}
           </div>
         </div>
       </button>
@@ -68,6 +74,14 @@ export function TarjetaGestion(
               <p className="mt-1 text-xs" style={{ color: 'var(--color-text-sub)' }}>— {s.creadaPorNombre}</p>
             )}
           </div>
+
+          {s.piezas.length > 0 && (
+            <ul className="text-sm">
+              {s.piezas.map(p => (
+                <li key={p.id}><span className="font-semibold">Para el taller:</span> {textoPieza(p)}{p.fabricadaEn ? ' · ya fabricada' : ''}</li>
+              ))}
+            </ul>
+          )}
 
           {s.fotos.length > 0 && (
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
@@ -125,6 +139,8 @@ export function TarjetaGestion(
                 alEnviar={texto => hacer(() => comentar(s.id, 'nota_mantencion', texto))}
               />
 
+              <Espera s={s} ocupado={ocupado} hacer={hacer} />
+
               <div className="flex justify-end">
                 <button type="button" disabled={ocupado}
                   onClick={() => {
@@ -142,6 +158,82 @@ export function TarjetaGestion(
         </div>
       )}
     </Tarjeta>
+  );
+}
+
+/**
+ * Poner en espera, cambiar el motivo o quitarla. Lo que espera no suma a «sin programar» ni a los días
+ * de la tienda (ver la cabecera de `tablero.ts`): por eso pide motivo, y no un «bloqueada» a secas.
+ */
+function Espera(
+  { s, ocupado, hacer }:
+  { s: SolicitudMant; ocupado: boolean; hacer: (fn: () => Promise<unknown>) => Promise<boolean> },
+) {
+  const [abierto, setAbierto] = useState(false);
+  const [motivo, setMotivo] = useState<MotivoEspera>(s.esperaMotivo ?? 'material');
+  const [nota, setNota] = useState(s.esperaNota ?? '');
+  const nombre = `motivo-${s.id}`;
+
+  if (!abierto) {
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        {s.esperaMotivo ? (
+          <>
+            <p className="text-sm">
+              <span className="font-semibold">En espera: {ETIQUETA_MOTIVO[s.esperaMotivo].texto}</span>
+              {s.esperaDesde ? ` desde el ${fmtFechaChile(s.esperaDesde)}` : ''}{s.esperaNota ? ` · ${s.esperaNota}` : ''}
+            </p>
+            <button type="button" disabled={ocupado} onClick={() => setAbierto(true)}
+              className="text-sm font-semibold underline disabled:opacity-50">Cambiar motivo</button>
+            <button type="button" disabled={ocupado} onClick={() => void hacer(() => decidir(s.id, { accion: 'quitar_espera' }))}
+              className="min-h-[40px] rounded-xl px-4 text-sm font-semibold disabled:opacity-50"
+              style={{ background: 'var(--color-bg-2)', color: 'var(--color-text)', border: '1px solid var(--color-border)' }}>
+              Quitar espera
+            </button>
+          </>
+        ) : (
+          <button type="button" disabled={ocupado} onClick={() => setAbierto(true)}
+            className="min-h-[40px] rounded-xl px-4 text-sm font-semibold disabled:opacity-50"
+            style={{ background: 'var(--color-bg-2)', color: 'var(--color-text)', border: '1px solid var(--color-border)' }}>
+            Poner en espera
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <fieldset className="space-y-2 rounded-xl p-3" style={{ border: '2px solid var(--color-primary)' }}>
+      <legend className="px-1 text-sm font-semibold">¿Qué está esperando?</legend>
+      {MOTIVOS_ESPERA.map(m => (
+        <label key={m} className="flex min-h-[40px] items-center gap-3 text-sm">
+          <input type="radio" name={nombre} checked={motivo === m} onChange={() => setMotivo(m)} className="h-4 w-4" />
+          <span><span className="font-semibold">{ETIQUETA_MOTIVO[m].texto}</span>{' '}
+            <span style={{ color: 'var(--color-text-sub)' }}>{ETIQUETA_MOTIVO[m].ejemplo}</span></span>
+        </label>
+      ))}
+      <label htmlFor={`${nombre}-nota`} className="block text-sm font-semibold">
+        Nota <span className="font-normal" style={{ color: 'var(--color-text-sub)' }}>(opcional)</span>
+      </label>
+      <input id={`${nombre}-nota`} value={nota} onChange={e => setNota(e.target.value)} maxLength={300}
+        placeholder="Ej.: Adquisiciones la compra esta semana"
+        className="w-full min-h-[44px] rounded-xl px-3 text-sm" style={estiloCampo} />
+      <div className="flex flex-wrap gap-2 pt-1">
+        <button type="button" disabled={ocupado}
+          onClick={async () => {
+            if (await hacer(() => decidir(s.id, { accion: 'esperar', motivo, nota: nota.trim() || undefined }))) setAbierto(false);
+          }}
+          className="min-h-[40px] rounded-xl px-4 text-sm font-bold disabled:opacity-50"
+          style={{ background: 'var(--color-primary)', color: '#fff' }}>
+          {s.esperaMotivo ? 'Guardar motivo' : 'Poner en espera'}
+        </button>
+        <button type="button" disabled={ocupado} onClick={() => setAbierto(false)}
+          className="min-h-[40px] rounded-xl px-4 text-sm font-semibold disabled:opacity-50"
+          style={{ background: 'var(--color-bg-2)', color: 'var(--color-text)', border: '1px solid var(--color-border)' }}>
+          Cancelar
+        </button>
+      </div>
+    </fieldset>
   );
 }
 

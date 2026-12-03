@@ -12,6 +12,15 @@ describe('faltaParaEnviar', () => {
       .toEqual(['elegir la tienda', 'contar qué pasa', 'al menos una foto']);
   });
 
+  it('las medidas del taller que faltan van antes de la foto, como en el formulario', () => {
+    expect(faltaParaEnviar({ tienda: 'a', descripcion: 'b', fotos: 0, medidas: 'el alto y el ancho' }))
+      .toEqual(['el alto y el ancho', 'al menos una foto']);
+  });
+
+  it('una visita de Mantención no pide foto', () => {
+    expect(faltaParaEnviar({ tienda: 'a', descripcion: 'b', fotos: 0, fotoOpcional: true })).toEqual([]);
+  });
+
   it('cinco fotos pasan; seis, no', () => {
     expect(faltaParaEnviar({ tienda: 'a', descripcion: 'b', fotos: 5 })).toEqual([]);
     expect(faltaParaEnviar({ tienda: 'a', descripcion: 'b', fotos: 6 })).toEqual(['quitar fotos (máximo 5)']);
@@ -37,8 +46,8 @@ describe('tituloDeSolicitud', () => {
 describe('posibleDuplicadoAlCrear', () => {
   const sol = (p: Partial<SolicitudMant>): SolicitudMant => ({
     id: 'x', codigoTienda: '26ALC', nombreTienda: 'Alc', categoria: 'Eléctrico', descripcion: 'd',
-    urgencia: null, estado: 'pendiente', origen: 'app', duplicadaDe: null, esperaMaterial: false,
-    creadaPorNombre: null, creadaEn: '2026-11-20T10:00:00Z', fotos: [], comentarios: [], ...p,
+    urgencia: null, estado: 'pendiente', origen: 'app', duplicadaDe: null, esperaMotivo: null, esperaDesde: null, esperaNota: null,
+    creadaPorNombre: null, creadaEn: '2026-11-20T10:00:00Z', fotos: [], comentarios: [], piezas: [], ...p,
   });
 
   it('misma tienda y misma categoría abierta: avisa con la más vieja', () => {

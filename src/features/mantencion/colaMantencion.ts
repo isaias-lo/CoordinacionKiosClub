@@ -2,6 +2,7 @@ import { guardar, listar, eliminar } from '@/lib/offline/almacen';
 import { drenar } from '@/lib/offline/drenar';
 import { clasificarEstado, type Veredicto } from '@/lib/offline/resultado';
 import type { ItemCola } from '@/lib/offline/tipos';
+import type { PiezaEntrada } from './utils/piezas';
 
 /**
  * [Mantención] Solicitudes que el supervisor creó sin señal.
@@ -22,8 +23,13 @@ export interface CuerpoSolicitud {
   /** Data URL de cada foto. */
   fotos: string[];
   clientOpId: string;
-  /** Solo Mantención manda `whatsapp`; para la tienda el servidor lo fuerza a `app`. */
-  origen?: 'app' | 'whatsapp';
+  /**
+   * Solo Mantención manda `whatsapp` o `visita`; para la tienda el servidor lo fuerza a `app`.
+   * `visita` es la única que puede ir sin fotos (ver `validarSolicitud.ts`).
+   */
+  origen?: 'app' | 'whatsapp' | 'visita';
+  /** Las piezas del taller con sus medidas. Ausente en lo encolado antes del 01/12/2026. */
+  piezas?: PiezaEntrada[];
 }
 
 export interface SolicitudEnCola {
