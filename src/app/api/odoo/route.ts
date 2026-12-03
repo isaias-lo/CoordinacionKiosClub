@@ -1028,6 +1028,25 @@ export async function POST(req: NextRequest) {
 
       const pickingIds = pickings.map(p => p.id);
 
+      // La hora de asignación de lo que nació a nombre de otro —aperturas, agregados, lo que se
+      // reasigna—: Odoo deja `user_assigned_date` vacío y el tiempo se contaba como «sin medir».
+      // Medido sobre 01/11 → 01/12/2026: 164 de 3.323 movimientos (4,9%), 3.693 SKU fuera del SKU
+      // por hora, repartidos en casi todas las cuentas. Se usa la creación de su tanda, igual que
+      // la Planilla desde el #848: ver `horaDeAsignacion`, donde está medido (701 de 703).
+      const tandasSinHoraStats = [...new Set(pickings
+        .filter(p => typeof p.user_assigned_date !== 'string' && Array.isArray(p.batch_id))
+        .map(p => (p.batch_id as [number, string])[0]))];
+      const creacionDeTandaStats = new Map<number, string>();
+      for (let i = 0; i < tandasSinHoraStats.length; i += 300) {
+        try {
+          const tandas = (await odooRpc(url, {
+            service: 'object', method: 'execute_kw',
+            args: [db, uid, apiKey, 'stock.picking.batch', 'read', [tandasSinHoraStats.slice(i, i + 300)], { fields: ['create_date'] }],
+          })) as Array<{ id: number; create_date: string | false }>;
+          for (const t of tandas) if (typeof t.create_date === 'string') creacionDeTandaStats.set(t.id, t.create_date);
+        } catch { /* esos movimientos quedan «sin medir», como antes */ }
+      }
+
       // 2. Unidades y líneas por picking, desde stock.move.line.
       //
       // ── POR LOTES, Y NO DE UNA ────────────────────────────────────────────────────────────
@@ -1146,7 +1165,8 @@ export async function POST(req: NextRequest) {
           const base = {
             userId:   Array.isArray(p.user_id) ? p.user_id[0] : 0,
             userName: Array.isArray(p.user_id) ? p.user_id[1] : '',
-            asignadoEn: p.user_assigned_date,
+            asignadoEn: horaDeAsignacion(p.user_assigned_date,
+                          Array.isArray(p.batch_id) ? creacionDeTandaStats.get(p.batch_id[0]) : null),
             validadoEn: p.date_done,
             tanda: Array.isArray(p.batch_id) ? p.batch_id[1] : null,
             especialidad: especialidadDeOrigin(origin || null),
