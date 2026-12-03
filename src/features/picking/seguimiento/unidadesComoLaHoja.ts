@@ -11,21 +11,30 @@
 // ── LA REGLA, DEDUCIDA Y MEDIDA ───────────────────────────────────────────────────────────────
 //
 //  1. Un pack es una lista de materiales (`mrp.bom`) de UN solo componente: «1 pack ← N unidades».
-//  2. La hoja solo reconoce el pack si el código interno del PRODUCTO PACK termina en P o M.
-//  3. Por LÍNEA de Odoo: primero los packs enteros, del más grande al más chico, y lo que sobra
-//     suelto. 26 latas con pack de 12 = 2 packs + 2 sueltas = 4.
+//  2. La hoja solo reconoce el pack si el código interno del PRODUCTO PACK termina en P (pack) o
+//     M (master).
+//  3. Por LÍNEA de Odoo: primero los PACKS, del más grande al más chico; DESPUÉS los MASTERS; y lo
+//     que sobra, suelto. 26 latas con pack de 12 = 2 packs + 2 sueltas = 4.
+//
+// El orden del punto 3 es el de la hoja aunque el master sea más grande, y aunque al describirlo
+// el analista pusiera el master primero: 12 Tajín con pack de 2 y master de 12 son 6 packs, no 1
+// master. En noviembre hubo 44 líneas de 12 Tajín; en las 40 de movimientos que calzan, la hoja
+// contó 6.
 //
 // Medido contra los 3.359 movimientos de la hoja del 02/11 al 02/12/2026:
 //
-//     esta regla ................................... 3.079 exactos (91,7%)
-//     con todos los packs, sin mirar el código ..... 2.814 (83,8%)
-//     solo los que terminan en P ...................   763 (22,7%)
-//     sumando por producto en vez de por línea ..... 3.057 (91,0%)
-//     la cantidad de Odoo tal cual .................  15 de 83 en una muestra
+//     esta regla ............................................ 3.327 exactos (99,0%)
+//     sumando por producto en vez de por línea .............. 3.299 (98,2%)
+//     del más grande al más chico, sin mirar el tipo (#855) . 3.079 (91,7%)
+//     masters primero, después packs ........................ 3.077 (91,6%)
+//     un solo master y después los packs .................... 2.700 (80,4%)
+//     solo los que terminan en P ............................   763 (22,7%)
+//     la cantidad de Odoo tal cual ..........................  15 de 83 en una muestra
 //
-// Lo que paga el bono es el TOTAL del mes por persona, y ahí la diferencia mediana es 0,21%: 35 de
-// 36 personas quedan bajo el 1%. El 8% de movimientos que no calza no se pudo explicar: no son
-// ediciones posteriores a validar, y los mismos packs sí se convierten en otros movimientos.
+// Lo que paga el bono es el TOTAL del mes por persona: diferencia mediana 0,007%, máxima 0,06%. El
+// período suma 578.647 en la hoja y 578.656 con esta regla. De los 32 movimientos que no calzan, 6
+// tienen hoy otras líneas que cuando se cargaron a la hoja, y 24 de los otros 26 difieren en 3
+// unidades o menos.
 //
 // ── POR QUÉ LA HOJA CUENTA PACKS ──────────────────────────────────────────────────────────────
 //
@@ -66,7 +75,8 @@ export interface PackDeProducto {
   codigoPack: string | null;
 }
 
-/** Por producto unitario, los tamaños de sus packs de MAYOR a menor, sin repetidos. */
+/** Por producto unitario, los tamaños en el ORDEN en que la hoja los aplica: los packs de mayor a
+ *  menor y después los masters de mayor a menor, sin repetidos. */
 export type TamanosPorProducto = ReadonlyMap<number, readonly number[]>;
 
 export interface TablaDePacks {
@@ -88,9 +98,16 @@ export interface UnidadesDeMovimiento {
   conTodosLosPacks: number;
 }
 
+/** Qué es el producto pack para la hoja, por la letra final de su código: P = pack, M = master. */
+export function tipoDePack(codigo: string | false | null | undefined): 'pack' | 'master' | null {
+  if (typeof codigo !== 'string') return null;
+  const c = codigo.trim().toUpperCase();
+  return c.endsWith('P') ? 'pack' : c.endsWith('M') ? 'master' : null;
+}
+
 /** ¿La hoja reconoce este código de producto pack? Termina en P (pack) o M (master). */
 export function esCodigoDePack(codigo: string | false | null | undefined): boolean {
-  return typeof codigo === 'string' && /[PM]$/i.test(codigo.trim());
+  return tipoDePack(codigo) !== null;
 }
 
 /**
@@ -130,32 +147,51 @@ export function packsDeListas(
   return packs;
 }
 
-/** Arma las dos tablas —la de la hoja y la completa— con los tamaños de mayor a menor. */
+/**
+ * Arma las dos tablas —la de la hoja y la completa— con los tamaños en el ORDEN en que la hoja los
+ * aplica: los packs de mayor a menor y DESPUÉS los masters de mayor a menor. Ver la cabecera: ese
+ * orden es lo que sube de 3.079 a 3.327 los movimientos que calzan.
+ *
+ * En la tabla completa, los packs que la hoja no reconoce van con los packs: es lo que contaría la
+ * hoja si tuvieran bien el código.
+ */
 export function tablaDePacks(packs: readonly PackDeProducto[]): TablaDePacks {
-  const armar = (incluir: (p: PackDeProducto) => boolean): TamanosPorProducto => {
-    const m = new Map<number, number[]>();
+  const armar = (grupo: (p: PackDeProducto) => 0 | 1 | null): TamanosPorProducto => {
+    const porProducto = new Map<number, [number[], number[]]>();
     for (const p of packs) {
-      if (!incluir(p)) continue;
-      const xs = m.get(p.productoId);
-      if (!xs) m.set(p.productoId, [p.n]);
-      else if (!xs.includes(p.n)) xs.push(p.n);
+      const g = grupo(p);
+      if (g === null) continue;
+      const grupos = porProducto.get(p.productoId) ?? [[], []];
+      if (!grupos[g].includes(p.n)) grupos[g].push(p.n);
+      porProducto.set(p.productoId, grupos);
     }
-    for (const xs of m.values()) xs.sort((a, b) => b - a);
+    const m = new Map<number, number[]>();
+    for (const [id, [deTipoPack, masters]] of porProducto) {
+      m.set(id, [...deTipoPack.sort((a, b) => b - a), ...masters.sort((a, b) => b - a)]);
+    }
     return m;
   };
-  return { comoLaHoja: armar(p => esCodigoDePack(p.codigoPack)), todos: armar(() => true) };
+  const tipo = (p: PackDeProducto) => tipoDePack(p.codigoPack);
+  return {
+    comoLaHoja: armar(p => (tipo(p) === 'pack' ? 0 : tipo(p) === 'master' ? 1 : null)),
+    todos: armar(p => (tipo(p) === 'master' ? 1 : 0)),
+  };
 }
 
 /**
- * Las unidades de UNA línea: los packs enteros valen 1, del más grande al más chico, y lo que
- * sobra cuenta suelto. 72 latas con packs de 36 y 12 = 2; 50 = 1 + 1 + 2 sueltas = 4; 11 con pack
- * de 12 = 11, porque no completan una caja.
+ * Las unidades de UNA línea, con los tamaños EN EL ORDEN EN QUE VIENEN: cada uno se usa todas las
+ * veces que cabe, lo que sobra pasa al siguiente, y lo que queda al final cuenta suelto. 72 latas
+ * con packs de 36 y 12 = 2; 50 = 1 + 1 + 2 sueltas = 4; 11 con pack de 12 = 11, porque no completan
+ * una caja.
+ *
+ * El orden lo arma `tablaDePacks` y acá NO se reordena: la hoja pone los packs antes que los
+ * masters aunque el master sea más grande. Ordenar por tamaño fue el error del #855.
  */
 export function unidadesDeLinea(cantidad: number, tamanos: readonly number[]): number {
   if (!(cantidad > 0)) return 0;
   let resto = cantidad;
   let unidades = 0;
-  for (const n of [...tamanos].sort((a, b) => b - a)) {
+  for (const n of tamanos) {
     if (!(n > 0)) continue;
     // El 1e-9 evita que 36 / 12 dé 2,9999… con cantidades que vienen de sumas en coma flotante.
     const packs = Math.floor(resto / n + 1e-9);
@@ -169,8 +205,8 @@ export function unidadesDeLinea(cantidad: number, tamanos: readonly number[]): n
  * Por movimiento, las unidades contadas como la hoja y con todos los packs.
  *
  * Se convierte LÍNEA por línea y no sumando por producto, como la hoja: dos líneas de 6 latas del
- * mismo producto, con pack de 12, son 12 unidades y no 1. Sumando por producto calzaban 22
- * movimientos menos (3.057 contra 3.079).
+ * mismo producto, con pack de 12, son 12 unidades y no 1. Sumando por producto calzan 28
+ * movimientos menos (3.299 contra 3.327).
  */
 export function unidadesComoLaHoja(
   lineas: readonly LineaMovida[],

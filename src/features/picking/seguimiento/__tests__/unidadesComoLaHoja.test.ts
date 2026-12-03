@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  esCodigoDePack, packsDeListas, tablaDePacks, unidadesComoLaHoja, unidadesDeLinea,
+  esCodigoDePack, packsDeListas, tablaDePacks, tipoDePack, unidadesComoLaHoja, unidadesDeLinea,
   type ComponenteDeOdoo, type ListaDeOdoo, type PackDeProducto,
 } from '../unidadesComoLaHoja';
 
@@ -25,6 +25,23 @@ describe('esCodigoDePack', () => {
 
   it('los espacios alrededor no cambian nada', () => {
     expect(esCodigoDePack(' FBEBMTN01P ')).toBe(true);
+  });
+});
+
+describe('tipoDePack', () => {
+  it('la letra final dice qué es: P = pack, M = master', () => {
+    expect(tipoDePack('FCDMTAJ01P')).toBe('pack');    // Tajín, pack de 2
+    expect(tipoDePack('FCDMTAJ04M')).toBe('master');  // Tajín, master de 12
+  });
+
+  it('sin código o terminado en número no es ninguno de los dos', () => {
+    expect(tipoDePack('FCARCHP051')).toBeNull();
+    expect(tipoDePack(null)).toBeNull();
+    expect(tipoDePack(false)).toBeNull();
+  });
+
+  it('no lo cambian las minúsculas ni los espacios', () => {
+    expect(tipoDePack(' fcdmtaj04m ')).toBe('master');
   });
 });
 
@@ -86,6 +103,25 @@ describe('tablaDePacks', () => {
     expect(t.comoLaHoja.get(1)).toEqual([36, 12]);
     expect(t.comoLaHoja.get(3)).toEqual([10]);
   });
+
+  it('los packs van ANTES que los masters, aunque el master sea más grande', () => {
+    // Tajín: pack de 2 (FCDMTAJ01P) y master de 12 (FCDMTAJ04M). Ordenar por tamaño fue el error
+    // del #855.
+    const t = tablaDePacks([
+      { productoId: 7, n: 12, codigoPack: 'FCDMTAJ04M' },
+      { productoId: 7, n: 2, codigoPack: 'FCDMTAJ01P' },
+    ]);
+    expect(t.comoLaHoja.get(7)).toEqual([2, 12]);
+  });
+
+  it('en la tabla completa, el pack sin código cuenta como pack, antes que los masters', () => {
+    const t = tablaDePacks([
+      { productoId: 8, n: 24, codigoPack: 'X01M' },
+      { productoId: 8, n: 18, codigoPack: null },
+    ]);
+    expect(t.comoLaHoja.get(8)).toEqual([24]);
+    expect(t.todos.get(8)).toEqual([18, 24]);
+  });
 });
 
 describe('unidadesDeLinea', () => {
@@ -117,14 +153,49 @@ describe('unidadesDeLinea', () => {
     expect(unidadesDeLinea(2.5, [])).toBe(2.5);
   });
 
-  it('el orden en que lleguen los tamaños no importa', () => {
-    expect(unidadesDeLinea(50, [12, 36])).toBe(unidadesDeLinea(50, [36, 12]));
+  it('usa los tamaños en el orden en que vienen: no los reordena', () => {
+    // 12 con [2, 12] = 6 packs de 2; con [12, 2] = 1. El orden lo pone `tablaDePacks`.
+    expect(unidadesDeLinea(12, [2, 12])).toBe(6);
+    expect(unidadesDeLinea(12, [12, 2])).toBe(1);
   });
 
   it('cero, negativo o NaN no suman', () => {
     expect(unidadesDeLinea(0, [12])).toBe(0);
     expect(unidadesDeLinea(-3, [12])).toBe(0);
     expect(unidadesDeLinea(Number.NaN, [12])).toBe(0);
+  });
+});
+
+describe('como la hoja: packs antes que masters (casos reales de noviembre)', () => {
+  // Líneas de movimientos que calzan exacto con «Tiempo Picking». Con el orden por tamaño del #855
+  // daban 1 en las tres.
+  const linea = (q: number, packs: PackDeProducto[]) =>
+    unidadesComoLaHoja([{ picking_id: 1, product_id: packs[0].productoId, quantity: q }], tablaDePacks(packs)).get(1)?.comoLaHoja;
+
+  it('12 Tajín con pack de 2 y master de 12 son 6 packs, no 1 master', () => {
+    expect(linea(12, [
+      { productoId: 1, n: 2, codigoPack: 'FCDMTAJ01P' },
+      { productoId: 1, n: 12, codigoPack: 'FCDMTAJ04M' },
+    ])).toBe(6);
+  });
+
+  it('20 Shin Ramyun con pack de 18 y master de 20: 1 pack + 2 sueltas = 3', () => {
+    expect(linea(20, [
+      { productoId: 2, n: 18, codigoPack: 'FPRENON07P' },
+      { productoId: 2, n: 20, codigoPack: 'FPRENON16M' },
+    ])).toBe(3);
+  });
+
+  it('35 Kraft con pack de 18 y master de 35: 1 pack + 17 sueltas = 18', () => {
+    expect(linea(35, [
+      { productoId: 3, n: 18, codigoPack: 'FPREKRA04P' },
+      { productoId: 3, n: 35, codigoPack: 'FPREKRA04M' },
+    ])).toBe(18);
+  });
+
+  it('un producto que solo tiene master se convierte con el master', () => {
+    // Frappuccino Mocha Starbucks: solo master de 6 (FCAFSTB07M).
+    expect(linea(12, [{ productoId: 4, n: 6, codigoPack: 'FCAFSTB07M' }])).toBe(2);
   });
 });
 
