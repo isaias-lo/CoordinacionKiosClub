@@ -124,6 +124,13 @@ export interface PickerStatRow {
    *  Opcional porque las filas guardadas antes de que existiera no la traen; para esas,
    *  `skuPorHora` la saca del tiempo por SKU. Ver `seguimiento/estadisticas.ts`. */
   lph?: number;
+  /** Unidades contadas como la hoja del bono: cada pack cerrado vale 1. Solo vienen cuando se
+   *  pidieron con `conPacks`. Ver `seguimiento/unidadesComoLaHoja.ts`. */
+  unidadesHoja?: number;
+  /** Las mismas reconociendo TODOS los packs, también los que la hoja cuenta de a uno por su código. */
+  unidadesTodosLosPacks?: number;
+  /** Unidades como la hoja por hora de reloj, sobre las operaciones MEDIDAS. */
+  cphHoja?: number;
   /** Cuántas operaciones entraron por cada vía —registro de olas, la cuenta ese día, reparto,
    *  día vecino o dueño actual—, con su peso. Ver `seguimiento/atribucion.ts`. */
   atribucion?: Partial<Record<Via, number>>;

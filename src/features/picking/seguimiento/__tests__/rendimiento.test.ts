@@ -322,3 +322,41 @@ describe('rendimientoPorPicker: la persona del registro de olas', () => {
     expect(sinMedir).toBe(1);
   });
 });
+
+describe('rendimientoPorPicker: las unidades como la hoja del bono', () => {
+  it('sin `conPacks` la fila queda como antes: no trae unidades de la hoja', () => {
+    // Un cero ahí parecería un dato. Si no se pidieron, los campos no existen.
+    const { filas } = rendimientoPorPicker([op()]);
+    expect('unidadesHoja' in filas[0]).toBe(false);
+    expect('cphHoja' in filas[0]).toBe(false);
+  });
+
+  it('suma las unidades de la hoja y las de todos los packs', () => {
+    const { filas } = rendimientoPorPicker([
+      op({ unitsHoja: 10, unitsTodosLosPacks: 8 }),
+      op({ unitsHoja: 5, unitsTodosLosPacks: 5, asignadoEn: '2026-11-03 13:00:00', validadoEn: '2026-11-03 14:00:00' }),
+    ]);
+    expect(filas[0].unidadesHoja).toBe(15);
+    expect(filas[0].unidadesTodosLosPacks).toBe(13);
+  });
+
+  it('el ritmo de la hoja usa solo lo medido, como el `cph`', () => {
+    // Una hora medida con 30 unidades; la otra operación no tiene hora de asignación.
+    const { filas } = rendimientoPorPicker([
+      op({ unitsHoja: 30 }),
+      op({ unitsHoja: 100, asignadoEn: null }),
+    ]);
+    expect(filas[0].unidadesHoja).toBe(130);
+    expect(filas[0].cphHoja).toBe(30);
+  });
+
+  it('repartido: cada persona se lleva su parte de las unidades de la hoja', () => {
+    const { filas } = rendimientoPorPicker([
+      op({ unitsHoja: 40, unitsTodosLosPacks: 20, persona: 'Ana', peso: 0.5 }),
+      op({ unitsHoja: 40, unitsTodosLosPacks: 20, persona: 'Beto', peso: 0.5 }),
+    ]);
+    expect(filas.map(f => [f.name, f.unidadesHoja, f.unidadesTodosLosPacks])).toEqual([
+      ['Ana', 20, 10], ['Beto', 20, 10],
+    ]);
+  });
+});
