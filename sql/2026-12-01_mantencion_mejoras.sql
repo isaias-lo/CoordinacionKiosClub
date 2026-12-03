@@ -1,13 +1,18 @@
 -- [MANTENCIÓN · MEJORAS] Lo que pide la planilla de Jesús y la app no tenía.
 --
--- PROPUESTA: todavía NO aplicada. Va con el mockup «4 · Nueva solicitud con medidas» y
--- «5 · Panel: visita, en espera y taller», aprobado por el coordinador el 01/12/2026.
+-- APLICADA en el proyecto vivo, en dos pasos, el 02/12/2026 (hora de Chile). Va con el mockup
+-- «4 · Nueva solicitud con medidas» y «5 · Panel: visita, en espera y taller», aprobado por el
+-- coordinador el 01/12/2026, y con el PR #843.
 --
--- ORDEN DE APLICACIÓN (importa):
---   1. Todo MENOS el `drop column espera_material` → antes de mergear el PR. El código nuevo ya
---      pide `mant_lugares`, `mant_piezas` y las columnas `espera_*`; sin ellas, la API da 500.
---   2. Mergear y esperar el despliegue.
---   3. El `drop column espera_material` → después. El código en producción de HOY lo pide.
+-- CÓMO SE APLICÓ (el orden importaba):
+--   1. Todo MENOS el `drop column espera_material`, antes de mergear el #843: el código nuevo pide
+--      `mant_lugares`, `mant_piezas` y las columnas `espera_*`, y sin ellas la API daba 500.
+--      Verificado: el trigger rechaza un código inexistente y acepta `CD` y `05LP` (probado en un
+--      bloque que se deshace solo, sin dejar filas).
+--   2. Merge del #843 y despliegue de Vercel (21:52).
+--   3. El `drop column espera_material`, después: el código anterior la pedía en su SELECT.
+--      Verificado: las listas `COLUMNAS_SOLICITUD` y `COLUMNAS_PIEZA` de `filas.ts` corren contra
+--      la base sin error.
 --
 -- De dónde sale cada cambio (planilla «PENDIENTES MANTENCIÓN», 1.568 tareas, medida el 30/11/2026):
 --
