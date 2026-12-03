@@ -71,6 +71,7 @@ import { StatsTab }           from './components/StatsTab';
 import { HistorialTab }       from './components/HistorialTab';
 import { ActivityTab } from './components/ActivityTab';
 import { PlanillaTab } from './components/PlanillaTab';
+import { faltaTrazaDelNombre, notaDeTarjeta } from './planilla/nombreDePicking';
 import { ConfigTab }          from './components/ConfigTab';
 import CalendarioColumnas     from '@/features/control-interno/CalendarioColumnas';
 import { PickerGroupCard }    from './components/PickerGroupCard';
@@ -419,13 +420,23 @@ export function PickingScreen() {
   const dirtyStateKeys  = useRef<Set<string>>(new Set());
   const upsertTimers    = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
 
+  // Con la traza del nombre —quién lo cambió y desde dónde, paso 3c— si la base ya la tiene. Si no
+  // (sql/2026-12-02_nombre_quien_y_donde.sql sin correr), la primera lectura falla: se recuerda y se
+  // lee como antes. Sin este respaldo Picking dejaría de recibir los nombres de los otros equipos.
+  const sinTrazaRef = useRef(false);
   const loadSessionState = useCallback(async () => {
     try {
-      const { data } = await supabase
+      const leer = (campos: string) => supabase
         .from('picking_session_state')
-        .select('state_key, picker_label, tipo')
+        .select(campos)
         .eq('date', todayISO());
-      if (data) setSessionStateRows(data as SessionStateRow[]);
+      const BASICO = 'state_key, picker_label, tipo, updated_at';
+      let { data, error } = await leer(sinTrazaRef.current ? BASICO : `${BASICO}, origen, cambiado_por`);
+      if (error && !sinTrazaRef.current && faltaTrazaDelNombre(error.message)) {
+        sinTrazaRef.current = true;
+        ({ data, error } = await leer(BASICO));
+      }
+      if (data) setSessionStateRows(data as unknown as SessionStateRow[]);
     } catch { /* silent */ }
   }, []);
 
@@ -433,6 +444,16 @@ export function PickingScreen() {
   // Debounce 1 s: upsertSessionState fires on every keystroke (500 ms debounced writes),
   // so the subscriber would reload on every character typed by any supervisor.
   useRealtimeRefresh('picking_session_state', loadSessionState, true, 15000, 1000);
+
+  // La fila del nombre de cada tarjeta: de ahí sale «Cambiado en la Planilla a las 12:41» (paso 3c).
+  const filaNombrePorClave = useMemo(() => {
+    const m = new Map<string, SessionStateRow>();
+    for (const r of sessionStateRows) {
+      const { stateKey, tipo } = parseClaveSesion(r);
+      if (tipo === TIPO_NOMBRE) m.set(stateKey, r);
+    }
+    return m;
+  }, [sessionStateRows]);
 
   // Merge server state into local — skip keys actively being edited by this client
   // Only names son sincronizados cross-client; tipos son manejados localmente por cliente (date-scoped localStorage)
@@ -507,7 +528,10 @@ export function PickingScreen() {
         // esto el batch y el nombre compiten por la misma fila y el último gana: guardar el
         // batch borraba el nombre del encargado. El nombre conserva su clave pelada para no
         // mover las cientos de filas que ya existen (ver sessionStateKeys.ts).
-        body: JSON.stringify({ state_key: claveSesion(stateKey, tipo), date: todayISO(), picker_label: pickerLabel, tipo }),
+        // El nombre dice que lo cambió Picking: la Planilla también lo escribe desde el paso 3c, y
+        // cada lado avisa cuando lo cambió el otro.
+        body: JSON.stringify({ state_key: claveSesion(stateKey, tipo), date: todayISO(), picker_label: pickerLabel, tipo,
+                               ...(tipo === TIPO_NOMBRE ? { origen: 'picking' } : {}) }),
       })
         // Antes no miraba la respuesta: sin red la promesa fallaba, la clave quedaba «sucia» para
         // siempre y ese encargado dejaba de recibir lo que escribían los otros equipos. Y un error
@@ -2102,6 +2126,7 @@ export function PickingScreen() {
     return {
       group: group,
       displayName: pickerDisplayNames[group.stateKey] || getCanonicalName(group.key),
+      notaNombre: notaDeTarjeta(filaNombrePorClave.get(group.stateKey)),
       palletsByTipo: cardPalletsByTipo,
       avisoOtraSeccion: avisoOtraSeccion,
       sectionFilter: sectionFilter,

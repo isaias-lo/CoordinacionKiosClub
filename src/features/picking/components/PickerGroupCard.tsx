@@ -48,6 +48,8 @@ const UNIDADES: { tipo: ClaveUnidad; sigla: string; label: string }[] = [
 interface Props {
   group: PickerGroup;
   displayName: string;
+  /** «Cambiado en la Planilla a las 12:41», o `null` si el nombre lo eligieron acá. */
+  notaNombre?: string | null;
   palletsByTipo: Record<string, number>;
   onNameChange: (v: string) => void;
   /** Recibe la CLAVE de unidad (`CH:negra`, `CH:carton`, o el tipo pelado), no el tipo. Quien
@@ -101,7 +103,7 @@ interface Props {
 }
 
 export const PickerGroupCard = React.memo(function PickerGroupCard({
-  group, displayName, palletsByTipo, onNameChange, onTipoPalletsChange,
+  group, displayName, notaNombre, palletsByTipo, onNameChange, onTipoPalletsChange,
   onRefreshOp, onPrint, refreshingId, totalPickers, assignedNums,
   isPrinted, colsPerRow, onPrintSelected, slots, stickerBelow,
   lastPrint, myName, sectionFilter, isCongelados, adelanto, otroDia,
@@ -190,7 +192,7 @@ export const PickerGroupCard = React.memo(function PickerGroupCard({
 
   if (variante === 'panel' || variante === 'telefono') {
     const detalle: PanelDetalleProps = {
-      group, displayName, palletsByTipo, onNameChange, onTipoPalletsChange, onRefreshOp, refreshingId,
+      group, displayName, notaNombre, palletsByTipo, onNameChange, onTipoPalletsChange, onRefreshOp, refreshingId,
       assignedNums, isPrinted, slots, lastPrint, myName, otroDia, batchValue, onBatchChange, pesoTotal,
       onPesoTotalChange, avisoOtraSeccion, notaUnidades, pie, totalPickers, adelanto,
       sinBloqueoOdoo, allCategories, refs, cats, pickerLabel, barcodePickerName, unidadesVisibles, bajar,
@@ -303,6 +305,7 @@ export const PickerGroupCard = React.memo(function PickerGroupCard({
                   <div className="text-[12px] text-amber-600 mt-1"><AlertTriangle size={12} className="inline text-amber-600 mr-1" />Se usará &quot;{group.key}&quot; si no ingresas nombre</div>
                 )}
               </>} />
+            {notaNombre && <div className="text-[12px] text-text-3 mt-1">{notaNombre}</div>}
           </div>
 
           {/* Batch (Transferir Agrupación) manual — opcional, solo si no viene ya de Odoo */}

@@ -23,6 +23,8 @@ const TONO_ESTADO: Record<string, string> = { done: 'ok', cancel: 'bad', draft: 
 export interface PanelDetalleProps {
   group: PickerGroup;
   displayName: string;
+  /** «Cambiado en la Planilla a las 12:41», o `null` si el nombre lo eligieron en Picking. */
+  notaNombre?: string | null;
   palletsByTipo: Record<string, number>;
   onNameChange: (v: string) => void;
   onTipoPalletsChange: (clave: ClaveUnidad, n: number) => void;
@@ -126,6 +128,8 @@ export function PanelDetalle(p: PanelDetalleProps) {
                   {!p.displayName && <span className="pk-pill mute">de Odoo</span>}
                 </span>
               } />
+            {/* Igual que en la tarjeta del handheld: el nombre lo cambiaron desde la Planilla. */}
+            {p.notaNombre && <span className="pk-sub">{p.notaNombre}</span>}
           </div>
           <label className="pk-col5">
             <span className="pk-lbl2">Batch <Ayudita tema="batch" /></span>

@@ -33,16 +33,46 @@
 // No se intenta corregir la ortografía. «FRANCISCA MARAVIL» no se lee como la dueña, Francisca
 // Marivil: una regla que acercara nombres parecidos le pondría el trabajo a alguien en silencio
 // el día que dos personas se llamen parecido, y eso es peor que un aviso.
+//
+// ── Y AL REVÉS: LA PLANILLA TAMBIÉN LO ESCRIBE (paso 3c, mockup aprobado el 02/12, fila 4) ─────
+//
+// Desde la Planilla se elige a la persona y se guarda el MISMO dato: la fila de la tarjeta, con la
+// misma llave. Por eso es un solo nombre en los dos lados. Para que cada lado pueda decir de dónde
+// salió («Cambiado en la Planilla a las 12:41»), la fila guarda quién lo cambió y desde dónde
+// (`cambiado_por`, `origen`: sql/2026-12-02_nombre_quien_y_donde.sql). Mientras esas columnas no
+// existan, todo sigue funcionando sin la traza: ver `faltaTrazaDelNombre`.
 
 import { claveDeCuenta } from '../seguimiento/nombreDeCuenta';
-import { claveDeNombre, nombreLimpio, personaDeEtiqueta, type Elegible } from '../ajustes/personasPicking';
+import { claveDeNombre, claveSinMarcas, nombreLimpio, personaDeEtiqueta, type Elegible } from '../ajustes/personasPicking';
 import { parseClaveSesion, TIPO_NOMBRE } from '@/lib/sessionStateKeys';
+import { fmtHoraChile } from '@/lib/fechaChile';
 
 /** Una fila de `picking_session_state`, como la devuelve `/api/picking-session-state`. */
 export interface FilaNombreDePicking {
   state_key: string;
   picker_label: string | null;
   tipo?: string | null;
+  updated_at?: string | null;
+  /** Desde dónde se cambió: 'picking' o 'planilla'. Nulo en lo anterior al paso 3c. */
+  origen?: string | null;
+  cambiado_por?: string | null;
+}
+
+/** Desde dónde se eligió el nombre de una tarjeta. */
+export type OrigenDelNombre = 'picking' | 'planilla';
+
+/** Cómo llegó el nombre de una celda: dónde se eligió, a qué hora y quién. */
+export interface EleccionDelNombre {
+  en: OrigenDelNombre;
+  /** `HH:MM` de Chile, o `null` si la fila no la trae. */
+  hora: string | null;
+  por: string | null;
+}
+
+/** El nombre de una tarjeta ese día, con su traza. */
+export interface TarjetaDelDia {
+  etiqueta: string;
+  eleccion: EleccionDelNombre;
 }
 
 /**
@@ -56,20 +86,30 @@ export function claveDeTarjeta(cod: string, cuenta: string): string {
 }
 
 /**
- * El nombre escrito en cada tarjeta del día.
+ * El nombre escrito en cada tarjeta del día, con dónde, cuándo y quién lo eligió.
  *
  * Solo el `tipo` del nombre: la misma tabla guarda el batch, el peso total y el progreso de Odoo,
  * y ninguno de esos es un nombre.
+ *
+ * Una fila sin `origen` se cuenta como de Picking: hasta el paso 3c era el único que escribía el
+ * nombre, así que todas las anteriores lo son.
  */
-export function etiquetasPorTarjeta(filas: readonly FilaNombreDePicking[]): Map<string, string> {
-  const out = new Map<string, string>();
+export function etiquetasPorTarjeta(filas: readonly FilaNombreDePicking[]): Map<string, TarjetaDelDia> {
+  const out = new Map<string, TarjetaDelDia>();
   for (const f of filas) {
     const { stateKey, tipo } = parseClaveSesion(f);
     if (tipo !== TIPO_NOMBRE) continue;
     const etiqueta = (f.picker_label ?? '').trim();
     const corte = stateKey.indexOf('__');
     if (!etiqueta || corte <= 0) continue;
-    out.set(claveDeTarjeta(stateKey.slice(0, corte), stateKey.slice(corte + 2)), etiqueta);
+    out.set(claveDeTarjeta(stateKey.slice(0, corte), stateKey.slice(corte + 2)), {
+      etiqueta,
+      eleccion: {
+        en: origenDelNombre(f.origen) ?? 'picking',
+        hora: horaDelCambio(f.updated_at),
+        por: (f.cambiado_por ?? '').trim() || null,
+      },
+    });
   }
   return out;
 }
@@ -108,7 +148,8 @@ export interface ConNombre {
   /** Lo pone `conCorrecciones` (y `extrasConCorrecciones`) SOLO cuando se corrigió el nombre. */
   pickerOdoo?: string;
   apoyo?: boolean;
-  desdePicking?: boolean;
+  /** El nombre salió de la tarjeta (elegido en Picking o en la Planilla), no del dueño. */
+  elegido?: EleccionDelNombre;
 }
 
 /**
@@ -123,17 +164,17 @@ export interface ConNombre {
  */
 export function conNombresDePicking<T extends ConNombre>(
   movs: readonly T[],
-  etiquetas: ReadonlyMap<string, string>,
+  tarjetas: ReadonlyMap<string, TarjetaDelDia>,
   lista: readonly Elegible[],
 ): T[] {
   return movs.map(m => {
     const corregido = m.pickerOdoo !== undefined;
-    const etiqueta = !corregido && m.cuenta ? etiquetas.get(claveDeTarjeta(m.cod, m.cuenta)) : undefined;
-    const quien = etiqueta ? quienDiceLaEtiqueta(etiqueta, lista) : null;
+    const tarjeta = !corregido && m.cuenta ? tarjetas.get(claveDeTarjeta(m.cod, m.cuenta)) : undefined;
+    const quien = tarjeta ? quienDiceLaEtiqueta(tarjeta.etiqueta, lista) : null;
     // Si la etiqueta dice lo mismo que ya se muestra —el dueño escribió su propio nombre—, no hay
     // nada que marcar: «elegido en Picking» al lado del dueño solo agregaría ruido.
     if (quien && claveDeNombre(quien.persona) !== claveDeNombre(m.picker)) {
-      return { ...m, picker: quien.persona, apoyo: quien.apoyo, desdePicking: true };
+      return { ...m, picker: quien.persona, apoyo: quien.apoyo, elegido: tarjeta?.eleccion };
     }
     const apoyo = !!m.picker.trim() && personaDeEtiqueta(m.picker, lista)?.apoyo === true;
     return apoyo ? { ...m, apoyo: true } : m;
@@ -151,4 +192,106 @@ function comoNombre(texto: string): string {
 /** Si lo escrito a mano dice «apoyo» como palabra suelta: «BENJAMIN LEIVA (APOYO)». */
 function diceApoyo(texto: string): boolean {
   return claveDeNombre((texto ?? '').replace(/[()[\]{}.,;:/\\_-]+/g, ' ')).split(' ').includes('apoyo');
+}
+
+// ── LA TRAZA: DESDE DÓNDE, A QUÉ HORA Y QUIÉN ────────────────────────────────────────────────
+
+/** Desde dónde se cambió el nombre, si la fila lo dice. */
+export function origenDelNombre(x: unknown): OrigenDelNombre | null {
+  return x === 'picking' || x === 'planilla' ? x : null;
+}
+
+/**
+ * ¿El error es porque `cambiado_por` u `origen` todavía no existen en la base? Así se puede guardar
+ * y leer sin la traza si el código llega antes que el SQL. Es el mismo criterio que
+ * `faltaFechaOrigen` (cargaEnCamion.ts): PostgREST dice «schema cache» al escribir y Postgres
+ * «does not exist» al leer, y los dos nombran la columna.
+ */
+export function faltaTrazaDelNombre(mensaje: string | null | undefined): boolean {
+  const m = String(mensaje ?? '');
+  return /(cambiado_por|origen)/.test(m) && /(column|columna|schema cache|does not exist|no existe)/i.test(m);
+}
+
+/** `HH:MM` de Chile de un `updated_at`, o `null` si no hay. */
+export function horaDelCambio(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const hora = fmtHoraChile(iso);
+  return hora === '—' ? null : hora;
+}
+
+/** Lo que dice la Planilla debajo del nombre: «elegido en Picking a las 12:41». */
+export function textoElegido(e: EleccionDelNombre): string {
+  return `elegido en ${e.en === 'planilla' ? 'la Planilla' : 'Picking'}${e.hora ? ` a las ${e.hora}` : ''}`;
+}
+
+/**
+ * Lo que dice la tarjeta de Picking cuando su nombre se cambió en la Planilla. `null` si lo cambió
+ * Picking mismo o no se sabe: ahí no hay nada que avisar, es el nombre que alguien eligió ahí.
+ */
+export function notaDeTarjeta(fila: Pick<FilaNombreDePicking, 'origen' | 'updated_at'> | undefined): string | null {
+  if (!fila || origenDelNombre(fila.origen) !== 'planilla') return null;
+  const hora = horaDelCambio(fila.updated_at);
+  return hora ? `Cambiado en la Planilla a las ${hora}` : 'Cambiado en la Planilla';
+}
+
+// ── EL CAMBIO DESDE LA PLANILLA ──────────────────────────────────────────────────────────────
+
+/** Lo que manda la Planilla para cambiar quién usó una cuenta en una tienda un día. */
+export interface CambioDeNombre {
+  fecha: string;
+  cod: string;
+  cuenta: string;
+  /** Lo que va a decir la etiqueta: «Manuel Castillo (Apoyo)». */
+  etiqueta: string;
+}
+
+const LARGO_MAXIMO = 80;
+
+/** ¿Se puede guardar? El motivo va en palabras, para mostrarlo tal cual. */
+export function validarCambioDeNombre(x: unknown): { ok: true; cambio: CambioDeNombre } | { ok: false; motivo: string } {
+  const o = (x ?? {}) as Record<string, unknown>;
+  const fecha = String(o.fecha ?? '').trim();
+  const cod = String(o.cod ?? '').trim().toUpperCase();
+  const cuenta = String(o.cuenta ?? '').trim();
+  const etiqueta = String(o.etiqueta ?? '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return { ok: false, motivo: 'La fecha no es válida.' };
+  if (!cod || cod.length > 12) return { ok: false, motivo: 'Falta la tienda.' };
+  if (!cuenta || cuenta.length > LARGO_MAXIMO) return { ok: false, motivo: 'Falta la cuenta de Odoo.' };
+  if (etiqueta.length > LARGO_MAXIMO) return { ok: false, motivo: 'El nombre es demasiado largo.' };
+  // «(Apoyo)» solo no dice quién: lo mismo que `quienDiceLaEtiqueta` rechaza al leer.
+  if (!claveSinMarcas(etiqueta)) return { ok: false, motivo: 'Hay que elegir quién lo hizo.' };
+  return { ok: true, cambio: { fecha, cod, cuenta, etiqueta } };
+}
+
+/**
+ * En qué otras tiendas usó esta cuenta cada persona ese día, para la pista del cuadro («hoy con
+ * esta cuenta también en 59EGN y 76PAN»). Sale de los movimientos YA resueltos —el nombre de la
+ * tarjeta o el dueño—, así el dueño también aparece aunque nadie haya elegido nada en su tarjeta.
+ * La llave es `claveDeNombre` de la persona.
+ */
+export function otrasTiendasPorPersona(
+  movs: ReadonlyArray<{ cod: string; cuenta?: string; picker: string }>,
+  cuenta: string,
+  cod: string,
+): Map<string, string[]> {
+  const c = claveDeCuenta(cuenta);
+  const aca = cod.trim().toUpperCase();
+  const porPersona = new Map<string, Set<string>>();
+  for (const m of movs) {
+    if (!m.cuenta || claveDeCuenta(m.cuenta) !== c) continue;
+    const suCod = m.cod.trim().toUpperCase();
+    const clave = claveDeNombre(m.picker);
+    if (suCod === aca || !clave) continue;
+    const s = porPersona.get(clave) ?? new Set<string>();
+    s.add(suCod);
+    porPersona.set(clave, s);
+  }
+  return new Map([...porPersona].map(([k, s]) => [k, [...s].sort((a, b) => a.localeCompare(b))]));
+}
+
+/** «hoy con esta cuenta también en 59EGN y 76PAN». `null` si no estuvo en ninguna otra. */
+export function textoOtrasTiendas(cods: readonly string[], tambien: boolean, esHoy: boolean): string | null {
+  if (cods.length === 0) return null;
+  const lista = cods.length === 1 ? cods[0] : `${cods.slice(0, -1).join(', ')} y ${cods[cods.length - 1]}`;
+  return `${esHoy ? 'hoy' : 'ese día'} con esta cuenta${tambien ? ' también' : ''} en ${lista}`;
 }

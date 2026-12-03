@@ -78,6 +78,10 @@ export interface SessionStateRow {
   state_key: string;
   picker_label: string;
   tipo: string;
+  /** La traza del nombre (paso 3c): cuándo, desde dónde y quién. Ver `planilla/nombreDePicking.ts`. */
+  updated_at?: string | null;
+  origen?: string | null;
+  cambiado_por?: string | null;
 }
 
 export interface SupervisorPrint {
