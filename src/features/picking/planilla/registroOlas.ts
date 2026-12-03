@@ -80,7 +80,7 @@ export interface Escritura {
 /** Algo que el registro no pudo o no quiso hacer. Todo lo que no se escribe sale acá. */
 export interface Aviso {
   tipo: 'sin-nombre-olas' | 'sin-fila' | 'ya-escrita' | 'pickers-distintos' | 'fila-sin-dato'
-      | 'chocolates-no-calza' | 'sin-fila-libre';
+      | 'chocolates-no-calza' | 'sin-fila-libre' | 'no-esta-en-bono';
   detalle: string;
 }
 

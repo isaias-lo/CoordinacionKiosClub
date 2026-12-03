@@ -23,6 +23,7 @@ import { formulasDe, gruposDeTienda, rangoASoltar }
   from '@/features/picking/planilla/esqueletoOlas';
 import { fechaDeSerial, serialDeFecha, type Escritura, type FilaHoja }
   from '@/features/picking/planilla/registroOlas';
+import { nombresDelBono } from '@/features/picking/planilla/nombresDelBono';
 
 /**
  * El id de la planilla de olas.
@@ -69,6 +70,19 @@ function cliente(soloLectura: boolean) {
       : 'https://www.googleapis.com/auth/spreadsheets'],
   });
   return google.sheets({ version: 'v4', auth });
+}
+
+/**
+ * Los nombres de las filas de «Bono Picking», con sus espacios. Solo lectura.
+ *
+ * Es lo que decide con qué texto exacto se escribe a cada persona en PICKING!F: el bono suma por
+ * ese texto y un espacio de diferencia lo deja en cero. Ver `planilla/nombresDelBono.ts`.
+ */
+export async function leerNombresDelBono(): Promise<string[]> {
+  const r = await cliente(true).spreadsheets.values.get({
+    spreadsheetId: OLAS_ID, range: "'Bono Picking'!A:A", valueRenderOption: 'FORMATTED_VALUE',
+  });
+  return nombresDelBono(r.data.values ?? []);
 }
 
 /** El correo de la cuenta de servicio, para poder decir a quién hay que darle permiso. */
