@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  altasQueNoCalzan, armarPlan, auditorDe, clave, delRango, diaDeLaAuditoria, enLaLista,
+  altasQueNoCalzan, armarPlan, auditorDe, clave, delRango, diaDeLaAuditoria, enLaLista, filasVista,
+  PRIMER_DIA_DEL_BOTON,
   entraEnLaPlanilla, grafiasDe, idMovimiento, indiceOlas, origenParaHoja, pickerDe, planAltas,
   planMovimientos, seccionDelOrigen, tiendaDelOrigen,
   type Alta, type AuditoriaOdoo, type ColaDocumentos, type CuentaConNombre, type FilaOlas,
@@ -317,5 +318,39 @@ describe('delRango y armarPlan', () => {
       { fila: 4395, columna: 'J', valor: 'JOSUÉ SUAZO', ref: '99REC/DT/157499' },
       { fila: 4395, columna: 'K', valor: 'BRYAN MONTECINOS', ref: '99REC/DT/157499' },
     ]);
+  });
+});
+
+describe('filasVista', () => {
+  const datos = (p: Partial<Parameters<typeof armarPlan>[0]> = {}) => ({
+    auditorias: [
+      aud({ ref: '99REC/DT/1', cuenta: 'Inventario', origin: 'AUDITORIA Abastecimiento Aseo 43CUR 02/12/2026' }),
+      aud({ ref: '99REC/DT/2', cuenta: 'Laura Roiatti Finato', origin: 'AUDITORIA Abastecimiento Hogar 43CUR 02/12/2026' }),
+    ],
+    documentos: [], cola: cola(), movimientos: [],
+    olas: olas('2026-12-02', [['43CUR', 'COMIDA', 'X', 'Pickers 1'], ['', 'ASEO ', 'Josué Suazo', 'Movimiento interno']]),
+    cuentas, listaPickers: listaA, listaAuditores: listaB, delBono, ...p,
+  });
+  it('muestra cada fila nueva con lo que se escribe y lo que queda pendiente', () => {
+    const d = datos();
+    const v = filasVista(armarPlan(d, '2026-12-03'), d);
+    expect(v.map(f => [f.fila, f.tienda, f.seccion, f.nueva])).toEqual([[4395, '43CUR', 'Aseo', true], [4396, '43CUR', 'Hogar', true]]);
+    expect(v[0].J).toEqual({ estado: 'nuevo', valor: 'JOSUÉ SUAZO' });
+    expect(v[0].K).toEqual({ estado: 'nuevo', valor: 'BRYAN MONTECINOS' });
+    expect(v[1].K.estado).toBe('pendiente');
+    expect(v[1].K.estado === 'pendiente' && v[1].K.motivo).not.toMatch(/^Fila/);
+  });
+  it('de las ya cargadas muestra solo las incompletas, y lo que tenían no se toca', () => {
+    const d = datos({
+      documentos: [{ fila: 10, ref: '99REC/DT/1', cuenta: 'Inventario' }, { fila: 11, ref: '99REC/DT/2', cuenta: 'Laura Roiatti Finato' }],
+      movimientos: [{ fila: 10, ref: '99REC/DT/1', J: 'YA', K: 'TAMBIÉN' }, { fila: 11, ref: '99REC/DT/2', J: 'ALGUIEN', K: '' }],
+    });
+    const v = filasVista(armarPlan(d, '2026-12-03'), d);
+    expect(v.map(f => f.fila)).toEqual([11]);
+    expect(v[0].J).toEqual({ estado: 'ya-estaba', valor: 'ALGUIEN' });
+    expect(v[0].nueva).toBe(false);
+  });
+  it('el botón arranca el 03/12/2026', () => {
+    expect(PRIMER_DIA_DEL_BOTON).toBe('2026-12-03');
   });
 });

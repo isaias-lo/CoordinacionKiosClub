@@ -618,3 +618,93 @@ export function cuentaEnHoja(documentos: readonly FilaDocumentos[], altas: reado
   for (const a of altas) m.set(a.C, a.E);
   return m;
 }
+
+// ── Desde cuándo se usa el botón ──────────────────────────────────────────────────────────────
+
+/**
+ * El primer día que se registra con el botón.
+ *
+ * Decidido por el coordinador el 03/12/2026: el atraso hasta el 02/12 se cargó una vez con el
+ * cargador (filas 4395-4744) y lo que quedó pendiente de esos días lo completa a mano la persona
+ * encargada. Del 03/12 en adelante, el botón. El tope existe para que nadie, sin querer, le llene
+ * celdas viejas que ella está revisando a mano: el registro escribe en TODA celda vacía del rango.
+ */
+export const PRIMER_DIA_DEL_BOTON = '2026-12-03';
+
+// ── Lo que muestra la vista previa, fila por fila ─────────────────────────────────────────────
+
+/** Una celda de J o K tal como la va a ver quien confirma. */
+export type CeldaVista =
+  | { estado: 'nuevo'; valor: string }          // la escribe el registro
+  | { estado: 'ya-estaba'; valor: string }      // ya tenía algo y no se toca
+  | { estado: 'pendiente'; motivo: string };    // queda vacía: la completa una persona
+
+export interface FilaVista {
+  fila: number;
+  ref: string;
+  tienda: string;
+  /** «Comida», «Aseo», «Hogar»… como se lee, no en mayúscula. */
+  seccion: string;
+  cuenta: string;
+  /** `true` si la fila se agrega ahora a DOCUMENTOS_ODOO. */
+  nueva: boolean;
+  J: CeldaVista;
+  K: CeldaVista;
+}
+
+/** «HOGAR» → «Hogar». */
+function comoSeLee(s: string | null): string {
+  const t = (s ?? '').toLowerCase();
+  return t ? t[0].toUpperCase() + t.slice(1) : '';
+}
+
+/** Quita el «Fila 4732 · 99REC/DT/157499: » del aviso: en la tabla eso ya está en su columna. */
+function motivoDe(detalle: string): string {
+  return detalle.replace(/^Fila \d+ · \S+: /, '').replace(/\.$/, '');
+}
+
+/**
+ * Las filas que el registro toca, para mostrarlas en una tabla: las nuevas y las ya cargadas en
+ * las que se escribe algo o queda algo pendiente. Las ya completas no salen: no hay nada que mirar.
+ */
+export function filasVista(plan: PlanAuditoria, d: DatosRegistro): FilaVista[] {
+  const escrita = new Map(plan.escrituras.map(e => [`${e.fila}|${e.columna}`, e.valor]));
+  const pendiente = new Map<string, string>();
+  for (const a of plan.avisos) {
+    if (!a.ref || (a.tipo !== 'sin-picker' && a.tipo !== 'sin-auditor')) continue;
+    pendiente.set(`${a.ref}|${a.tipo === 'sin-picker' ? 'J' : 'K'}`, motivoDe(a.detalle));
+  }
+  const origen = new Map(d.auditorias.map(a => [a.ref.trim(), origenParaHoja(a.origin)]));
+  const enMov = new Map(d.movimientos.map(m => [m.fila, m]));
+  const cuentaDe = cuentaEnHoja(d.documentos, plan.altas);
+
+  const celda = (fila: number, ref: string, col: 'J' | 'K', previo: string): CeldaVista => {
+    const v = escrita.get(`${fila}|${col}`);
+    if (v !== undefined) return { estado: 'nuevo', valor: v };
+    if (previo.trim()) return { estado: 'ya-estaba', valor: previo };
+    return { estado: 'pendiente', motivo: pendiente.get(`${ref}|${col}`) ?? 'sin dato' };
+  };
+
+  const out: FilaVista[] = [];
+  const nuevas = new Set(plan.altas.map(a => a.fila));
+  for (const a of plan.altas) {
+    out.push({
+      fila: a.fila, ref: a.C, nueva: true, cuenta: a.E,
+      tienda: tiendaDelOrigen(a.D) ?? '', seccion: comoSeLee(seccionDelOrigen(a.D)),
+      J: celda(a.fila, a.C, 'J', ''), K: celda(a.fila, a.C, 'K', ''),
+    });
+  }
+  // Las ya cargadas: solo las del rango (tienen propuesta) que no están completas.
+  for (const m of d.movimientos) {
+    if (nuevas.has(m.fila) || !plan.propuestas.has(m.ref)) continue;
+    if (m.J.trim() && m.K.trim()) continue;
+    const o = origen.get(m.ref) ?? '';
+    out.push({
+      fila: m.fila, ref: m.ref, nueva: false, cuenta: cuentaDe.get(m.ref) ?? '',
+      tienda: tiendaDelOrigen(o) ?? '', seccion: comoSeLee(seccionDelOrigen(o)),
+      J: celda(m.fila, m.ref, 'J', enMov.get(m.fila)?.J ?? ''),
+      K: celda(m.fila, m.ref, 'K', enMov.get(m.fila)?.K ?? ''),
+    });
+  }
+  return out.sort((x, y) => x.fila - y.fila);
+}

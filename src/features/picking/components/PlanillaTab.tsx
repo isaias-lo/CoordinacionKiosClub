@@ -48,6 +48,8 @@ import { conNombresDePicking, etiquetasPorTarjeta, otrasTiendasPorPersona, texto
 import { CuadroQuienLoHizo, type PedidoQuien } from './CuadroQuienLoHizo';
 import { usePersonasDisponibles } from '../ajustes/PersonasContext';
 import type { Elegible } from '../ajustes/personasPicking';
+import { CuadroAuditoria, type RespuestaAuditoria } from './CuadroAuditoria';
+import { PRIMER_DIA_DEL_BOTON } from '../planilla/registroAuditoria';
 
 export interface PlanillaTabProps {
   /** Los códigos de las tiendas del día, en el orden del calendario. */
@@ -104,6 +106,15 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
   // El registro en «Abastecimiento por Olas». `null` = el cuadro está cerrado.
   const [registro, setRegistro] = useState<RespuestaOlas | null>(null);
   const [consultandoOlas, setConsultandoOlas] = useState(false);
+  // El registro en «Auditorias_KIOSCLUB». `abiertoAud` separado de la respuesta: el cuadro se abre
+  // al toque, con el rango, y la respuesta llega después. `audRevisado` es el rango de la última
+  // vista previa: si el rango cambió, confirmar queda bloqueado hasta revisar otra vez.
+  const [abiertoAud, setAbiertoAud] = useState(false);
+  const [respAud, setRespAud] = useState<RespuestaAuditoria | null>(null);
+  const [consultandoAud, setConsultandoAud] = useState(false);
+  const [audDesde, setAudDesde] = useState(hoy);
+  const [audHasta, setAudHasta] = useState(hoy);
+  const [audRevisado, setAudRevisado] = useState('');
   // El buscador y las zonas elegidas. `zonas` vacío = todas (ver `filtrarPlanilla`).
   const [texto, setTexto] = useState('');
   const [zonas, setZonas] = useState<ReadonlySet<ZonaPlanilla>>(() => new Set());
@@ -460,6 +471,35 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
     }
   }, [fecha, movimientos, cods, buscarPendientes]);
 
+  // «Registrar auditoría». Igual que olas: la vista previa y la escritura son la misma llamada con
+  // `confirmar` distinto. A diferencia de olas, no se manda nada de la pantalla: el servidor saca
+  // todo de Odoo, de la planilla y del registro de olas (ver `api/planilla-auditoria`).
+  const llamarAuditoria = useCallback(async (confirmar: boolean, desde: string, hasta: string) => {
+    setConsultandoAud(true);
+    if (!confirmar) setRespAud(null);
+    try {
+      const r = await fetch('/api/planilla-auditoria', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ desde, hasta, confirmar }),
+      });
+      const j = await r.json().catch(() => null) as RespuestaAuditoria | null;
+      setRespAud(j ?? { ok: false, error: 'No se pudo hablar con el servidor' });
+      setAudRevisado(`${desde}|${hasta}`);
+    } catch {
+      setRespAud({ ok: false, error: 'No se pudo hablar con el servidor' });
+    } finally {
+      setConsultandoAud(false);
+    }
+  }, []);
+
+  // Abre el cuadro en el día de la planilla. Antes del primer día del botón no hay nada que hacer
+  // con él —eso se completa a mano—, así que arranca en ese primer día.
+  const abrirAuditoria = useCallback(() => {
+    const d = fecha < PRIMER_DIA_DEL_BOTON ? PRIMER_DIA_DEL_BOTON : fecha;
+    setAudDesde(d); setAudHasta(d); setAbiertoAud(true);
+    void llamarAuditoria(false, d, d);
+  }, [fecha, llamarAuditoria]);
+
   const bajar = useCallback(() => {
     const texto = vista === 'planilla'
       ? csvVistaPlanilla(planilla, fecha)
@@ -580,6 +620,14 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
                 style={{ ...BTN_SEC, borderColor: '#A7F3D0', background: '#ECFDF5',
                          color: '#065F46', opacity: consultandoOlas ? 0.6 : 1 }}>
           <ClipboardCheck size={15} /> {consultandoOlas ? 'Revisando…' : 'Registrar en olas'}
+        </button>
+        {/* Al lado de olas porque es lo mismo: deja el día escrito en una planilla de otro equipo.
+            Conviene después de registrar olas, porque el picker (J) sale de ahí. */}
+        <button type="button" onClick={abrirAuditoria} disabled={consultandoAud}
+                title="Dejar las auditorías del día escritas en la planilla «Auditorias_KIOSCLUB»"
+                style={{ ...BTN_SEC, borderColor: '#C7D2FE', background: '#EEF2FF',
+                         color: '#3730A3', opacity: consultandoAud ? 0.6 : 1 }}>
+          <ClipboardCheck size={15} /> Registrar auditoría
         </button>
 
         {/* «Imprimir» a secas y la vista en el `title`: el par Planilla/Detalle está tres
@@ -781,6 +829,21 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
           onCerrar={() => setRegistro(null)}
           onConfirmar={() => void llamarOlas(true)}
           onCrear={() => void llamarOlas(true, true)}
+        />,
+        document.body,
+      )}
+
+      {montado && abiertoAud && createPortal(
+        <CuadroAuditoria
+          r={respAud} desde={audDesde} hasta={audHasta}
+          minimo={PRIMER_DIA_DEL_BOTON} maximo={hoy}
+          trabajando={consultandoAud}
+          cambiado={audRevisado !== `${audDesde}|${audHasta}`}
+          onDesde={v => { setAudDesde(v); if (audHasta < v) setAudHasta(v); }}
+          onHasta={setAudHasta}
+          onRevisar={() => void llamarAuditoria(false, audDesde, audHasta)}
+          onCerrar={() => { setAbiertoAud(false); setRespAud(null); }}
+          onConfirmar={() => void llamarAuditoria(true, audDesde, audHasta)}
         />,
         document.body,
       )}
