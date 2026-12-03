@@ -15,6 +15,10 @@ import { leerRegistro } from '@/lib/olasSheet';
 import { agruparPorDia, movimientosDelAviso, type FilaOdooAviso } from '@/features/picking/planilla/diasPendientes';
 import { ESPECIALIDADES, especialidadDeOrigin } from '@/features/picking/seguimiento/especialidad';
 import { unidadesPorMovimiento, unidadesSonDudosas, type GrupoMoveLine } from '@/features/picking/seguimiento/unidadesDeOdoo';
+import {
+  packsDeListas, tablaDePacks, unidadesComoLaHoja,
+  type ComponenteDeOdoo, type LineaMovida, type ListaDeOdoo, type PackDeProducto, type UnidadesDeMovimiento,
+} from '@/features/picking/seguimiento/unidadesComoLaHoja';
 import { agruparAperturas, esApertura, esAuditoria, type MovimientoApertura } from '@/features/despacho/shared/aperturaOdoo';
 import { camposAPedir, camposMedidaDe, camposNumericosConValor, esTextoDeMedida, normalizarCodigo, productoDesdeOdoo, type DefinicionCampos } from '@/features/despacho/shared/productosBodega';
 
@@ -347,6 +351,28 @@ const cachedDayPickings = unstable_cache(
 // Cinco minutos: la hoja cambia al registrar, y la pantalla pide el período y el anterior juntos.
 const registroCacheado = unstable_cache(leerRegistro, ['olas-registro'], { revalidate: 300 });
 
+// Los packs de la LISTA DE MATERIALES, para contar las unidades como la hoja del bono: ver
+// `seguimiento/unidadesComoLaHoja.ts`. Seis horas: la lista solo cambia cuando se crea un producto
+// pack, unas decenas al mes. Se guarda ya reducida —producto, tamaño y código— porque la caché de
+// Vercel no guarda más de 2 MB por entrada; así son unos 330 KB. Medido el 03/12/2026: 6.360 listas
+// y 8.387 componentes en 1,8 a 4,2 s con `web_search_read`, que trae los many2one como id y no con nombre.
+async function _leerPacksDeOdoo(): Promise<PackDeProducto[]> {
+  const url = SRV_URL_PROCESSED, db = SRV_DB, apiKey = SRV_API_KEY, uid = _cachedUid;
+  if (!uid || !url || !db || !apiKey) throw new Error('Config Odoo no disponible para las listas de materiales');
+  const listas = (await odooRpc(url, {
+    service: 'object', method: 'execute_kw',
+    args: [db, uid, apiKey, 'mrp.bom', 'web_search_read',
+      [[], { product_qty: {}, product_tmpl_id: { fields: { default_code: {} } } }], {}],
+  })) as { records: ListaDeOdoo[] };
+  const componentes = (await odooRpc(url, {
+    service: 'object', method: 'execute_kw',
+    args: [db, uid, apiKey, 'mrp.bom.line', 'web_search_read',
+      [[], { bom_id: {}, product_id: {}, product_qty: {} }], {}],
+  })) as { records: ComponenteDeOdoo[] };
+  return packsDeListas(listas.records, componentes.records);
+}
+const packsCacheados = unstable_cache(_leerPacksDeOdoo, ['odoo-packs-lista-materiales'], { revalidate: 21_600 });
+
 // In-flight dedup adicional: cubre la ventana antes de que unstable_cache registre el
 // resultado (si dos requests idénticos llegan casi al mismo tiempo en la misma instancia lambda).
 const _inflightDay = new Map<string, Promise<BatchPicking[]>>();
@@ -411,6 +437,10 @@ export async function POST(req: NextRequest) {
     dias?: number;
     /** [PLANILLA] Los días que la hoja necesita: hoy, más el de cada apertura. YYYY-MM-DD. */
     fechas?: string[];
+    /** [ESTADÍSTICAS] Contar también las unidades como la hoja del bono, con cada pack cerrado
+     *  como 1. Lee cada línea de Odoo —unos segundos más por mes—, por eso va a pedido. Ver
+     *  `seguimiento/unidadesComoLaHoja.ts`. */
+    conPacks?: boolean;
       // Se ignora: la URL del servidor sale siempre del entorno (ver list_databases).
       config?: { url?: string };
     };
@@ -1108,6 +1138,39 @@ export async function POST(req: NextRequest) {
           'el campo cambió y las unidades que siguen son ceros falsos.');
       }
 
+      // 2b. Las unidades COMO LA HOJA DEL BONO, solo si la pantalla las pide. La hoja convierte cada
+      //     línea con la lista de materiales —un pack cerrado vale 1—, así que hace falta cada línea
+      //     con su producto y no la suma por movimiento del `read_group` de arriba. Medido el
+      //     03/12/2026: 500 movimientos = 24.866 líneas en 0,75 s con `web_search_read` (ids, sin
+      //     nombres); `search_read` tardaba 4,4 s y un `read_group` por producto, 16,5 s y 106 MB.
+      //     Un mes son unas 175.000 líneas en 7 llamadas: medido entre 5 y 13,4 segundos más según la
+      //     carga de Odoo. Ver `unidadesComoLaHoja.ts`.
+      let packsPorMovimiento: Map<number, UnidadesDeMovimiento> | null = null;
+      if (body.conPacks === true) {
+        try {
+          const tabla = tablaDePacks(await packsCacheados());
+          const lineas: LineaMovida[] = [];
+          for (let i = 0; i < pickingIds.length; i += LOTE_IDS) {
+            const parte = (await odooRpc(url, {
+              service: 'object', method: 'execute_kw',
+              args: [db, uid, apiKey, 'stock.move.line', 'web_search_read',
+                [[['picking_id', 'in', pickingIds.slice(i, i + LOTE_IDS)], ['state', '=', 'done']],
+                 { picking_id: {}, product_id: {}, quantity: {} }], {}],
+            })) as { records: Array<{ picking_id: number | false; product_id: number | false; quantity: number }> };
+            for (const l of parte.records) {
+              if (typeof l.picking_id === 'number' && typeof l.product_id === 'number') {
+                lineas.push({ picking_id: l.picking_id, product_id: l.product_id, quantity: l.quantity });
+              }
+            }
+          }
+          packsPorMovimiento = unidadesComoLaHoja(lineas, tabla);
+        } catch (e) {
+          // Sin esto la pantalla queda como siempre, con las unidades de Odoo; la respuesta lo dice
+          // con `conPacks: false` en vez de mandar ceros que parezcan datos.
+          console.error('[picking_stats_range] unidades como la hoja', e);
+        }
+      }
+
       // 3. Los nombres canónicos van A LA CUENTA, no al dibujo. En Odoo el responsable es la
       //    CUENTA de la pistola, y una persona que usó dos en el período salía en DOS filas con
       //    el mismo nombre en pantalla —la traducción pasaba recién al dibujar—, así que su
@@ -1172,6 +1235,10 @@ export async function POST(req: NextRequest) {
             especialidad: especialidadDeOrigin(origin || null),
             units: ml?.units ?? 0,
             lines: ml?.lines ?? 0,
+            ...(packsPorMovimiento ? {
+              unitsHoja: packsPorMovimiento.get(p.id)?.comoLaHoja ?? 0,
+              unitsTodosLosPacks: packsPorMovimiento.get(p.id)?.conTodosLosPacks ?? 0,
+            } : {}),
           };
           if (!base.userName) return [base];
           return atribuir(opParaAtribuir({
@@ -1213,6 +1280,8 @@ export async function POST(req: NextRequest) {
         // actual de cada cuenta. Ver `seguimiento/atribucion.ts`.
         atribucion: resumenAtribucion(crudas),
         registroOlas,
+        // Solo si se pidieron: `false` = se pidieron y Odoo no respondió, y las filas no las traen.
+        ...(body.conPacks === true ? { conPacks: packsPorMovimiento !== null } : {}),
       });
     }
 
