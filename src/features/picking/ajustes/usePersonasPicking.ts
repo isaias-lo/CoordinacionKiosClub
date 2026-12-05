@@ -5,9 +5,17 @@
 //
 // Un `fetch` sin encabezado de autorización alcanza: `verifyActor` lee la sesión de la cookie que
 // el navegador manda solo (ver `lib/apiAuth.ts`).
+//
+// ── LA LISTA SE VUELVE A PEDIR ────────────────────────────────────────────────────────────────
+//
+// Antes se pedía UNA vez, al abrir la pantalla de Picking. El 04/12/2026 Geraldine Guerra quedó como
+// apoyo de «control interno» y el cuadro «¿Quién lo hizo?» de la Planilla no la ofrecía: la base y
+// las reglas estaban bien —con esos datos el cuadro sí la muestra—, pero esa pestaña tenía la lista
+// de antes. Ahora se vuelve a pedir al abrir el cuadro o el selector, al volver a la pestaña, y
+// también cuando una acción falla: un «ya existe» es justamente la señal de una lista vieja.
 
-import { useCallback, useEffect, useState } from 'react';
-import type { AreaApoyo, PersonaPicking, VinculoCuenta } from './personasPicking';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { debeRecargar, type AreaApoyo, type PersonaPicking, type VinculoCuenta } from './personasPicking';
 
 export type EstadoPersonas = 'cargando' | 'listo' | 'faltaSql' | 'error';
 
@@ -26,6 +34,10 @@ export interface ListaPersonas {
   error: string | null;
   /** Manda una acción y recarga. Devuelve el motivo en palabras si falló, o `null`. */
   hacer: (pedido: PedidoPersonas) => Promise<string | null>;
+  /** Vuelve a pedir la lista. La usan el cuadro de la Planilla y el selector de Picking al abrirse. */
+  recargar: () => Promise<void>;
+  /** Cuándo llegó la última lista buena (ms desde la época), o `null` si todavía ninguna. */
+  cargadaEn: number | null;
 }
 
 export function usePersonasPicking(): ListaPersonas {
@@ -33,9 +45,15 @@ export function usePersonasPicking(): ListaPersonas {
   const [personas, setPersonas] = useState<PersonaPicking[]>([]);
   const [vinculos, setVinculos] = useState<VinculoCuenta[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [cargadaEn, setCargadaEn] = useState<number | null>(null);
+  const ultimoPedido = useRef(0);
+  const enCurso = useRef<Promise<void> | null>(null);
 
-  const cargar = useCallback(async () => {
-    try {
+  const cargar = useCallback((): Promise<void> => {
+    // Dos pedidos a la vez —el cuadro se abre justo al volver a la pestaña— comparten la respuesta.
+    if (enCurso.current) return enCurso.current;
+    ultimoPedido.current = Date.now();
+    const pedido = (async () => { try {
       const r = await fetch('/api/pickers-personas', { cache: 'no-store' });
       const d = await r.json() as { personas?: PersonaPicking[]; vinculos?: VinculoCuenta[];
                                     faltaSql?: boolean; error?: string };
@@ -44,14 +62,41 @@ export function usePersonasPicking(): ListaPersonas {
       setPersonas(d.personas ?? []);
       setVinculos(d.vinculos ?? []);
       setError(null);
+      setCargadaEn(Date.now());
       setEstado('listo');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo cargar la lista');
       setEstado('error');
-    }
+    } finally {
+      enCurso.current = null;
+    } })();
+    enCurso.current = pedido;
+    return pedido;
   }, []);
 
   useEffect(() => { void cargar(); }, [cargar]);
+
+  // Desde un error se muestra «cargando»; desde una lista buena no: la que hay sigue a la vista
+  // mientras llega la nueva, sin parpadear.
+  const recargar = useCallback(async () => {
+    setEstado(e => (e === 'listo' ? e : 'cargando'));
+    await cargar();
+  }, [cargar]);
+
+  // Volver a la pestaña: la lista pudo cambiar en otra pestaña o en otro equipo. Con un mínimo entre
+  // pedidos, porque `focus` y `visibilitychange` llegan juntos y al cambiar de ventana seguido.
+  useEffect(() => {
+    const alVolver = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (debeRecargar(ultimoPedido.current, Date.now())) void cargar();
+    };
+    document.addEventListener('visibilitychange', alVolver);
+    window.addEventListener('focus', alVolver);
+    return () => {
+      document.removeEventListener('visibilitychange', alVolver);
+      window.removeEventListener('focus', alVolver);
+    };
+  }, [cargar]);
 
   const hacer = useCallback(async (pedido: PedidoPersonas) => {
     try {
@@ -60,7 +105,12 @@ export function usePersonasPicking(): ListaPersonas {
       });
       const d = await r.json().catch(() => ({})) as { error?: string; faltaSql?: boolean };
       if (d.faltaSql) { setEstado('faltaSql'); return 'Falta correr el SQL de Pickers y apoyos.'; }
-      if (!r.ok || d.error) return d.error ?? `No se pudo guardar (error ${r.status})`;
+      if (!r.ok || d.error) {
+        // Un «ya existe» o un «no encontrado» casi siempre es esta pestaña con la lista vieja: se
+        // recarga igual, para que lo que ya está aparezca y se pueda elegir.
+        void cargar();
+        return d.error ?? `No se pudo guardar (error ${r.status})`;
+      }
       await cargar();
       return null;
     } catch {
@@ -68,5 +118,5 @@ export function usePersonasPicking(): ListaPersonas {
     }
   }, [cargar]);
 
-  return { estado, personas, vinculos, error, hacer };
+  return { estado, personas, vinculos, error, hacer, recargar, cargadaEn };
 }

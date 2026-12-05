@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  candidatasParaCuenta, claveDeNombre, claveSinMarcas, elegibles, esDuenoDe, filtrarPersonas,
+  candidatasParaCuenta, claveDeNombre, claveSinMarcas, debeRecargar, elegibles, esDuenoDe, filtrarPersonas,
   nombreEnEtiqueta, nombreLimpio, opcionesDeCuenta, personaDeEtiqueta, personasDeCuenta,
   personasParecidas, ultimoUsoDe, validarPersonaNueva,
   type PersonaPicking, type VinculoCuenta,
@@ -220,5 +220,22 @@ describe('el selector: filtrarPersonas', () => {
 
   it('sin texto, devuelve todos', () => {
     expect(filtrarPersonas('  ', lista)).toHaveLength(lista.length);
+  });
+});
+
+describe('debeRecargar', () => {
+  it('al volver a la pestaña, recarga si pasaron 15 segundos desde el último pedido', () => {
+    expect(debeRecargar(0, 15_000)).toBe(true);
+    expect(debeRecargar(0, 60_000)).toBe(true);
+  });
+
+  it('no recarga dos veces seguidas: focus y visibilitychange llegan juntos', () => {
+    expect(debeRecargar(10_000, 10_050)).toBe(false);
+    expect(debeRecargar(10_000, 24_999)).toBe(false);
+  });
+
+  it('el mínimo se puede cambiar', () => {
+    expect(debeRecargar(0, 5_000, 5_000)).toBe(true);
+    expect(debeRecargar(0, 4_999, 5_000)).toBe(false);
   });
 });

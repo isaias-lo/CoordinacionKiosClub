@@ -1510,7 +1510,10 @@ function CuadroOlas({ r, fecha, trabajando, onCerrar, onConfirmar, onCrear }: {
   const escrito = r.modo === 'escrito';
   const n = r.filasAEscribir ?? 0;
   const celdas = r.escrituras?.length ?? 0;
-  const avisos = r.avisos ?? [];
+  // Una cuenta con dos personas no deja filas sin escribir: va en su propio recuadro, y el de «filas
+  // sin registrar» cuenta solo lo que de verdad hay que escribir a mano. Ver `cuentaCompartida.ts`.
+  const compartidas = (r.avisos ?? []).filter(a => a.tipo === 'cuenta-compartida');
+  const avisos = (r.avisos ?? []).filter(a => a.tipo !== 'cuenta-compartida');
 
   return (
     <div role="dialog" aria-modal="true" aria-label="Registrar en Abastecimiento por Olas"
@@ -1559,6 +1562,27 @@ function CuadroOlas({ r, fecha, trabajando, onCerrar, onConfirmar, onCrear }: {
 
         {r.ok && (
           <>
+            {/* La hoja del bono busca por fecha + cuenta y le da todo a la primera fila: con dos
+                personas en una cuenta, una se lleva lo de la otra. Se dice ANTES de registrar. */}
+            {compartidas.length > 0 && (
+              <div style={{ margin: '14px 0', padding: '11px 13px', background: '#FFF7ED',
+                            border: '1px solid #FDBA74', borderRadius: 10, fontSize: 12.5,
+                            color: '#7C2D12', lineHeight: 1.6 }}>
+                <div style={{ fontWeight: 700, marginBottom: 5 }}>
+                  ⚠ {compartidas.length === 1
+                    ? 'Una cuenta la usaron dos personas o más'
+                    : `${compartidas.length} cuentas las usaron dos personas o más`}
+                </div>
+                <ul style={{ margin: 0, paddingLeft: 17, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  {compartidas.map((a, i) => <li key={i}>{a.detalle}</li>)}
+                </ul>
+                <div style={{ marginTop: 6 }}>
+                  Para que cada uno cobre lo suyo, la hoja tendría que buscar por pedido: es un cambio en
+                  la hoja de la jefatura.
+                </div>
+              </div>
+            )}
+
             {/* Lo que NO se va a hacer, primero y sin esconder. */}
             {avisos.length > 0 && (
               <div style={{ margin: '14px 0', padding: '11px 13px', background: '#FFFBEB',

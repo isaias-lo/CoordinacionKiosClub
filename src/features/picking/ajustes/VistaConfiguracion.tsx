@@ -183,6 +183,7 @@ export function VistaConfiguracion(p: Props) {
 const SIN_LISTA: PersonasDisponibles = {
   estado: 'error', personas: [], vinculos: [], lista: [],
   error: 'la lista de personas se carga dentro de Picking.', hacer: async () => 'Sin lista de personas.',
+  recargar: async () => {}, cargadaEn: null,
 };
 
 function Nombres(p: Props & { pa: PersonasDisponibles }) {

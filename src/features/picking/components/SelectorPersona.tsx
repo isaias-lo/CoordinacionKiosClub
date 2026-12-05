@@ -58,6 +58,11 @@ export function SelectorPersona({ cuenta, valor, onCambio, respaldo, grande = fa
   // saltaría también al montar la tarjeta, que no es lo que se pidió.
   useEffect(() => { if (abierto && !nueva) buscaRef.current?.focus(); }, [abierto, nueva]);
 
+  // Al abrir, la lista se pide de nuevo: lo agregado en otra pestaña o en otro equipo tiene que
+  // aparecer sin recargar la página. Ver `CuadroQuienLoHizo`.
+  const recargar = ctx?.recargar;
+  useEffect(() => { if (abierto) void recargar?.(); }, [abierto, recargar]);
+
   const lista = ctx?.lista;
   const actual = useMemo(() => (lista ? personaDeEtiqueta(valor, lista) : null), [valor, lista]);
   if (!ctx || ctx.estado !== 'listo' || !lista) return <>{respaldo}</>;
