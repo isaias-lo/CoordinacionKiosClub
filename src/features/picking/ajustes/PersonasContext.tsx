@@ -20,11 +20,11 @@ export function ProveedorPersonas({ duenos, children }: {
   duenos: Readonly<Record<string, string>>;
   children: ReactNode;
 }) {
-  const { estado, personas, vinculos, error, hacer } = usePersonasPicking();
+  const { estado, personas, vinculos, error, hacer, recargar, cargadaEn } = usePersonasPicking();
   const lista = useMemo(() => elegibles(duenos, personas), [duenos, personas]);
   const valor = useMemo<PersonasDisponibles>(
-    () => ({ estado, personas, vinculos, error, hacer, lista }),
-    [estado, personas, vinculos, error, hacer, lista]);
+    () => ({ estado, personas, vinculos, error, hacer, recargar, cargadaEn, lista }),
+    [estado, personas, vinculos, error, hacer, recargar, cargadaEn, lista]);
   return <Contexto.Provider value={valor}>{children}</Contexto.Provider>;
 }
 

@@ -53,6 +53,13 @@ export function CuadroQuienLoHizo({ pedido, otrasTiendas, onCerrar, onGuardado }
 }) {
   const ctx = usePersonasDisponibles();
   const lista = ctx?.lista ?? SIN_LISTA;
+  // La lista se pide de nuevo cada vez que se abre el cuadro. La pantalla la traía UNA vez, al
+  // abrirse, y lo agregado después en otra pestaña o en otro equipo no aparecía hasta recargar: el
+  // 04/12/2026 Geraldine Guerra ya era apoyo de «control interno» y el cuadro no la mostraba.
+  const recargar = ctx?.recargar;
+  const [abiertoEn] = useState(() => Date.now());
+  useEffect(() => { void recargar?.(); }, [recargar]);
+  const alDia = (ctx?.cargadaEn ?? 0) >= abiertoEn;
   const listo = ctx?.estado === 'listo';
   const { cod, cuenta, fecha, esHoy } = pedido;
   const claveActual = claveDeNombre(pedido.actual);
@@ -201,10 +208,31 @@ export function CuadroQuienLoHizo({ pedido, otrasTiendas, onCerrar, onGuardado }
               )}
               {/* Agregar escribe en la lista: sin la lista cargada no hay dónde. */}
               {listo && <button type="button" onClick={() => setNueva(true)} style={ENLACE}>+ Agregar a alguien nuevo</button>}
+              {listo && (
+                <span style={{ marginLeft: 'auto', alignSelf: 'center', fontSize: 11.5, color: '#64748B' }}>
+                  {alDia ? 'lista actualizada recién' : 'actualizando la lista…'}
+                </span>
+              )}
             </div>
-            {!listo && (
+            {ctx?.estado === 'error' && (
+              <div role="status" style={{ padding: '10px 12px', background: '#FFFBEB', border: '1px solid #F0C36B',
+                                         borderRadius: 9, display: 'flex', flexDirection: 'column', gap: 8,
+                                         fontSize: 12.5, color: '#6B3D05' }}>
+                <div>No se pudo traer la lista de personas. Por ahora solo está el dueño de la cuenta: los apoyos no se ven.</div>
+                <button type="button" onClick={() => void recargar?.()}
+                        style={{ alignSelf: 'flex-start', minHeight: 34, padding: '0 12px', font: 'inherit', fontSize: 13,
+                                 fontWeight: 700, border: '1.5px solid #B45309', borderRadius: 8, background: '#FFFFFF',
+                                 color: '#92400E', cursor: 'pointer' }}>
+                  Reintentar
+                </button>
+              </div>
+            )}
+            {ctx?.estado === 'cargando' && (
+              <div style={{ fontSize: 12, color: '#64748B' }}>Cargando la lista de personas…</div>
+            )}
+            {(!ctx || ctx.estado === 'faltaSql') && (
               <div style={{ fontSize: 12, color: '#92400E' }}>
-                La lista de apoyos no cargó: por ahora solo están los dueños de cuenta.
+                La lista de apoyos no está disponible: por ahora solo están los dueños de cuenta.
               </div>
             )}
           </>

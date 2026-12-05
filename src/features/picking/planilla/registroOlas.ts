@@ -49,6 +49,7 @@
 import type { MovimientoPlanilla, SeccionPlanilla } from './armarPlanilla';
 import { SECCIONES_A_MANO } from './esqueletoOlas';
 import { normalizar, parejasDeCelda, type Pareja } from './parejasCelda';
+import { avisoDeCuentaCompartida, cuentasCompartidas } from './cuentaCompartida';
 
 // `normalizar` vive en `parejasCelda` desde el 21/11/2026 —el esqueleto la necesita y no puede
 // importarla de acá sin armar un ciclo entre los dos módulos— y se reexporta para que nada de lo
@@ -80,7 +81,10 @@ export interface Escritura {
 /** Algo que el registro no pudo o no quiso hacer. Todo lo que no se escribe sale acá. */
 export interface Aviso {
   tipo: 'sin-nombre-olas' | 'sin-fila' | 'ya-escrita' | 'pickers-distintos' | 'fila-sin-dato'
-      | 'chocolates-no-calza' | 'sin-fila-libre' | 'no-esta-en-bono';
+      | 'chocolates-no-calza' | 'sin-fila-libre' | 'no-esta-en-bono'
+      // No deja nada sin escribir: avisa que la hoja del bono le va a dar todo a una persona.
+      // La pantalla lo muestra aparte. Ver `cuentaCompartida.ts`.
+      | 'cuenta-compartida';
   detalle: string;
 }
 
@@ -376,6 +380,12 @@ export function planRegistro(
   // En orden de fila. Las de una celda salen primero las reconocidas y después las libres, y la
   // vista previa mostraría la fila 12 antes que la 11; para la API el orden da igual.
   escrituras.sort((a, b) => a.fila - b.fila || a.columna.localeCompare(b.columna));
+
+  // Una cuenta con dos personas en el día: cada una queda en su fila, pero la hoja del bono le
+  // abona todo a la primera. Se avisa antes de registrar. Ver `cuentaCompartida.ts`.
+  for (const c of cuentasCompartidas(filas, escrituras, porFila)) {
+    avisos.push({ tipo: 'cuenta-compartida', detalle: avisoDeCuentaCompartida(c) });
+  }
 
   return { escrituras, avisos, filasAEscribir: tocadas.size };
 }

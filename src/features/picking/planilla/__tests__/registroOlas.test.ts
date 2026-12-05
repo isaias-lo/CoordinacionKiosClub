@@ -516,3 +516,34 @@ describe('planRegistro: un nombre elegido en Picking', () => {
       detalle: '06MQH Comida: «Constanza Huinca» no tiene nombre para esta planilla — se completa en Ajustes › Pickers y apoyos' }]);
   });
 });
+
+describe('planRegistro: una cuenta con dos personas el mismo día', () => {
+  // El 04/12/2026: Control Interno hizo 20CTC. Si en la Planilla se elige a Geraldine Guerra (apoyo)
+  // para Hogar y Aseo queda con el dueño, cada uno va en su fila — y la hoja del bono, que busca por
+  // fecha + cuenta, igual pondría todo con el nombre de la primera fila.
+  const nombres = nombresParaOlas([{ display_name: 'Martin Villarroel', nombre_olas: 'Martin Villarroel' }],
+                                  [{ nombre: 'Geraldine Guerra', apoyo: true, activo: true }]);
+  const movs = [
+    mov({ cod: '20CTC', seccion: 'Aseo', picker: 'Martin Villarroel', cuenta: 'Control Interno', registros: 18, estado: 'done' }),
+    mov({ cod: '20CTC', seccion: 'Hogar', picker: 'Geraldine Guerra', cuenta: 'Control Interno', registros: 50, estado: 'done' }),
+  ];
+
+  it('escribe a cada uno en su fila', () => {
+    const { escrituras } = planRegistro(movs, grupo(10, '20CTC'), nombres);
+    expect(escrituras).toContainEqual({ fila: 11, columna: 'F', valor: 'Martin Villarroel' });
+    expect(escrituras).toContainEqual({ fila: 12, columna: 'F', valor: 'Geraldine Guerra' });
+  });
+
+  it('y avisa que la hoja del bono va a poner todo con el nombre de la primera fila', () => {
+    const { avisos } = planRegistro(movs, grupo(10, '20CTC'), nombres);
+    const compartidas = avisos.filter(a => a.tipo === 'cuenta-compartida');
+    expect(compartidas).toHaveLength(1);
+    expect(compartidas[0].detalle).toContain('Martin Villarroel (20CTC Aseo) y Geraldine Guerra (20CTC Hogar)');
+    expect(compartidas[0].detalle).toContain('va a quedar a nombre de Martin Villarroel');
+  });
+
+  it('con una sola persona por cuenta no avisa nada', () => {
+    const { avisos } = planRegistro([movs[0]], grupo(10, '20CTC'), nombres);
+    expect(avisos.filter(a => a.tipo === 'cuenta-compartida')).toEqual([]);
+  });
+});

@@ -249,3 +249,15 @@ export function filtrarPersonas(texto: string, lista: readonly Elegible[]): Eleg
 function titulo(clave: string): string {
   return clave.replace(/(^|\s)\S/g, ch => ch.toUpperCase());
 }
+
+/** Lo mínimo entre dos pedidos de la lista al volver a la pestaña. */
+export const RECARGA_MINIMA_MS = 15_000;
+
+/**
+ * ¿Hay que volver a pedir la lista al volver a la pestaña? Sí, si pasó el mínimo desde el último
+ * pedido: `focus` y `visibilitychange` llegan juntos, y quien cambia de ventana seguido no tiene por
+ * qué pedirla cada vez. Abrir el cuadro o el selector la pide siempre, sin este mínimo.
+ */
+export function debeRecargar(ultimoMs: number, ahoraMs: number, minimoMs = RECARGA_MINIMA_MS): boolean {
+  return ahoraMs - ultimoMs >= minimoMs;
+}
