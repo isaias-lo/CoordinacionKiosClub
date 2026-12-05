@@ -26,8 +26,9 @@ import {
 } from '@/lib/auditoriaSheet';
 import {
   altasQueNoCalzan, cuentaEnHoja, delRango, diaDeLaAuditoria, planMovimientos,
-  type AuditoriaOdoo, type CuentaConNombre, type DatosRegistro, type PlanAuditoria,
+  type AuditoriaOdoo, type CuentaConNombre, type DatosRegistro, type OpcionesRegistro, type PlanAuditoria,
 } from '@/features/picking/planilla/registroAuditoria';
+import type { CorreccionAuditor } from '@/features/picking/planilla/correccionAuditor';
 
 const ODOO_URL = (() => {
   const u = process.env.ODOO_URL ?? process.env.NEXT_PUBLIC_ODOO_URL ?? '';
@@ -91,7 +92,7 @@ export async function auditoriasDelRango(desde: string, hasta: string): Promise<
 
 /** Lee todo lo que el plan necesita. `cuentas` viene de quien llama: la ruta y el cargador leen la base distinto. */
 export async function leerDatos(
-  desde: string, hasta: string, cuentas: CuentaConNombre[],
+  desde: string, hasta: string, cuentas: CuentaConNombre[], correcciones: CorreccionAuditor[] = [],
 ): Promise<DatosRegistro> {
   const auditorias = await auditoriasDelRango(desde, hasta);
   // Las olas hacen falta de dos días distintos: el del ORIGEN, para saber quién pickeó (J), y el
@@ -116,6 +117,7 @@ export async function leerDatos(
     listaPickers: planilla.listaPickers,
     listaAuditores: planilla.listaAuditores,
     delBono: planilla.delBono,
+    correcciones,
   };
 }
 
@@ -130,7 +132,9 @@ export interface ResultadoEscritura {
 }
 
 /** Escribe el plan en los dos pasos de la cabecera. */
-export async function escribirPlan(datos: DatosRegistro, plan: PlanAuditoria): Promise<ResultadoEscritura> {
+export async function escribirPlan(
+  datos: DatosRegistro, plan: PlanAuditoria, opciones: OpcionesRegistro = {},
+): Promise<ResultadoEscritura> {
   const celdasDocumentos = await escribirAltas(plan.altas);
 
   const movimientos = plan.altas.length ? await leerMovimientos() : datos.movimientos;
@@ -139,13 +143,13 @@ export async function escribirPlan(datos: DatosRegistro, plan: PlanAuditoria): P
     return { plan, celdasDocumentos, celdasMovimientos: 0, noCalzan: malas.map(a => a.fila) };
   }
 
-  const { escrituras, avisos } = planMovimientos(
-    movimientos, plan.propuestas, cuentaEnHoja(datos.documentos, plan.altas));
+  const { escrituras, avisos, reemplazos } = planMovimientos(
+    movimientos, plan.propuestas, cuentaEnHoja(datos.documentos, plan.altas), opciones);
   const celdasMovimientos = await escribirMovimientos(escrituras);
   const avisosAltas = plan.avisos.filter(a =>
     ['origen-sin-forma', 'fecha-imposible', 'sin-filas-con-formula', 'filas-ocupadas'].includes(a.tipo));
   return {
-    plan: { ...plan, escrituras, avisos: [...avisosAltas, ...avisos] },
+    plan: { ...plan, escrituras, avisos: [...avisosAltas, ...avisos], reemplazos },
     celdasDocumentos, celdasMovimientos, noCalzan: [],
   };
 }

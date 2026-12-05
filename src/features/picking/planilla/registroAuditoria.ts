@@ -55,6 +55,8 @@
 
 import { fechaChileDe, odooDateToISO } from '@/lib/fechaChile';
 import { fechaDeOrigen } from './auditores';
+import { categoriaDeOrigin } from '@/features/despacho/shared/aperturaOdoo';
+import { correccionPara, indiceCorrecciones, type CorreccionAuditor } from './correccionAuditor';
 import { tiendaDeCadaFila, type FilaHoja } from './registroOlas';
 
 // ── Tipos ──────────────────────────────────────────────────────────────────────────────────────
@@ -141,7 +143,7 @@ export interface Aviso {
 }
 
 /** Por qué un nombre quedó sin resolver. Va al aviso tal cual. */
-export type Resuelto = { nombre: string } | { motivo: string };
+export type Resuelto = { nombre: string; corregido?: boolean } | { motivo: string };
 
 // ── Qué entra en la planilla ──────────────────────────────────────────────────────────────────
 
@@ -444,9 +446,19 @@ export function pickerDe(
 export function auditorDe(
   a: AuditoriaOdoo, olas: IndiceOlas, cuentas: readonly CuentaConNombre[],
   listaB: readonly string[], delBono: readonly string[],
+  /** Quién auditó según la Planilla («¿Quién auditó?»). Si viene, manda: ver `correccionAuditor.ts`. */
+  corregida: string | null = null,
 ): Resuelto {
   const cuenta = a.cuenta.trim();
   if (!cuenta) return { motivo: 'la auditoría no tiene responsable en Odoo' };
+
+  // Lo que eligió una persona en la Planilla le gana al dueño de la cuenta y a la pista de olas:
+  // es justamente para cuando la cuenta la usó otro. Igual se escribe con el texto de la lista.
+  if (corregida && corregida.trim()) {
+    const elegido = enLaLista(grafiasDe(corregida, cuentas), listaB, delBono);
+    return elegido ? { nombre: elegido, corregido: true }
+      : { motivo: `«${corregida.trim()}», elegido en la Planilla, no está en la lista de auditores (Operarios, columna B)` };
+  }
 
   const persona = duenoDe(cuenta, cuentas);
   if (!persona) return { motivo: `la cuenta «${cuenta}» no tiene dueño en Ajustes` };
@@ -481,16 +493,20 @@ export interface Propuesta {
  * posición calculada antes: es lo que garantiza que el nombre cae al lado de su auditoría aunque
  * alguien haya movido filas entremedio.
  *
- * Solo se escriben celdas VACÍAS. Una referencia que aparece en dos filas se salta entera: no hay
- * forma de saber cuál de las dos es la buena.
+ * Solo se escriben celdas VACÍAS. La única excepción es un auditor corregido en la Planilla sobre
+ * una K que ya tiene otro nombre, y solo con `reemplazar` (decisión del 04/12/2026): sin eso sale en
+ * `reemplazos` para que la vista previa lo muestre y se confirme aparte. Una referencia que aparece
+ * en dos filas se salta entera: no hay forma de saber cuál de las dos es la buena.
  */
 export function planMovimientos(
   filas: readonly FilaMovimientos[],
   propuestas: ReadonlyMap<string, Propuesta>,
   cuentaEnHoja: ReadonlyMap<string, string>,
-): { escrituras: EscrituraMovimientos[]; avisos: Aviso[] } {
+  opciones: OpcionesRegistro = {},
+): { escrituras: EscrituraMovimientos[]; avisos: Aviso[]; reemplazos: Reemplazo[] } {
   const escrituras: EscrituraMovimientos[] = [];
   const avisos: Aviso[] = [];
+  const reemplazos: Reemplazo[] = [];
 
   const veces = new Map<string, number>();
   for (const f of filas) if (f.ref) veces.set(f.ref, (veces.get(f.ref) ?? 0) + 1);
@@ -509,9 +525,17 @@ export function planMovimientos(
       else avisos.push({ tipo: 'sin-picker', ref: f.ref, detalle: `Fila ${f.fila} · ${f.ref}: ${p.J.motivo}.` });
     }
 
-    if (!f.K.trim()) {
-      const enHoja = cuentaEnHoja.get(f.ref);
-      if (enHoja !== undefined && enHoja.trim() && clave(enHoja) !== clave(p.cuenta)) {
+    const enHoja = cuentaEnHoja.get(f.ref);
+    const cuentaNoCalza = enHoja !== undefined && !!enHoja.trim() && clave(enHoja) !== clave(p.cuenta);
+    if (f.K.trim()) {
+      // Ya tiene nombre. Solo se ofrece cambiarlo si en la Planilla se eligió a OTRA persona, y se
+      // escribe solo si quien registra lo confirma (`reemplazar`): decisión del 04/12/2026.
+      if ('nombre' in p.K && p.K.corregido && !cuentaNoCalza && clave(f.K) !== clave(p.K.nombre)) {
+        reemplazos.push({ fila: f.fila, ref: f.ref, antes: f.K, despues: p.K.nombre });
+        if (opciones.reemplazar) escrituras.push({ fila: f.fila, columna: 'K', valor: p.K.nombre, ref: f.ref });
+      }
+    } else {
+      if (cuentaNoCalza) {
         avisos.push({ tipo: 'cuenta-distinta', ref: f.ref,
           detalle: `Fila ${f.fila} · ${f.ref}: la hoja dice «${enHoja}» y Odoo hoy dice «${p.cuenta}». ` +
                    'No se adivina cuál vale.' });
@@ -522,20 +546,41 @@ export function planMovimientos(
       }
     }
   }
-  return { escrituras, avisos };
+  return { escrituras, avisos, reemplazos };
+}
+
+/** Lo que cambia cómo se escribe. */
+export interface OpcionesRegistro {
+  /** Escribir también los auditores corregidos en la Planilla sobre celdas que ya tenían otro. */
+  reemplazar?: boolean;
+}
+
+/** Una celda K que ya tiene un nombre y que en la Planilla se corrigió a otra persona. */
+export interface Reemplazo {
+  fila: number;
+  ref: string;
+  antes: string;
+  despues: string;
 }
 
 /** Las propuestas de J y K para cada auditoría que va en la planilla. */
 export function propuestas(
   auditorias: readonly AuditoriaOdoo[], olas: IndiceOlas, cuentas: readonly CuentaConNombre[],
   listaA: readonly string[], listaB: readonly string[], delBono: readonly string[],
+  correcciones: ReadonlyMap<string, string> = new Map(),
 ): Map<string, Propuesta> {
   const out = new Map<string, Propuesta>();
   for (const a of auditorias) {
     if (!entraEnLaPlanilla(a)) continue;
+    // La llave es la misma que arma la Planilla: día del origen, tienda, la sección como la lee
+    // `categoriaDeOrigin` (así una apertura «Apertura Comida 7» cae en Comida, igual que allá) y
+    // la cuenta.
+    const o = origenParaHoja(a.origin);
+    const corregida = correccionPara(correcciones, fechaDeOrigen(o) ?? '', tiendaDelOrigen(o) ?? '',
+      categoriaDeOrigin(o) ?? '', a.cuenta);
     out.set(a.ref.trim(), {
       J: pickerDe(a, olas, cuentas, listaA),
-      K: auditorDe(a, olas, cuentas, listaB, delBono),
+      K: auditorDe(a, olas, cuentas, listaB, delBono, corregida),
       cuenta: a.cuenta.trim(),
     });
   }
@@ -585,6 +630,8 @@ export interface DatosRegistro {
   listaPickers: string[];
   listaAuditores: string[];
   delBono: string[];
+  /** Los auditores corregidos en la Planilla para esos días. */
+  correcciones?: CorreccionAuditor[];
 }
 
 export interface PlanAuditoria {
@@ -592,6 +639,8 @@ export interface PlanAuditoria {
   escrituras: EscrituraMovimientos[];
   avisos: Aviso[];
   propuestas: Map<string, Propuesta>;
+  /** Celdas K con otro nombre que se corrigieron en la Planilla. Ver `OpcionesRegistro`. */
+  reemplazos: Reemplazo[];
 }
 
 /**
@@ -601,14 +650,15 @@ export interface PlanAuditoria {
  * vuelven a calcular con `planMovimientos` sobre MOVIMIENTOS RELEÍDA después de agregar las filas:
  * acá se calculan sobre la hoja SIMULADA (`conAltas`), que es lo que corresponde mostrar antes.
  */
-export function armarPlan(d: DatosRegistro, hoy: string): PlanAuditoria {
+export function armarPlan(d: DatosRegistro, hoy: string, opciones: OpcionesRegistro = {}): PlanAuditoria {
   const enHoja = new Set(d.documentos.map(f => f.ref));
   const { altas, avisos: avisosAltas } = planAltas(d.auditorias, enHoja, d.cola, hoy);
   const indice = indiceOlas(d.olas);
-  const props = propuestas(d.auditorias, indice, d.cuentas, d.listaPickers, d.listaAuditores, d.delBono);
-  const { escrituras, avisos } = planMovimientos(
-    conAltas(d.movimientos, altas), props, cuentaEnHoja(d.documentos, altas));
-  return { altas, escrituras, avisos: [...avisosAltas, ...avisos], propuestas: props };
+  const props = propuestas(d.auditorias, indice, d.cuentas, d.listaPickers, d.listaAuditores, d.delBono,
+    indiceCorrecciones(d.correcciones ?? []));
+  const { escrituras, avisos, reemplazos } = planMovimientos(
+    conAltas(d.movimientos, altas), props, cuentaEnHoja(d.documentos, altas), opciones);
+  return { altas, escrituras, avisos: [...avisosAltas, ...avisos], propuestas: props, reemplazos };
 }
 
 /** La cuenta que muestra la hoja para cada referencia (columna E), contando las filas nuevas. */
@@ -635,9 +685,11 @@ export const PRIMER_DIA_DEL_BOTON = '2026-12-03';
 
 /** Una celda de J o K tal como la va a ver quien confirma. */
 export type CeldaVista =
-  | { estado: 'nuevo'; valor: string }          // la escribe el registro
-  | { estado: 'ya-estaba'; valor: string }      // ya tenía algo y no se toca
-  | { estado: 'pendiente'; motivo: string };    // queda vacía: la completa una persona
+  | { estado: 'nuevo'; valor: string; corregido?: boolean }   // la escribe el registro
+  | { estado: 'ya-estaba'; valor: string }                    // ya tenía algo y no se toca
+  | { estado: 'pendiente'; motivo: string }                   // queda vacía: la completa una persona
+  // ya tenía otro nombre y en la Planilla se corrigió: se cambia solo si se confirma
+  | { estado: 'reemplazo'; antes: string; valor: string; aplicado: boolean };
 
 export interface FilaVista {
   fila: number;
@@ -678,9 +730,13 @@ export function filasVista(plan: PlanAuditoria, d: DatosRegistro): FilaVista[] {
   const enMov = new Map(d.movimientos.map(m => [m.fila, m]));
   const cuentaDe = cuentaEnHoja(d.documentos, plan.altas);
 
+  const reemplazo = new Map(plan.reemplazos.map(r => [r.fila, r]));
   const celda = (fila: number, ref: string, col: 'J' | 'K', previo: string): CeldaVista => {
+    const r = col === 'K' ? reemplazo.get(fila) : undefined;
+    if (r) return { estado: 'reemplazo', antes: r.antes, valor: r.despues, aplicado: escrita.has(`${fila}|K`) };
     const v = escrita.get(`${fila}|${col}`);
-    if (v !== undefined) return { estado: 'nuevo', valor: v };
+    const k = plan.propuestas.get(ref)?.K;
+    if (v !== undefined) return { estado: 'nuevo', valor: v, ...(col === 'K' && k && 'nombre' in k && k.corregido ? { corregido: true } : {}) };
     if (previo.trim()) return { estado: 'ya-estaba', valor: previo };
     return { estado: 'pendiente', motivo: pendiente.get(`${ref}|${col}`) ?? 'sin dato' };
   };
@@ -697,7 +753,7 @@ export function filasVista(plan: PlanAuditoria, d: DatosRegistro): FilaVista[] {
   // Las ya cargadas: solo las del rango (tienen propuesta) que no están completas.
   for (const m of d.movimientos) {
     if (nuevas.has(m.fila) || !plan.propuestas.has(m.ref)) continue;
-    if (m.J.trim() && m.K.trim()) continue;
+    if (m.J.trim() && m.K.trim() && !reemplazo.has(m.fila)) continue;
     const o = origen.get(m.ref) ?? '';
     out.push({
       fila: m.fila, ref: m.ref, nueva: false, cuenta: cuentaDe.get(m.ref) ?? '',

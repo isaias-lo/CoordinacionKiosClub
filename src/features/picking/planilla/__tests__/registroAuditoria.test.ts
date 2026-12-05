@@ -354,3 +354,52 @@ describe('filasVista', () => {
     expect(PRIMER_DIA_DEL_BOTON).toBe('2026-12-03');
   });
 });
+
+describe('auditor corregido en la Planilla', () => {
+  const ix = indiceOlas(olas('2026-12-02', [['43CUR', 'COMIDA', 'Madeley Rivas', 'Inventario']]));
+  it('la corrección le gana al dueño y a la pista de olas, con la grafía de la lista', () => {
+    expect(auditorDe(aud({ cuenta: 'Inventario' }), ix, cuentas, listaB, delBono, 'Josué Suazo'))
+      .toEqual({ nombre: 'JOSUE SUAZO', corregido: true });
+  });
+  it('si lo elegido no está en la lista, queda pendiente con el motivo', () => {
+    const r = auditorDe(aud({ cuenta: 'Inventario' }), ix, cuentas, listaB, delBono, 'Madeley Rivas');
+    expect('motivo' in r && r.motivo).toMatch(/elegido en la Planilla, no está en la lista/);
+  });
+
+  const datosCorr = (movK: string) => ({
+    auditorias: [aud({ ref: '99REC/DT/1', cuenta: 'Inventario', origin: 'AUDITORIA Abastecimiento Aseo 43CUR 02/12/2026' })],
+    documentos: [{ fila: 10, ref: '99REC/DT/1', cuenta: 'Inventario' }], cola: cola(),
+    movimientos: [{ fila: 10, ref: '99REC/DT/1', J: 'YA', K: movK }],
+    olas: [], cuentas, listaPickers: listaA, listaAuditores: listaB, delBono,
+    correcciones: [{ fecha: '2026-12-02', cod: '43CUR', seccion: 'Aseo' as const, cuenta: 'Inventario', persona: 'Josué Suazo' }],
+  });
+  it('sobre una K vacía, escribe el corregido', () => {
+    const plan = armarPlan(datosCorr(''), '2026-12-03');
+    expect(plan.escrituras).toEqual([{ fila: 10, columna: 'K', valor: 'JOSUE SUAZO', ref: '99REC/DT/1' }]);
+    expect(plan.reemplazos).toEqual([]);
+    const v = filasVista(plan, datosCorr(''));
+    expect(v[0].K).toEqual({ estado: 'nuevo', valor: 'JOSUE SUAZO', corregido: true });
+  });
+  it('sobre una K con otro nombre, NO lo cambia sin permiso: lo ofrece', () => {
+    const d = datosCorr('BRYAN MONTECINOS');
+    const plan = armarPlan(d, '2026-12-03');
+    expect(plan.escrituras).toEqual([]);
+    expect(plan.reemplazos).toEqual([{ fila: 10, ref: '99REC/DT/1', antes: 'BRYAN MONTECINOS', despues: 'JOSUE SUAZO' }]);
+    expect(filasVista(plan, d)[0].K).toEqual({ estado: 'reemplazo', antes: 'BRYAN MONTECINOS', valor: 'JOSUE SUAZO', aplicado: false });
+  });
+  it('con «reemplazar», lo cambia', () => {
+    const plan = armarPlan(datosCorr('BRYAN MONTECINOS'), '2026-12-03', { reemplazar: true });
+    expect(plan.escrituras).toEqual([{ fila: 10, columna: 'K', valor: 'JOSUE SUAZO', ref: '99REC/DT/1' }]);
+  });
+  it('si la hoja ya dice lo mismo (con otra grafía), no hay nada que reemplazar', () => {
+    const plan = armarPlan(datosCorr('JOSUÉ  SUAZO'), '2026-12-03', { reemplazar: true });
+    expect(plan.reemplazos).toEqual([]);
+    expect(plan.escrituras).toEqual([]);
+  });
+  it('sin corrección, una K escrita no se toca nunca, ni con «reemplazar»', () => {
+    const d = { ...datosCorr('ALGUIEN'), correcciones: [] };
+    const plan = armarPlan(d, '2026-12-03', { reemplazar: true });
+    expect(plan.reemplazos).toEqual([]);
+    expect(plan.escrituras).toEqual([]);
+  });
+});
