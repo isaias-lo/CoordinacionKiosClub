@@ -14,21 +14,26 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, MoreHorizontal, X } from 'lucide-react';
 import { PASOS_DIA, type Banda, type SeccionEnrutador } from '../utils/bandaEnrutador';
+import { TIPOS_DESPACHO, esDespacho, pestanaDe, destinoPestana, type TipoDespacho } from '../utils/despachoUnificado';
 import { CampanaAvisos } from '@/components/campana/CampanaAvisos';
 
-/** Pestañas y su color, como en el diseño. */
+/** Pestañas y su color, como en el diseño. Despacho junta Seco, Congelados y 2ª vuelta desde el
+ *  1 dic 2026: se eligen con el selector de abajo (ver `utils/despachoUnificado.ts`). */
 export const PESTANAS: { id: SeccionEnrutador; texto: string; color: string }[] = [
   { id: 'drag',  texto: 'Despacho',   color: '#1B2A6B' },
-  { id: 'cong',  texto: 'Congelados', color: '#0E7490' },
-  { id: 'v2',    texto: '2ª vuelta',  color: '#5B21B6' },
   { id: 'flota', texto: 'Flota',      color: '#1B2A6B' },
   { id: 'plan',  texto: 'Plan',       color: '#0F766E' },
   { id: 'cal',   texto: 'Calendario', color: '#B45309' },
 ];
 
+/** El color del tablero abierto: cada tipo de Despacho conserva el que tenía su pestaña. */
 export function colorDe(modo: string): string {
-  return PESTANAS.find(p => p.id === modo)?.color ?? '#1B2A6B';
+  return TIPOS_DESPACHO.find(t => t.id === modo)?.color
+    ?? PESTANAS.find(p => p.id === modo)?.color ?? '#1B2A6B';
 }
+
+/** Un tipo del selector de Despacho, con lo que le falta. */
+export interface TipoEnSelector { id: TipoDespacho; detalle: string; badge?: number }
 
 interface Props {
   /** «lunes 6 oct» */
@@ -49,11 +54,17 @@ interface Props {
   cabecera?: { etiqueta: string; fecha: string; nota?: string };
   /** Algo propio de la pestaña a la izquierda de la banda, donde otras muestran los pasos. */
   bandaInicio?: ReactNode;
+  /** [Despacho unificado] Lo que falta en Seco, Congelados y 2ª vuelta, para el selector. */
+  tipos?: TipoEnSelector[];
+  /** El último tablero de Despacho que se abrió: a ese vuelve la pestaña desde Flota/Plan/Calendario. */
+  ultimoTipo?: TipoDespacho;
+  /** El botón «Ver mapa». Sin esto (teléfono, donde el mapa vive en el menú) no se dibuja. */
+  mapa?: { abierto: boolean; onAlternar: () => void };
 }
 
 export default function MarcoEnrutador({
   armado, sale, modo, onModo, pestanaBloqueada, pendientesBacklog, banda, onAccion, esMovil, menu,
-  cabecera, bandaInicio,
+  cabecera, bandaInicio, tipos, ultimoTipo = 'drag', mapa,
 }: Props) {
   const [menuAbierto, setMenuAbierto] = useState(false);
   const color = colorDe(modo);
@@ -114,19 +125,22 @@ export default function MarcoEnrutador({
       <nav ref={navRef} aria-label="Secciones del Enrutador"
         className="bg-white border-b border-black/[0.09] flex items-stretch gap-1 px-2 md:px-4 h-[46px] overflow-x-auto [scrollbar-width:none]">
         {PESTANAS.map(p => {
-          const activa = modo === p.id;
-          const bloqueada = pestanaBloqueada?.(p.id) ?? false;
+          const activa = pestanaDe(modo) === p.id;
+          // La pestaña abierta nunca se apaga: el bloqueo de «Despacho» con resultados calculados
+          // es del tablero Seco, y se aplica en el selector de abajo.
+          const bloqueada = !activa && (pestanaBloqueada?.(p.id) ?? false);
+          const colorP = activa ? colorDe(modo) : p.color;
           return (
             <button key={p.id} type="button" disabled={bloqueada}
-              onClick={() => onModo(p.id)}
+              onClick={() => onModo(destinoPestana(p.id, modo, ultimoTipo) as SeccionEnrutador)}
               aria-current={activa ? 'page' : undefined}
               className={`flex-shrink-0 px-3 md:px-3.5 flex items-center gap-1.5 text-apoyo border-b-[3px] -mb-px whitespace-nowrap transition-colors disabled:opacity-40 disabled:cursor-default ${
                 activa ? 'font-bold' : 'font-semibold text-kmuted border-transparent hover:text-ktext'}`}
-              style={activa ? { color: p.color, borderBottomColor: p.color } : undefined}>
+              style={activa ? { color: colorP, borderBottomColor: colorP } : undefined}>
               {p.texto}
-              {p.id === 'v2' && pendientesBacklog > 0 && (
+              {p.id === 'drag' && !activa && pendientesBacklog > 0 && (
                 <span className="text-rotulo font-bold bg-purple-100 text-purple-800 rounded-full px-1.5"
-                  aria-label={`${pendientesBacklog} pendientes de días anteriores`}>
+                  aria-label={`${pendientesBacklog} pendientes de 2ª vuelta`}>
                   {pendientesBacklog}
                 </span>
               )}
@@ -134,6 +148,42 @@ export default function MarcoEnrutador({
           );
         })}
       </nav>
+
+      {/* 2b. [Despacho unificado] Seco · Congelados · 2ª vuelta, cada uno con lo que le falta. Son
+          tres tableros con su propio estado; esto solo elige cuál se ve. */}
+      {esDespacho(modo) && tipos && (
+        <div className="bg-white border-b border-black/[0.09] px-3 md:px-5 py-2 flex items-center gap-3">
+          <div className="flex bg-kbg rounded-[12px] p-[3px] gap-[3px] min-w-0 overflow-x-auto [scrollbar-width:none]" role="group" aria-label="Tipo de carga">
+            {TIPOS_DESPACHO.map(t => {
+              const info = tipos.find(x => x.id === t.id);
+              const on = modo === t.id || (t.id === 'drag' && modo === 'man');
+              const bloqueado = !on && (pestanaBloqueada?.(t.id) ?? false);
+              return (
+                <button key={t.id} type="button" aria-pressed={on} disabled={bloqueado}
+                  onClick={() => { if (!on) onModo(t.id); }}
+                  className={`flex-shrink-0 text-left rounded-[9px] px-3.5 min-h-[48px] py-1 leading-tight transition-colors disabled:opacity-40 disabled:cursor-default ${
+                    on ? 'bg-white shadow-[0_1px_2px_rgba(20,30,60,0.14)]' : 'hover:bg-white/60'}`}>
+                  <span className="flex items-center gap-1.5 text-apoyo font-bold" style={{ color: on ? t.color : undefined }}>
+                    <span className={on ? '' : 'text-kmuted'}>{t.texto}</span>
+                    {!!info?.badge && (
+                      <span className="text-rotulo font-bold bg-purple-100 text-purple-800 rounded-full px-1.5">{info.badge}</span>
+                    )}
+                  </span>
+                  {info && <span className="block text-rotulo tracking-normal font-medium text-kmuted whitespace-nowrap">{info.detalle}</span>}
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex-1" />
+          {mapa && (
+            <button type="button" onClick={mapa.onAlternar} aria-pressed={mapa.abierto}
+              className={`flex-shrink-0 min-h-[44px] px-4 rounded-[11px] border text-apoyo font-bold transition-colors ${
+                mapa.abierto ? 'bg-knavy text-white border-knavy' : 'bg-white text-knavy border-black/[0.14] hover:border-knavy/40'}`}>
+              {mapa.abierto ? 'Ocultar mapa' : 'Ver mapa'}
+            </button>
+          )}
+        </div>
+      )}
 
       {/* 3. La banda */}
       <section aria-live="polite"
