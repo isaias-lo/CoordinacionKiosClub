@@ -49,6 +49,9 @@ import { CuadroQuienLoHizo, type PedidoQuien } from './CuadroQuienLoHizo';
 import { usePersonasDisponibles } from '../ajustes/PersonasContext';
 import type { Elegible } from '../ajustes/personasPicking';
 import { CuadroAuditoria, type RespuestaAuditoria } from './CuadroAuditoria';
+import { CuadroQuienAudito, type PedidoAuditor } from './CuadroQuienAudito';
+import { auditaronEnElDia, celdasDeLaCuenta, conAuditoresCorregidos, type CorreccionAuditor }
+  from '../planilla/correccionAuditor';
 import { PRIMER_DIA_DEL_BOTON } from '../planilla/registroAuditoria';
 
 export interface PlanillaTabProps {
@@ -103,6 +106,9 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
   const listaPersonas = usePersonasDisponibles()?.lista ?? SIN_PERSONAS;
   // La celda a la que se le está eligiendo quién lo hizo. `null` = no hay cuadro abierto.
   const [eligiendo, setEligiendo] = useState<PedidoQuien | null>(null);
+  // «¿Quién auditó?»: las correcciones del auditor hechas en la Planilla y el cuadro abierto.
+  const [correccionesAud, setCorreccionesAud] = useState<CorreccionAuditor[]>([]);
+  const [pidiendoAuditor, setPidiendoAuditor] = useState<PedidoAuditor | null>(null);
   // El registro en «Abastecimiento por Olas». `null` = el cuadro está cerrado.
   const [registro, setRegistro] = useState<RespuestaOlas | null>(null);
   const [consultandoOlas, setConsultandoOlas] = useState(false);
@@ -115,6 +121,9 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
   const [audDesde, setAudDesde] = useState(hoy);
   const [audHasta, setAudHasta] = useState(hoy);
   const [audRevisado, setAudRevisado] = useState('');
+  // Cambiar también los auditores corregidos sobre celdas que ya tenían otro nombre. Arranca
+  // apagado cada vez: es un permiso explícito, no una preferencia.
+  const [audReemplazar, setAudReemplazar] = useState(false);
   // El buscador y las zonas elegidas. `zonas` vacío = todas (ver `filtrarPlanilla`).
   const [texto, setTexto] = useState('');
   const [zonas, setZonas] = useState<ReadonlySet<ZonaPlanilla>>(() => new Set());
@@ -165,8 +174,22 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
   // La carga es una función aparte para poder repetirla: la hoja se mira todo el día y los
   // movimientos se van asignando y validando mientras tanto. Sin esto, una celda que ya tiene
   // picker seguía diciendo «sin asignar» hasta recargar la página entera.
+  // Las correcciones del auditor de los días que muestra la Planilla. Aparte de `cargar` para poder
+  // releerlas solas después de guardar una, sin volver a pedirle el día entero a Odoo. Si fallan,
+  // la Planilla sigue con lo que dice Odoo.
+  const cargarCorreccionesAud = useCallback(async () => {
+    if (!claveFechas) return;
+    const dias = claveFechas.split(',').sort();
+    try {
+      const r = await fetch(`/api/planilla-auditor?desde=${dias[0]}&hasta=${dias[dias.length - 1]}`);
+      const j = await r.json().catch(() => null) as { ok?: boolean; correcciones?: CorreccionAuditor[] } | null;
+      if (j?.ok) setCorreccionesAud(j.correcciones ?? []);
+    } catch { /* sin correcciones: queda lo de Odoo */ }
+  }, [claveFechas]);
+
   const cargar = useCallback(async () => {
     if (!claveFechas) { setCrudos([]); return; }
+    void cargarCorreccionesAud();
     const fechas = claveFechas.split(',');
     const vivo = true;
     setCargando(true);
@@ -239,7 +262,7 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
         setCargando(false);
       }
     }
-  }, [claveFechas, fecha]);
+  }, [claveFechas, fecha, cargarCorreccionesAud]);
 
   // Primera carga, y después cada 3 minutos — la MISMA cadencia que ya usa el resto de Picking
   // (`AUTO_REFRESH_MS`). No le agrega carga a Odoo: `getDayPickings` tiene caché de 30 s y dedup
@@ -351,9 +374,30 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
 
   // Quién auditó cada celda. Se empareja por tienda, sección y FECHA DEL ORIGEN: una auditoría
   // se cierra cuando se cierra, y la del 17 puede quedar registrada el 18. Ver `auditores.ts`.
-  const auditores = useMemo(
+  const auditoresOdoo = useMemo(
     () => auditoresPorCelda(auditorias, nombres, diaPorTienda),
     [auditorias, nombres, diaPorTienda]);
+  // Con lo corregido en «¿Quién auditó?» encima. Es ESTE mapa el que va a la tabla y a la hoja
+  // impresa: la corrección tiene que verse en los dos lados igual.
+  const auditores = useMemo(
+    () => conAuditoresCorregidos(auditoresOdoo, correccionesAud, cod => diaPorTienda.get(cod) ?? fecha),
+    [auditoresOdoo, correccionesAud, diaPorTienda, fecha]);
+
+  const abrirAuditor = useCallback((cod: string, seccion: SeccionPlanilla, a: AuditorCelda) => {
+    const dia = diaPorTienda.get(cod) ?? fecha;
+    // «También en las otras»: las celdas de esa cuenta en el MISMO día. Una apertura puede tener
+    // otro día, y la corrección se guarda con uno solo.
+    const otras = celdasDeLaCuenta(auditores, a.cuenta)
+      .filter(c => !(c.cod === cod && c.seccion === seccion) && (diaPorTienda.get(c.cod) ?? fecha) === dia);
+    setPidiendoAuditor({
+      fecha: dia, cod, seccion, cuenta: a.cuenta, hora: a.hora,
+      dueno: a.nombreOdoo ?? a.nombre, actual: a.nombre, corregido: !!a.corregido, otras,
+    });
+  }, [auditores, diaPorTienda, fecha]);
+  const auditaronHoy = useMemo(() => auditaronEnElDia(auditores), [auditores]);
+  const todasLasPersonas = useMemo(
+    () => [...listaPersonas.map(p => p.nombre), ...Object.values(nombres)].filter(n => n.trim()),
+    [listaPersonas, nombres]);
 
   const planillaCompleta = useMemo(() => armarPlanilla(movimientos, tiendas), [movimientos, tiendas]);
 
@@ -474,13 +518,13 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
   // «Registrar auditoría». Igual que olas: la vista previa y la escritura son la misma llamada con
   // `confirmar` distinto. A diferencia de olas, no se manda nada de la pantalla: el servidor saca
   // todo de Odoo, de la planilla y del registro de olas (ver `api/planilla-auditoria`).
-  const llamarAuditoria = useCallback(async (confirmar: boolean, desde: string, hasta: string) => {
+  const llamarAuditoria = useCallback(async (confirmar: boolean, desde: string, hasta: string, reemplazar = false) => {
     setConsultandoAud(true);
     if (!confirmar) setRespAud(null);
     try {
       const r = await fetch('/api/planilla-auditoria', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ desde, hasta, confirmar }),
+        body: JSON.stringify({ desde, hasta, confirmar, reemplazar: confirmar && reemplazar }),
       });
       const j = await r.json().catch(() => null) as RespuestaAuditoria | null;
       setRespAud(j ?? { ok: false, error: 'No se pudo hablar con el servidor' });
@@ -496,7 +540,7 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
   // con él —eso se completa a mano—, así que arranca en ese primer día.
   const abrirAuditoria = useCallback(() => {
     const d = fecha < PRIMER_DIA_DEL_BOTON ? PRIMER_DIA_DEL_BOTON : fecha;
-    setAudDesde(d); setAudHasta(d); setAbiertoAud(true);
+    setAudDesde(d); setAudHasta(d); setAbiertoAud(true); setAudReemplazar(false);
     void llamarAuditoria(false, d, d);
   }, [fecha, llamarAuditoria]);
 
@@ -803,6 +847,7 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
           )
           : vista === 'planilla'
             ? <TablaPlanilla planilla={planilla} auditores={auditores} onCorregir={abrirCorreccion} ahora={ahora}
+                            onCorregirAuditor={abrirAuditor}
                             extras={extras.porTienda} fueraDelDia={extras.fueraDelDia}
                             onCorregirExtra={abrirCorreccionExtra} />
             : <TablaDetalle movimientos={delDia} onCorregir={abrirCorreccion} />}
@@ -843,7 +888,20 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
           onHasta={setAudHasta}
           onRevisar={() => void llamarAuditoria(false, audDesde, audHasta)}
           onCerrar={() => { setAbiertoAud(false); setRespAud(null); }}
-          onConfirmar={() => void llamarAuditoria(true, audDesde, audHasta)}
+          onConfirmar={() => void llamarAuditoria(true, audDesde, audHasta, audReemplazar)}
+          reemplazar={audReemplazar}
+          onReemplazar={setAudReemplazar}
+        />,
+        document.body,
+      )}
+
+      {montado && pidiendoAuditor && createPortal(
+        <CuadroQuienAudito
+          pedido={pidiendoAuditor}
+          auditaronHoy={auditaronHoy}
+          todas={todasLasPersonas}
+          onCerrar={() => setPidiendoAuditor(null)}
+          onGuardado={() => void cargarCorreccionesAud()}
         />,
         document.body,
       )}
@@ -951,8 +1009,10 @@ function BarraAvance({ a }: { a: AvanceAsignacion }) {
 }
 
 /** La matriz: una fila por tienda; una celda con varios movimientos los apila. */
-function TablaPlanilla({ planilla, auditores, onCorregir, ahora, extras, fueraDelDia, onCorregirExtra }: {
+function TablaPlanilla({ planilla, auditores, onCorregir, onCorregirAuditor, ahora, extras, fueraDelDia, onCorregirExtra }: {
   planilla: Planilla;
+  /** Abre «¿Quién auditó?» para una auditoría de la celda. */
+  onCorregirAuditor: (cod: string, seccion: SeccionPlanilla, a: AuditorCelda) => void;
   /** `cod|seccion` → quién auditó esa celda. Ver `planilla/auditores.ts`. */
   auditores: ReadonlyMap<string, AuditorCelda[]>;
   onCorregir: (celda: CeldaPlanilla, cod: string, seccion: SeccionPlanilla) => void;
@@ -1036,7 +1096,8 @@ function TablaPlanilla({ planilla, auditores, onCorregir, ahora, extras, fueraDe
                     </td>
                     <td className={clase} style={TD_SEC}>
                       <CeldaAuditor quienes={quienes}
-                        cuentasDelPicker={celda.map(x => x.cuenta ?? '').filter(Boolean)} />
+                        cuentasDelPicker={celda.map(x => x.cuenta ?? '').filter(Boolean)}
+                        onCorregir={a => onCorregirAuditor(f.cod, s, a)} />
                     </td>
                     </Fragment>
                   );
@@ -1224,9 +1285,11 @@ function BloqueFueraDelDia({ extras, onCorregir }: {
  * El cartel ámbar cuando el auditor es la misma cuenta que pickeó NO es un error del sistema:
  * pasa poco y puede pasar. Solo conviene que se vea.
  */
-function CeldaAuditor({ quienes, cuentasDelPicker }: {
+function CeldaAuditor({ quienes, cuentasDelPicker, onCorregir }: {
   quienes: readonly AuditorCelda[];
   cuentasDelPicker: readonly string[];
+  /** «¿Quién auditó?»: el nombre se toca igual que el del picker. */
+  onCorregir: (a: AuditorCelda) => void;
 }) {
   if (quienes.length === 0) return <span style={{ color: '#CBD5E1' }}>·</span>;
   return (
@@ -1235,11 +1298,27 @@ function CeldaAuditor({ quienes, cuentasDelPicker }: {
         const solo = seAuditoSolo(cuentasDelPicker, a);
         return (
           <div key={a.cuenta} style={{ display: 'grid', gap: 1 }}>
-            <span style={{ color: solo ? '#B45309' : '#6D28D9', fontSize: 12.5 }}>{a.nombre}</span>
-            {a.hora && (
-              <span style={{ color: '#94A3B8', fontSize: 11,
-                             fontVariantNumeric: 'tabular-nums' }}>{a.hora}</span>
-            )}
+            {/* La cuenta va debajo, al lado de la hora: es lo que dice Odoo, y cuando el nombre
+                está corregido es lo único que muestra de quién era la cuenta. */}
+            <button type="button" className="pk-pick" onClick={() => onCorregir(a)}
+                    title={a.corregido ? `Corregido en la Planilla. Odoo dice ${a.nombreOdoo}. Tocar para cambiar.`
+                                       : 'Tocar para elegir quién auditó'}
+                    style={{ font: 'inherit', cursor: 'pointer', textAlign: 'left', justifySelf: 'start',
+                             padding: '1px 5px', marginLeft: -5, borderRadius: 5, fontSize: 12.5,
+                             border: a.corregido ? '1px dashed #C7D2FE' : '1px dashed transparent',
+                             background: a.corregido ? '#EEF2FF' : 'transparent',
+                             color: a.corregido ? '#3730A3' : solo ? '#B45309' : '#6D28D9',
+                             fontWeight: a.corregido ? 700 : 400 }}>
+              {a.nombre || a.cuenta}
+              {a.corregido && (
+                <span style={{ marginLeft: 6, fontSize: 9.5, fontWeight: 700, letterSpacing: '0.04em',
+                               textTransform: 'uppercase', color: '#3730A3', background: '#fff',
+                               border: '1px solid #C7D2FE', borderRadius: 4, padding: '0 4px' }}>corregido</span>
+              )}
+            </button>
+            <span style={{ color: '#94A3B8', fontSize: 11, fontVariantNumeric: 'tabular-nums' }}>
+              {a.cuenta}{a.hora ? ` · ${a.hora}` : ''}
+            </span>
             {solo && (
               <span style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: '0.04em',
                              textTransform: 'uppercase', color: '#B45309', background: '#FEF3C7',

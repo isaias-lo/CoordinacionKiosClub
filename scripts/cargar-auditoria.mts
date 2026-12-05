@@ -44,7 +44,15 @@ const cuentas = (filas ?? []).map(f => ({
   nombre_olas: f.nombre_olas ?? null, nombre_auditoria: f.nombre_auditoria ?? null,
 }));
 
-const datos = await leerDatos(desde, hasta, cuentas);
+// Los auditores corregidos en la Planilla, igual que la ruta: un solo camino.
+const { data: corr, error: eCorr } = await sb.from('auditoria_correcciones')
+  .select('fecha, cod, seccion, cuenta, persona').gte('fecha', desde).lte('fecha', hasta);
+if (eCorr) console.error('No se pudieron leer las correcciones (sigo sin ellas):', eCorr.message);
+const correcciones = (eCorr ? [] : corr ?? []).map(c => ({
+  fecha: String(c.fecha), cod: String(c.cod), seccion: c.seccion, cuenta: String(c.cuenta), persona: String(c.persona),
+}));
+
+const datos = await leerDatos(desde, hasta, cuentas, correcciones);
 const plan = armarPlan(datos, fechaChile());
 
 const porTipo = (t: string) => plan.avisos.filter(a => a.tipo === t).length;

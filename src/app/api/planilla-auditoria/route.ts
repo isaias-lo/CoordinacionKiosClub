@@ -38,7 +38,7 @@ export async function POST(request: NextRequest) {
   const actor = await verifyActor(request);
   if (!actor) return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
 
-  let body: { desde?: unknown; hasta?: unknown; confirmar?: unknown };
+  let body: { desde?: unknown; hasta?: unknown; confirmar?: unknown; reemplazar?: unknown };
   try { body = await request.json(); } catch {
     return NextResponse.json({ error: 'Cuerpo inválido' }, { status: 400 });
   }
@@ -72,16 +72,29 @@ export async function POST(request: NextRequest) {
     nombre_auditoria: f.nombre_auditoria ?? null,
   }));
 
+  // Los auditores corregidos en la Planilla («¿Quién auditó?»). Si no se pueden leer, el registro
+  // sigue con lo de Odoo: es lo que pasaba antes de que existieran, no un dato inventado.
+  const { data: corr, error: eCorr } = await sb.from('auditoria_correcciones')
+    .select('fecha, cod, seccion, cuenta, persona').gte('fecha', desde).lte('fecha', hasta);
+  if (eCorr) console.error('[planilla-auditoria] correcciones', eCorr);
+  const correcciones = (eCorr ? [] : corr ?? []).map(c => ({
+    fecha: String(c.fecha), cod: String(c.cod), seccion: c.seccion, cuenta: String(c.cuenta), persona: String(c.persona),
+  }));
+  // Reemplazar una K que ya tenía otro nombre solo con el visto bueno explícito de la vista previa
+  // (decisión del 04/12/2026). Sin `reemplazar`, esas celdas salen en `reemplazos` y no se tocan.
+  const opciones = { reemplazar: body.reemplazar === true };
+
   let datos;
   try {
-    datos = await leerDatos(desde, hasta, cuentas);
+    datos = await leerDatos(desde, hasta, cuentas, correcciones);
   } catch (e) {
     console.error('[planilla-auditoria] leer', e);
     return NextResponse.json({ error: 'No se pudo leer Odoo o la planilla de auditoría' }, { status: 502 });
   }
-  const plan = armarPlan(datos, fechaChile());
+  const plan = armarPlan(datos, fechaChile(), opciones);
   const resumen = (p: typeof plan) => ({
     altas: p.altas, escrituras: p.escrituras, avisos: p.avisos, filas: filasVista(p, datos),
+    reemplazos: p.reemplazos,
     cuenta: { auditorias: datos.auditorias.length, filasNuevas: p.altas.length,
               pickers: p.escrituras.filter(e => e.columna === 'J').length,
               auditores: p.escrituras.filter(e => e.columna === 'K').length },
@@ -92,7 +105,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const r = await escribirPlan(datos, plan);
+    const r = await escribirPlan(datos, plan, opciones);
     console.log(`[planilla-auditoria] ${actor.name} registró ${desde}→${hasta}: ` +
                 `${r.celdasDocumentos} celdas en DOCUMENTOS, ${r.celdasMovimientos} en MOVIMIENTOS`);
     if (r.noCalzan.length) {

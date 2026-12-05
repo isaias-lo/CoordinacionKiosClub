@@ -54,6 +54,10 @@ export interface AuditorCelda {
   cuenta: string;
   /** Hora de validación, `HH:MM`. La auditoría no tiene hora de asignación: no hay lapso. */
   hora: string | null;
+  /** `true` si alguien eligió en la Planilla quién auditó: ver `correccionAuditor.ts`. */
+  corregido?: boolean;
+  /** Con `corregido`, el nombre que decía Odoo antes de corregir (el dueño de la cuenta). */
+  nombreOdoo?: string;
 }
 
 /** La llave de una celda de la planilla. */

@@ -23,6 +23,8 @@ export interface RespuestaAuditoria {
   altas?: Array<{ fila: number; C: string }>;
   avisos?: Array<{ tipo: string; ref?: string; detalle: string }>;
   filas?: FilaVista[];
+  /** Auditores corregidos en la Planilla sobre celdas que ya tenían otro nombre en la hoja. */
+  reemplazos?: Array<{ fila: number; ref: string; antes: string; despues: string }>;
   cuenta?: { auditorias: number; filasNuevas: number; pickers: number; auditores: number };
   celdas?: { documentos: number; movimientos: number };
 }
@@ -49,8 +51,8 @@ function agrupar(r: RespuestaAuditoria) {
 const AVISOS_DE_FILA = new Set(['sin-picker', 'sin-auditor']);
 
 export function CuadroAuditoria({
-  r, desde, hasta, minimo, maximo, trabajando, cambiado,
-  onDesde, onHasta, onRevisar, onCerrar, onConfirmar,
+  r, desde, hasta, minimo, maximo, trabajando, cambiado, reemplazar,
+  onDesde, onHasta, onRevisar, onCerrar, onConfirmar, onReemplazar,
 }: {
   r: RespuestaAuditoria | null;
   desde: string;
@@ -66,6 +68,9 @@ export function CuadroAuditoria({
   onRevisar: () => void;
   onCerrar: () => void;
   onConfirmar: () => void;
+  /** Cambiar también las celdas que ya tenían otro nombre (decisión del 04/12/2026: solo si se marca). */
+  reemplazar: boolean;
+  onReemplazar: (v: boolean) => void;
 }) {
   useEffect(() => {
     const alTecla = (e: KeyboardEvent) => { if (e.key === 'Escape') onCerrar(); };
@@ -81,13 +86,18 @@ export function CuadroAuditoria({
   const nuevas = r?.altas?.length ?? 0;
   const pickers = r?.cuenta?.pickers ?? 0;
   const auditores = r?.cuenta?.auditores ?? 0;
+  const reemplazos = r?.reemplazos ?? [];
+  const aCambiar = !escrito && reemplazar ? reemplazos.length : 0;
   const nombres = pickers + auditores;
   const altas = r?.altas ?? [];
   const tramo = altas.length ? `${altas[0].fila} a ${altas[altas.length - 1].fila}` : '';
 
-  const confirmar = nuevas > 0
+  const base = nuevas > 0
     ? `Sí, agregar ${nuevas} ${nuevas === 1 ? 'fila' : 'filas'}${nombres ? ` y escribir ${nombres} ${nombres === 1 ? 'nombre' : 'nombres'}` : ''}`
-    : `Sí, escribir ${nombres} ${nombres === 1 ? 'nombre' : 'nombres'}`;
+    : nombres > 0 ? `Sí, escribir ${nombres} ${nombres === 1 ? 'nombre' : 'nombres'}` : '';
+  const confirmar = aCambiar > 0
+    ? (base ? `${base} y cambiar ${aCambiar}` : `Sí, cambiar ${aCambiar} ${aCambiar === 1 ? 'auditor' : 'auditores'}`)
+    : base;
 
   return (
     <div role="dialog" aria-modal="true" aria-label="Registrar auditorías en Auditorias_KIOSCLUB"
@@ -190,6 +200,25 @@ export function CuadroAuditoria({
               )}
             </div>
 
+            {/* Corregidos en la Planilla DESPUÉS de registrar: la hoja ya tiene otro nombre. Nunca se
+                cambian solos; hay que marcarlo acá (decisión del 04/12/2026). */}
+            {!escrito && reemplazos.length > 0 && (
+              <div style={{ ...CAJA, background: '#EEF2FF', borderColor: '#C7D2FE', color: '#3730A3' }}>
+                <strong>{reemplazos.length} {reemplazos.length === 1 ? 'auditor se corrigió' : 'auditores se corrigieron'} en la
+                Planilla</strong>, pero la hoja ya tiene otro nombre:
+                <ul style={{ margin: '4px 0 6px', paddingLeft: 18 }}>
+                  {reemplazos.map(x => (
+                    <li key={x.fila}>Fila {x.fila}: en la hoja dice «{x.antes}», en la Planilla «{x.despues}».</li>
+                  ))}
+                </ul>
+                <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontWeight: 600 }}>
+                  <input type="checkbox" checked={reemplazar} onChange={e => onReemplazar(e.target.checked)}
+                         style={{ marginTop: 4 }} />
+                  <span>Cambiarlos también al confirmar</span>
+                </label>
+              </div>
+            )}
+
             {(r.filas?.length ?? 0) > 0 && (
               <div style={{ overflow: 'auto', maxHeight: 340, border: '1px solid #E2E8F0', borderRadius: 10 }}>
                 <table style={{ borderCollapse: 'collapse', width: '100%', fontSize: 12.5,
@@ -210,7 +239,8 @@ export function CuadroAuditoria({
                         <td style={TD}>{f.seccion}</td>
                         <td style={TD}>{f.cuenta}</td>
                         <td style={TD}><Celda c={f.J} /></td>
-                        <td style={TD}><Celda c={f.K} /></td>
+                        {/* La casilla de arriba decide si el reemplazo se aplica: se muestra ya así. */}
+                        <td style={TD}><Celda c={f.K.estado === 'reemplazo' ? { ...f.K, aplicado: reemplazar } : f.K} /></td>
                       </tr>
                     ))}
                   </tbody>
@@ -222,7 +252,7 @@ export function CuadroAuditoria({
 
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
           <button type="button" onClick={onCerrar} style={BTN_SEC}>{escrito ? 'Cerrar' : 'Cancelar'}</button>
-          {ok && !escrito && (nuevas > 0 || nombres > 0) && (
+          {ok && !escrito && (nuevas > 0 || nombres > 0 || aCambiar > 0) && (
             <button type="button" onClick={onConfirmar} disabled={trabajando || cambiado}
                     title={cambiado ? 'Cambiaste el rango: primero «Revisar»' : undefined}
                     style={{ ...BTN_PRI, opacity: trabajando || cambiado ? 0.5 : 1 }}>
@@ -236,8 +266,17 @@ export function CuadroAuditoria({
 }
 
 function Celda({ c }: { c: CeldaVista }) {
-  if (c.estado === 'nuevo') return <>{c.valor}</>;
+  if (c.estado === 'nuevo') return (
+    <>{c.valor}{c.corregido && <span style={TAG_CORR}>corregido en la Planilla</span>}</>
+  );
   if (c.estado === 'ya-estaba') return <span style={{ color: '#64748B' }}>{c.valor}</span>;
+  if (c.estado === 'reemplazo') return (
+    <span style={{ display: 'inline-flex', flexDirection: 'column', gap: 2 }}>
+      <span><span style={{ color: '#94A3B8', textDecoration: c.aplicado ? 'line-through' : 'none' }}>{c.antes}</span>
+        {' → '}<strong style={{ color: '#3730A3' }}>{c.valor}</strong></span>
+      <span style={{ fontSize: 11, color: '#64748B' }}>{c.aplicado ? 'se cambia' : 'corregido en la Planilla · no se cambia si no lo marcas'}</span>
+    </span>
+  );
   return (
     <span style={{ display: 'inline-flex', flexDirection: 'column', gap: 2, whiteSpace: 'normal', maxWidth: 230 }}>
       <span style={{ alignSelf: 'flex-start', fontSize: 11, fontWeight: 700, padding: '1px 8px', borderRadius: 99,
@@ -247,6 +286,8 @@ function Celda({ c }: { c: CeldaVista }) {
   );
 }
 
+const TAG_CORR = { marginLeft: 6, fontSize: 10, fontWeight: 700, color: '#3730A3', background: '#EEF2FF',
+                   border: '1px solid #C7D2FE', borderRadius: 4, padding: '0 5px', whiteSpace: 'nowrap' } as const;
 const CAJA = { padding: '11px 13px', borderRadius: 10, fontSize: 13, lineHeight: 1.6, border: '1px solid' } as const;
 const ETIQUETA = { display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11.5, fontWeight: 600, color: '#64748B' } as const;
 const ENTRADA = { fontFamily: 'inherit', fontSize: 13, padding: '6px 9px', border: '1.5px solid #CBD5E1', borderRadius: 8,
