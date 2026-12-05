@@ -91,8 +91,11 @@ export function PanelMantencion() {
   const sinPermiso = contexto && !contexto.veTodo;
 
   return (
-    <div className="min-h-full" style={{ background: 'var(--color-bg)', color: 'var(--color-text)' }}>
+    // El <main> del AppShell es `overflow-hidden`: cada pantalla trae su propio scroll. Con
+    // `min-h-full` el formulario quedaba cortado bajo las medidas y no se podía bajar (03/12/2026).
+    <div className="h-full overflow-y-auto" style={{ background: 'var(--color-bg)', color: 'var(--color-text)' }}>
       <PageHeader
+        className="sticky top-0 z-10"
         title="Mantención"
         subtitle="Panel del encargado"
         actions={(
