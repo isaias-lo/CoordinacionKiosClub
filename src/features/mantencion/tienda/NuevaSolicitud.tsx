@@ -150,8 +150,10 @@ export function NuevaSolicitud({ modo = 'tienda' }: { modo?: 'tienda' | 'whatsap
   };
 
   return (
-    <div className="min-h-full" style={{ background: 'var(--color-bg)' }}>
-      <PageHeader title={porWhatsapp ? 'Ingresar por WhatsApp' : 'Nueva solicitud'} backHref={volver} />
+    // El <main> del AppShell es `overflow-hidden`: cada pantalla trae su propio scroll. Con
+    // `min-h-full` el formulario quedaba cortado bajo las medidas y no se podía bajar (03/12/2026).
+    <div className="h-full overflow-y-auto" style={{ background: 'var(--color-bg)' }}>
+      <PageHeader className="sticky top-0 z-10" title={porWhatsapp ? 'Ingresar por WhatsApp' : 'Nueva solicitud'} backHref={volver} />
       <main className="mx-auto max-w-xl px-4 py-4 space-y-4" style={{ color: 'var(--color-text)' }}>
         <Tarjeta className="space-y-2">
           <label htmlFor="mant-tienda" className="block font-semibold">Tienda</label>

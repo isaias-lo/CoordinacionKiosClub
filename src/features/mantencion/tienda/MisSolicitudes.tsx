@@ -91,8 +91,11 @@ export function MisSolicitudes() {
   const sinTiendas = contexto !== null && tiendas.length === 0;
 
   return (
-    <div className="min-h-full" style={{ background: 'var(--color-bg)' }}>
+    // El <main> del AppShell es `overflow-hidden`: cada pantalla trae su propio scroll. Con
+    // `min-h-full` el formulario quedaba cortado bajo las medidas y no se podía bajar (03/12/2026).
+    <div className="h-full overflow-y-auto" style={{ background: 'var(--color-bg)' }}>
       <PageHeader
+        className="sticky top-0 z-10"
         title="Mantención"
         subtitle={tiendas.length ? `${tiendas.length} ${tiendas.length === 1 ? 'tienda' : 'tiendas'} a cargo` : 'Solicitudes de tienda'}
       />
