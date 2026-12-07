@@ -124,6 +124,8 @@ export interface PickerStatRow {
    *  Opcional porque las filas guardadas antes de que existiera no la traen; para esas,
    *  `skuPorHora` la saca del tiempo por SKU. Ver `seguimiento/estadisticas.ts`. */
   lph?: number;
+  /** Es un apoyo de otra área, anotado en Picking o en la Planilla. Ver `seguimiento/anotado.ts`. */
+  apoyo?: boolean;
   /** Unidades contadas como la hoja del bono: cada pack cerrado vale 1. Solo vienen cuando se
    *  pidieron con `conPacks`. Ver `seguimiento/unidadesComoLaHoja.ts`. */
   unidadesHoja?: number;
@@ -196,3 +198,33 @@ export const CANONICAL_PICKER_KEYS = [
   'Jefferson Negrete',
 ];
 
+
+/**
+ * Un pedido de Odoo con a quién se le contó y cómo se supo: el desglose por persona de
+ * Estadísticas. Un pedido repartido aparece una vez por persona, con su `peso`. Ver
+ * `seguimiento/anotado.ts` y `seguimiento/atribucion.ts`.
+ */
+export interface PedidoDeEstadisticas {
+  /** El nombre en Odoo: «99REC/DT/158070». */
+  pedido: string;
+  /** El código de la tienda, o vacío si no se pudo resolver. */
+  cod: string;
+  /** Comida, Aseo, Hogar, Chocolates o Congelados; `null` en lo que no tiene sección (un agregado). */
+  seccion: string | null;
+  /** El `origin` de Odoo, tal cual: dice si fue un agregado, una apertura… */
+  origen: string;
+  cuenta: string;
+  lineas: number;
+  unidades: number;
+  /** Naive UTC, como los manda Odoo. */
+  asignadoEn: string | null;
+  validadoEn: string | null;
+  persona: string;
+  peso: number;
+  via: Via;
+  apoyo?: boolean;
+  /** Dónde, a qué hora y quién lo anotó. Solo con `via: 'anotado'`. */
+  anotado?: { en: 'picking' | 'planilla'; hora: string | null; por: string | null };
+  /** La fila de olas dice otra persona que lo anotado: para revisarlo. */
+  olasDice?: string;
+}

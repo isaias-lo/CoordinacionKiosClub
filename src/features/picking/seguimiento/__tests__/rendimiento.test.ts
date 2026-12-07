@@ -360,3 +360,15 @@ describe('rendimientoPorPicker: las unidades como la hoja del bono', () => {
     ]);
   });
 });
+
+describe('rendimientoPorPicker: la marca de apoyo', () => {
+  it('la fila dice APOYO cuando lo anotado era un apoyo de otra área', () => {
+    const { filas } = rendimientoPorPicker([op({ persona: 'Geraldine Guerra', apoyo: true })]);
+    expect(filas[0].apoyo).toBe(true);
+  });
+
+  it('sin apoyo, la fila no trae la marca', () => {
+    const { filas } = rendimientoPorPicker([op()]);
+    expect('apoyo' in filas[0]).toBe(false);
+  });
+});

@@ -207,3 +207,59 @@ describe('resumenAtribucion', () => {
     ])).toEqual({ registro: { movimientos: 1, unidades: 100 }, repartido: { movimientos: 1, unidades: 40 } });
   });
 });
+
+describe('atribuir: lo anotado en Picking o en la Planilla va primero', () => {
+  // 41ANA Comida, 02/11: el registro dice Maria Camila Gonzalez con Pickers 1.
+  const op = { cuenta: 'Pickers 1', dia: '2026-11-02', cod: '41ANA', seccion: 'Comida' as const };
+  const anotado = (persona: string, extra: Partial<{ apoyo: boolean; en: 'picking' | 'planilla' }> = {}) =>
+    ({ persona, apoyo: false, en: 'planilla' as const, hora: '13:55', por: 'Erick Arcila', ...extra });
+
+  it('lo anotado manda sobre la fila de olas, y la fila de olas se devuelve para compararla', () => {
+    const anotados = new Map([['2026-11-02|41ANA__pickers 1', anotado('Geraldine Guerra', { apoyo: true })]]);
+    expect(atribuir(op, IDX, dueno, anotados)).toEqual([{
+      persona: 'Geraldine Guerra', peso: 1, via: 'anotado', apoyo: true,
+      anotado: { en: 'planilla', hora: '13:55', por: 'Erick Arcila' },
+      filaDeOlas: 'Maria Camila Gonzalez',
+    }]);
+  });
+
+  it('HOY, sin registro, lo anotado le gana al dueño de la cuenta', () => {
+    const hoy = { cuenta: 'Control Interno', dia: '2026-12-04', cod: '20CTC', seccion: 'Hogar' as const };
+    const anotados = new Map([['2026-12-04|20CTC__control interno', anotado('Geraldine Guerra', { apoyo: true })]]);
+    const [a] = atribuir(hoy, IDX, () => 'Martin Villarroel', anotados);
+    expect(a.persona).toBe('Geraldine Guerra');
+    expect(a.via).toBe('anotado');
+    expect(a.filaDeOlas).toBeUndefined();
+  });
+
+  it('un agregado de una cuenta compartida va a quien se anotó, en vez de repartirse', () => {
+    // El 02/11 congelados repartía entre Joe y Haisemberg; con lo anotado para esa tienda, no.
+    const agregado = { cuenta: 'Mario Patiño', dia: '2026-11-02', cod: '17MAI', seccion: null };
+    const anotados = new Map([['2026-11-02|17MAI__mario patiño', anotado('Joe Idrovo', { en: 'picking' })]]);
+    expect(atribuir(agregado, IDX, dueno, anotados)).toMatchObject([{ persona: 'Joe Idrovo', peso: 1, via: 'anotado' }]);
+  });
+
+  it('busca también el día de validación, como el registro', () => {
+    const tarde = { ...op, dia: '2026-11-01', diaValidado: '2026-11-02' };
+    const anotados = new Map([['2026-11-02|41ANA__pickers 1', anotado('Israel Bustos')]]);
+    expect(atribuir(tarde, IDX, dueno, anotados)[0].persona).toBe('Israel Bustos');
+  });
+
+  it('sin tienda resuelta no hay tarjeta: se sigue por el registro', () => {
+    const sinTienda = { ...op, cod: '' };
+    const anotados = new Map([['2026-11-02|41ANA__pickers 1', anotado('Geraldine Guerra')]]);
+    expect(atribuir(sinTienda, IDX, dueno, anotados)[0].via).not.toBe('anotado');
+  });
+
+  it('lo anotado para otra cuenta u otra tienda no se aplica', () => {
+    const anotados = new Map([
+      ['2026-11-02|41ANA__pickers 12', anotado('Geraldine Guerra')],
+      ['2026-11-02|17MAI__pickers 1', anotado('Geraldine Guerra')],
+    ]);
+    expect(atribuir(op, IDX, dueno, anotados)).toEqual([{ persona: 'Maria Camila Gonzalez', peso: 1, via: 'registro' }]);
+  });
+
+  it('sin índice de lo anotado, todo queda como antes', () => {
+    expect(atribuir(op, IDX, dueno)).toEqual([{ persona: 'Maria Camila Gonzalez', peso: 1, via: 'registro' }]);
+  });
+});

@@ -1,8 +1,8 @@
 'use client';
 
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useRef } from 'react';
 import { RotateCcw, Printer, BarChart3 } from 'lucide-react';
-import type { PickerStatRow, StatsCache } from '../picking-types';
+import type { PedidoDeEstadisticas, PickerStatRow, StatsCache } from '../picking-types';
 import { periodoAnterior } from '../seguimiento/tendencia';
 import { STATS_CACHE_KEY } from '../picking-types';
 import { rangoDe, diaLocal } from '../seguimiento/estadisticas';
@@ -81,6 +81,9 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
     catch { return null; }
   });
   const [cache, setCache] = useState<StatsCache | null>(cacheInicial);
+  /** Los pedidos del período, para el desglose por persona: se piden recién al abrirlo y se guardan
+   *  por período. Ver `pedirPedidos`. */
+  const pedidosRef = useRef<{ clave: string; promesa: Promise<PedidoDeEstadisticas[]> } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error,   setError]   = useState<string | null>(null);
   const [sortKey, setSortKey] = useState<SortKey>('name');
@@ -134,6 +137,8 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
         sinMedir: data.sinMedir, truncado: data.truncado, unidadesDudosas: data.unidadesDudosas,
         porEspecialidad: data.porEspecialidad, registroOlas: data.registroOlas };
       setCache(newCache);
+      // Números nuevos: el desglose guardado ya no es el de esta tabla.
+      pedidosRef.current = null;
       localStorage.setItem(STATS_CACHE_KEY, JSON.stringify(newCache));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Error desconocido');
@@ -264,11 +269,33 @@ footer{margin-top:10px;font-size:10px;color:#999;text-align:right}
     win.document.close();
   }
 
+  // El desglose por persona: los pedidos del período con a quién se contó cada uno. Se pide recién
+  // al abrirlo —un mes son miles de pedidos y no hacen falta para mirar la tabla— y se guarda por
+  // período, así abrir a otra persona no lo vuelve a pedir. Un error no se guarda: se reintenta.
+  const pedirPedidos = useCallback((): Promise<PedidoDeEstadisticas[]> => {
+    const clave = `${dateFrom}|${dateTo}`;
+    if (pedidosRef.current?.clave === clave) return pedidosRef.current.promesa;
+    const promesa = fetch('/api/odoo', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'picking_stats_range', dateFrom, dateTo, detalle: true }),
+      signal: AbortSignal.timeout(90_000),
+    }).then(async r => {
+      const d = await r.json().catch(() => ({})) as { pedidos?: PedidoDeEstadisticas[]; error?: string };
+      if (!r.ok || d.error) throw new Error(d.error ?? `No se pudo traer el detalle (error ${r.status})`);
+      return d.pedidos ?? [];
+    });
+    promesa.catch(() => { if (pedidosRef.current?.clave === clave) pedidosRef.current = null; });
+    pedidosRef.current = { clave, promesa };
+    return promesa;
+  }, [dateFrom, dateTo]);
+
   // ─── Render ────────────────────────────────────────────────────────────────
 
   if (escritorio) {
     return (
       <VistaEstadisticas rows={sorted} rowsPrevio={previoFiltrado} onAbrirConfig={onAbrirConfig}
+        pedirPedidos={pedirPedidos}
         porEspecialidad={cache?.porEspecialidad}
         canonicalNames={canonicalNames} desde={dateFrom} hasta={dateTo}
         onPeriodo={(desde, hasta) => {

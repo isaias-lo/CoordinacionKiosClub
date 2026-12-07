@@ -80,6 +80,8 @@ export interface OperacionCruda {
   peso?: number;
   /** Cómo se supo quién fue. Se cuenta por fila, para poder mostrarlo. */
   via?: Via;
+  /** Lo anotado era un apoyo de otra área: la fila lo dice. Ver `anotado.ts`. */
+  apoyo?: boolean;
 }
 
 /** Lo que ya mostraba la pantalla, más sobre cuántas operaciones se calcularon los promedios. */
@@ -129,6 +131,8 @@ interface Acum {
    *  tres pedidos de la misma tanda son un solo lapso de trabajo. Ver `tandasDeTrabajo.ts`. */
   medidas: OperacionConTanda[];
   via: Partial<Record<Via, number>>;
+  /** Alguna de sus operaciones se anotó como apoyo. */
+  apoyo: boolean;
 }
 
 /** Un decimal: con repartos, una persona puede llevarse media operación. */
@@ -174,10 +178,11 @@ export function rendimientoPorPicker(
     if (!u) {
       u = { name: persona, cuentas: new Set(), ops: 0, units: 0, lines: 0,
             opsMedidas: 0, unitsMedidas: 0, lineasMedidas: 0, medidas: [], via: {},
-            conPacks: false, unitsHoja: 0, unitsHojaMedidas: 0, unitsTodos: 0 };
+            conPacks: false, unitsHoja: 0, unitsHojaMedidas: 0, unitsTodos: 0, apoyo: false };
       porUsuario.set(persona, u);
     }
     u.cuentas.add(o.userName);
+    if (o.apoyo) u.apoyo = true;
     if (o.via) u.via[o.via] = (u.via[o.via] ?? 0) + w;
 
     // Totales: cuentan SIEMPRE, se haya podido medir el tiempo o no.
@@ -236,6 +241,7 @@ export function rendimientoPorPicker(
           unidadesTodosLosPacks: Math.round(u.unitsTodos),
           cphHoja: minutos > 0 ? Math.round((u.unitsHojaMedidas / minutos) * 60) : 0,
         } : {}),
+        ...(u.apoyo ? { apoyo: true } : {}),
         ...(Object.keys(u.via).length
           ? { atribucion: Object.fromEntries(Object.entries(u.via).map(([k, v]) => [k, unDecimal(v)])) }
           : {}),

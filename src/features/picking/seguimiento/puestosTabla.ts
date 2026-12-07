@@ -126,6 +126,8 @@ export interface ChipAtribucion {
 
 /** En el orden en que se busca, que es también el desempate. Ver `atribucion.ts`. */
 const VIAS: ReadonlyArray<[Via, string, string]> = [
+  ['anotado', 'anotado',
+    'Lo anotado en Picking o en la Planilla para esa tienda y esa cuenta ese día. Va primero: ver anotado.ts.'],
   ['registro', 'registro',
     'La fila exacta del registro de olas: el mismo día, la misma cuenta, tienda y sección.'],
   ['misma-cuenta', 'la cuenta ese día',
