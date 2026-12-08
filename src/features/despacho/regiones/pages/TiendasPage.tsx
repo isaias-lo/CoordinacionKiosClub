@@ -51,7 +51,7 @@ import { useAvisoNuevasTrasTerminar } from '@/features/despacho/shared/avisoNuev
 import { avanceFila, estadoLista, nuevasTrasTerminar, resumenDia, filtroVigente, pasaFiltro, type FiltroLista } from '@/features/despacho/shared/listaTiendas';
 import { RegistrarTiendaButton } from '@/features/despacho/shared/RegistrarTiendaButton';
 import { useRegistroDeTiendas } from '@/features/despacho/shared/useRegistroDeTiendas';
-import { fechaDespachoBodega } from '@/features/despacho/shared/fechaLocal';
+import { fechaDespachoBodega, fechasDelRegistro } from '@/features/despacho/shared/fechaLocal';
 import { sheetsRegionesWrite } from '../utils/sheetsRegiones';
 import { useCruceDelDia } from '@/features/despacho/shared/useCruceDelDia';
 import { veElCruce } from '@/features/despacho/shared/cruceTienda';
@@ -564,10 +564,9 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
   // fantasma para la próxima tienda que se abra.
   useEffect(() => { setSlotEnFoco(null); }, [selectedTienda]);
   useEffect(() => { setMergeSel(new Set()); setDupRow(null); }, [selectedTienda, registrado]);
-  const fechaDespacho = _fechaDespacho ?? (() => {
-    const d = new Date(); d.setDate(d.getDate() + 1);
-    return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-  })();
+  // La MISMA fecha de despacho que usa el registro: en un día anterior mostraba «mañana desde
+  // hoy» mientras el registro sella con el día siguiente al trabajado. Ver `fechasDelRegistro`.
+  const fechaDespacho = fechasDelRegistro(_localDate, _fechaDespacho).despacho;
 
   useEffect(() => {
     if (typeof window === 'undefined') return;

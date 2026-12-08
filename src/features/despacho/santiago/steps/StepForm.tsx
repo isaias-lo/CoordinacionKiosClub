@@ -65,7 +65,7 @@ import { usePlegarCabecera } from '@/features/despacho/shared/usePlegarCabecera'
 import { avanceFila, estadoLista, nuevasTrasTerminar, resumenDia, filtroVigente, pasaFiltro, type FiltroLista } from '@/features/despacho/shared/listaTiendas';
 import { RegistrarTiendaButton } from '@/features/despacho/shared/RegistrarTiendaButton';
 import { useRegistroDeTiendas } from '@/features/despacho/shared/useRegistroDeTiendas';
-import { fechaDespachoBodega } from '@/features/despacho/shared/fechaLocal';
+import { fechaDespachoBodega, fechasDelRegistro } from '@/features/despacho/shared/fechaLocal';
 import { CruceDePesosCard } from '@/features/despacho/shared/CruceDePesosCard';
 import { useCruceDelDia } from '@/features/despacho/shared/useCruceDelDia';
 import { veElCruce } from '@/features/despacho/shared/cruceTienda';
@@ -3393,11 +3393,10 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
   /* ════════════════════════════════════
      ROOT RENDER
   ════════════════════════════════════ */
-  // Fecha de armado/despacho (se muestra dentro de la columna izquierda, como Regiones)
-  const santiagoFechaDespacho = state.fechaDespacho ?? (() => {
-    const t = new Date(); t.setDate(t.getDate() + 1);
-    return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
-  })();
+  // Fecha de armado/despacho (se muestra dentro de la columna izquierda, como Regiones). La MISMA
+  // que usa el registro: en un día anterior mostraba «mañana desde hoy» —el 04/12, abierto el
+  // 07/12, decía 08-12— mientras el registro sella con el 05-12. Ver `fechasDelRegistro`.
+  const santiagoFechaDespacho = fechasDelRegistro(todayKey, state.fechaDespacho).despacho;
 
   return (
     <div className="flex-1 flex flex-col lg:flex-row overflow-hidden relative">
