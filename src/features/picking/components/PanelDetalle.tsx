@@ -7,6 +7,7 @@
 import React from 'react';
 import { Printer, RotateCcw, AlertTriangle } from 'lucide-react';
 import { BarcodeCard } from '@/features/despacho/shared/BarcodeCard';
+import { aperturaDelPallet } from '@/features/despacho/shared/aperturaEnEtiqueta';
 import { cajaDeLaEtiqueta } from '@/features/despacho/shared/cajaEnLaEtiqueta';
 import type { PickerGroup, PickingOperation, PalletSlot, PickerType, PrintRecord } from '../picking-types';
 import type { ClaveUnidad } from '../tiposUnidad';
@@ -291,6 +292,7 @@ export function PanelDetalle(p: PanelDetalleProps) {
                         canonicalId={buildCanonicalId(slotTipo, pNum, group.storeCod, todayISO())}
                         adelanto={!!p.adelanto} adelantoFecha={p.adelanto?.fecha_despacho ?? null}
                         aperturaDia={p.adelanto?.dia_movimientos ?? null}
+                        apertura={aperturaDelPallet(group.operations, slot?.refs)}
                         caja={cajaDeLaEtiqueta(slotTipo, slot?.subtipo)}
                         compact
                       />

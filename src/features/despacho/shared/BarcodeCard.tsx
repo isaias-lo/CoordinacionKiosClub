@@ -5,6 +5,7 @@ import { TIENDAS_INICIAL } from '@/features/despacho/rutas/data/tiendas';
 import { fmtHoraChile, odooDateToISO } from '@/lib/fechaChile';
 import { textoParaCodigoDeBarras } from './buscarPallet';
 import { bandaDeApertura } from './bandaApertura';
+import type { AperturaEtiqueta } from './aperturaEnEtiqueta';
 import type { CajaEtiqueta } from './cajaEnLaEtiqueta';
 
 // ─── LabelConfig ─────────────────────────────────────────────────────────────
@@ -201,7 +202,7 @@ export function BarcodeCard({
   totalPickers, tipo = 'P', compact = false, labelConfig, slotId, canonicalId,
   audited, subLabel, footerExtra, storeName: storeNameProp,
   adelanto, adelantoFecha, batch, finishedAt, copia,
-  tipoTienda, zonaTienda, aperturaDia, caja,
+  tipoTienda, zonaTienda, aperturaDia, apertura, caja,
 }: {
   value: string; palletNum: number; total: number;
   storeCod: string; pickerLabel: string; responsibleKey: string; allCategories: string[];
@@ -214,6 +215,9 @@ export function BarcodeCard({
   /** [APERTURA] Día de Odoo del que vienen sus movimientos. Con él se dibuja la banda; sin él, la
    *  etiqueta es una normal. Ver `bandaApertura.ts`. */
   aperturaDia?: string | null;
+  /** [APERTURA] Si los movimientos del pallet son de apertura, y cuáles: «COMIDA 7». Con él hay
+   *  banda aunque no haya día. Ver `aperturaEnEtiqueta.ts`. */
+  apertura?: AperturaEtiqueta | null;
   adelanto?: boolean;             // marca visual de tienda agregada como adelanto
   adelantoFecha?: string | null;  // fecha de despacho a mostrar en la etiqueta
   batch?: string;                 // "Transferir Agrupación" de Odoo (ej. BATCH/39934)
@@ -287,7 +291,7 @@ export function BarcodeCard({
     : `${totalPickers} picker${totalPickers !== 1 ? 's' : ''} en tienda`;
 
   // [APERTURA] `null` en una etiqueta normal, que es casi siempre.
-  const banda = bandaDeApertura(aperturaDia);
+  const banda = bandaDeApertura(aperturaDia, apertura);
 
   return (
     <div
@@ -311,11 +315,23 @@ export function BarcodeCard({
           padding: compact ? '5px 9px' : '9px 13px',
           display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10,
         }}>
-          <span style={{
-            fontFamily: "'Barlow Condensed', sans-serif",
-            fontSize: compact ? BANDA_DIA : BANDA_TITULO,
-            fontWeight: 800, letterSpacing: '4px', lineHeight: 1,
-          }}>{banda.titulo}</span>
+          <span style={{ display: 'flex', alignItems: 'baseline', gap: compact ? 6 : 12, minWidth: 0 }}>
+            <span style={{
+              fontFamily: "'Barlow Condensed', sans-serif",
+              fontSize: compact ? BANDA_DIA : BANDA_TITULO,
+              fontWeight: 800, letterSpacing: '4px', lineHeight: 1,
+            }}>{banda.titulo}</span>
+            {/* Qué movimiento lleva el pallet: «COMIDA 7». Mismo tamaño que el título: es lo que
+                se busca al recibir para cuadrar el pallet con su movimiento de Odoo. */}
+            {banda.movimientos && (
+              <span style={{
+                fontFamily: "'Barlow Condensed', sans-serif",
+                fontSize: compact ? BANDA_DIA : BANDA_TITULO,
+                fontWeight: 900, letterSpacing: '1.5px', lineHeight: 1,
+                whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0,
+              }}>· {banda.movimientos}</span>
+            )}
+          </span>
           {banda.dia && (
             <span style={{ textAlign: 'right', lineHeight: 1.15 }}>
               {banda.rotulo && !compact && (
