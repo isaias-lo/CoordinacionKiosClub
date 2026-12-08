@@ -4,6 +4,7 @@ import {
   FILTRO_VACIO, sinFiltro, sumaRegistros, type FiltroPlanilla,
 } from '../filtrarPlanilla';
 import { armarPlanilla, type MovimientoPlanilla } from '../armarPlanilla';
+import { estadoPorCod } from '../estadoTienda';
 import type { ZonaPlanilla } from '../zonaPlanilla';
 
 function f(p: Partial<FiltroPlanilla> = {}): FiltroPlanilla {
@@ -334,5 +335,41 @@ describe('filtrarMovimientos: por picker', () => {
     ];
     const out = filtrarMovimientos(movs, f({ texto: 'vergara' }), ZONA_POR_COD);
     expect(out.map(m => m.cod)).toEqual(['24SPP', '27MCH']);
+  });
+});
+
+describe('el filtro por estado de la tienda', () => {
+  // 24SPP validada, 31TLC en curso, 27MCH sin empezar.
+  const p = armarPlanilla([
+    mov({ cod: '24SPP', seccion: 'Comida', registros: 111, validadoEn: '2026-11-05 12:00:00', estado: 'done' }),
+    mov({ cod: '31TLC', seccion: 'Hogar', registros: 100 }),
+    mov({ cod: '27MCH', seccion: 'Comida', registros: 134, picker: '', asignadoEn: null }),
+  ], TIENDAS);
+
+  it('sin estados elegidos no filtra', () => {
+    expect(sinFiltro(f({ estados: new Set() }))).toBe(true);
+    expect(filtrarPlanilla(p, f({ estados: new Set() }))).toBe(p);
+  });
+
+  it('deja solo las tiendas de los estados elegidos y recalcula los totales', () => {
+    const r = filtrarPlanilla(p, f({ estados: new Set(['en-curso', 'sin-empezar'] as const) }));
+    expect(r.filas.map(x => x.cod)).toEqual(['31TLC', '27MCH']);
+    expect(sumaRegistros(r)).toBe(234);
+  });
+
+  it('se combina con la zona: las dos condiciones a la vez', () => {
+    const r = filtrarPlanilla(p, f({ zonas: new Set(['sur'] as const), estados: new Set(['lista'] as const) }));
+    expect(r.filas).toHaveLength(0);
+  });
+
+  it('la vista Detalle filtra por el estado de SU tienda', () => {
+    const movs = [mov({ cod: '24SPP' }), mov({ cod: '31TLC' })];
+    const r = filtrarMovimientos(movs, f({ estados: new Set(['lista'] as const) }), ZONA_POR_COD, undefined, estadoPorCod(p));
+    expect(r.map(m => m.cod)).toEqual(['24SPP']);
+  });
+
+  it('el papel dice qué estados se eligieron', () => {
+    expect(describirFiltro(f({ zonas: new Set(['norte'] as const), estados: new Set(['en-curso'] as const) })))
+      .toContain('en curso');
   });
 });

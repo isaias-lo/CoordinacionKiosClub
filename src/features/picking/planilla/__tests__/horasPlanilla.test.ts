@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { horaChile, duracionMinutos, formatearDuracion, horaDeAsignacion, relojDe } from '../horasPlanilla';
+import { horaChile, duracionMinutos, formatearDuracion, horaDeAsignacion, lineaDeReloj, relojDe } from '../horasPlanilla';
 
 describe('horaChile: Odoo guarda UTC', () => {
   it('corre las tres horas en horario de verano', () => {
@@ -165,5 +165,35 @@ describe('horaDeAsignacion: lo que nació a nombre de otro', () => {
     expect(relojDe(desde, '2026-12-02 19:32:00', new Date('2026-12-02T20:00:00Z')))
       .toEqual({ estado: 'listo', minutos: 90, texto: '1 h 30' });
     expect(relojDe(desde, false, new Date('2026-12-02T18:42:00Z')).estado).toBe('corre');
+  });
+});
+
+describe('lineaDeReloj: desde cuándo, hasta cuándo y cuánto (fila 5 del mockup)', () => {
+  // 02/12/2026, verano: Chile = UTC−3. Odoo guarda UTC sin zona.
+  const AHORA = new Date('2026-12-02T14:51:00Z');   // 11:51 en Chile
+
+  it('validado: «08:24–10:24» y lo que tardó', () => {
+    expect(lineaDeReloj('2026-12-02 11:24:00', '2026-12-02 13:24:00', AHORA))
+      .toEqual({ estado: 'listo', rango: '08:24–10:24', duracion: '2 h 00' });
+  });
+
+  it('en curso: «desde 10:33» y lo que lleva', () => {
+    expect(lineaDeReloj('2026-12-02 13:33:00', null, AHORA))
+      .toEqual({ estado: 'corre', rango: 'desde 10:33', duracion: '1 h 18' });
+  });
+
+  it('menos de una hora va en minutos', () => {
+    expect(lineaDeReloj('2026-12-02 13:23:00', '2026-12-02 13:39:00', AHORA)?.duracion).toBe('16 min');
+  });
+
+  it('sin hora de asignación no hay línea, aunque esté validado', () => {
+    expect(lineaDeReloj(null, null, AHORA)).toBeNull();
+    expect(lineaDeReloj(false, '2026-12-02 13:24:00', AHORA)).toBeNull();
+  });
+
+  it('la duración es la del contador: no cambia al validarse', () => {
+    const corriendo = lineaDeReloj('2026-12-02 13:33:00', null, new Date('2026-12-02T14:51:00Z'));
+    const validado = lineaDeReloj('2026-12-02 13:33:00', '2026-12-02 14:51:00', AHORA);
+    expect(validado?.duracion).toBe(corriendo?.duracion);
   });
 });

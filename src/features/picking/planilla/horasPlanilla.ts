@@ -146,3 +146,30 @@ export function horaDeAsignacion(asignadoEnOdoo: FechaOdoo, creacionDeSuTanda: F
   if (typeof creacionDeSuTanda === 'string' && creacionDeSuTanda.trim()) return creacionDeSuTanda;
   return null;
 }
+
+/** Lo que muestra el reloj de una celda: el símbolo sale de `estado`. */
+export interface LineaReloj {
+  estado: 'corre' | 'listo';
+  /** «08:24–10:24» si ya se validó; «desde 10:33» si sigue en curso. */
+  rango: string;
+  /** «2 h 00», «16 min». */
+  duracion: string;
+}
+
+/**
+ * La línea del reloj de un movimiento: desde cuándo, hasta cuándo y cuánto. Pedida y aprobada el
+ * 02/12/2026 (fila 5 del mockup de apoyos): además del tiempo que corre, la hora en que se asignó y
+ * la hora en que se validó, para poder leer la hoja sin hacer cuentas.
+ *
+ * La duración sale de `relojDe` y no de restar las dos horas impresas: es la misma resta truncada
+ * al minuto, así que coinciden, y en el cambio de horario sigue midiendo tiempo real.
+ *
+ * `null` cuando no hay hora de asignación: sin ella no hay lapso que mostrar, igual que antes.
+ */
+export function lineaDeReloj(asignadoEn: FechaOdoo, validadoEn: FechaOdoo, ahora: Date): LineaReloj | null {
+  const r = relojDe(asignadoEn, validadoEn, ahora);
+  if (r.estado === 'sin-datos') return null;
+  const desde = horaChile(asignadoEn);
+  if (r.estado === 'listo') return { estado: 'listo', rango: `${desde}–${horaChile(validadoEn)}`, duracion: r.texto };
+  return { estado: 'corre', rango: `desde ${desde}`, duracion: r.texto };
+}

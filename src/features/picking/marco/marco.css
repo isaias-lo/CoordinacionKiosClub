@@ -150,22 +150,23 @@ button.pk-sg:hover .acc{color:#2B4BC8}
    selector, así que mientras estuvieron ahí el resalte no se veía sobre las celdas grises.
    `tr.fila` deja fuera la fila de totales, y `:focus-within` resalta igual cuando se llega con
    el teclado al botón del picker. */
-.pk-hoja td.vacia{background:#F8FAFC}
-.pk-hoja td.doble{background:#EFF6FF}
-.pk-hoja td.largo{background:#FFFBEB}
+/* Filas intercaladas, como la hoja impresa (desde el 08/12/2026). Estas reglas tienen la misma
+   especificidad que el resalte, así que el orden manda: primero el rayado, después los fondos de
+   celda —una celda sin carga se ve igual en una fila par—, y al final el resalte del mouse. */
+.pk-hoja tbody tr.fila.par>td{background:#F5F7FA}
+.pk-hoja tbody tr.fila>td.vacia,.pk-hoja td.vacia{background:#EEF1F5}
+.pk-hoja tbody tr.fila>td.doble,.pk-hoja td.doble{background:#EFF6FF}
+.pk-hoja tbody tr.fila>td.largo,.pk-hoja td.largo{background:#FFFBEB}
 .pk-hoja tbody tr.fila:hover>td,.pk-hoja tbody tr.fila:focus-within>td{background:#E7EDF5}
 
-/* El contador de la planilla y la banda por sección (PlanillaTab.tsx).
+/* El contador de la planilla (PlanillaTab.tsx).
    El punto late para decir «esto sigue en curso» sin tener que leer el número; con
    `prefers-reduced-motion` se queda quieto y el color y el símbolo siguen diciendo lo mismo.
-   `.banda` alterna las columnas de sección: va por clase y no en línea porque un estilo en
-   línea le gana al resalte del mouse, que es el mismo motivo por el que .vacia y .doble
-   bajaron a CSS. */
+   La banda por sección (`.banda`) se fue el 08/12/2026: ahora se intercalan las filas. */
 .pk-latido{animation:pk-latir 2s ease-in-out infinite}
 @keyframes pk-latir{0%,100%{opacity:1}50%{opacity:.25}}
 @media (prefers-reduced-motion:reduce){.pk-latido{animation:none}}
-.pk-hoja td.banda{background:#FAFBFD}
-/* Agregados, Extra y Solicitudes: la franja bajo la tienda. Por clase, igual que .banda. */
+/* Agregados, Extra y Solicitudes: la franja bajo la tienda. Por clase, igual que .vacia. */
 .pk-hoja td.extra{background:#F0FDFA}
 .pk-hoja .mov + .mov{margin-top:4px;padding-top:4px;border-top:1px dashed #E8EDF3}
 .pk-pick:hover{border-color:#94A3B8 !important;background:#F1F5F9}

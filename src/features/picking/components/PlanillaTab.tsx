@@ -39,7 +39,9 @@ import { COLOR_ZONA, ZONAS, zonaPlanilla, type ZonaPlanilla } from '../planilla/
 import { contarPorZona, describirFiltro, filtrarMovimientos, filtrarPlanilla, sinFiltro,
          type FiltroPlanilla } from '../planilla/filtrarPlanilla';
 import { textoBackorder, tituloBackorder } from '../planilla/backorders';
-import { horaChile, duracionMinutos, formatearDuracion, relojDe } from '../planilla/horasPlanilla';
+import { horaChile, duracionMinutos, formatearDuracion, lineaDeReloj, relojDe, type LineaReloj } from '../planilla/horasPlanilla';
+import { ESTADOS_TIENDA, SIMBOLO_ESTADO, contarAuditorias, contarEstados, estadoDeTienda, estadoPorCod,
+         textoEstado, type EstadoTienda } from '../planilla/estadoTienda';
 import { csvVistaPlanilla, csvVistaDetalle } from '../planilla/csvPlanilla';
 import { htmlDetalle, htmlPlanilla, textoFechaLarga } from '../planilla/hojaImpresa';
 import type { Aviso, Escritura } from '../planilla/registroOlas';
@@ -127,6 +129,8 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
   // El buscador y las zonas elegidas. `zonas` vacío = todas (ver `filtrarPlanilla`).
   const [texto, setTexto] = useState('');
   const [zonas, setZonas] = useState<ReadonlySet<ZonaPlanilla>>(() => new Set());
+  // En qué va cada tienda: lista, en curso, sin empezar. Vacío = todas (ver `estadoTienda.ts`).
+  const [estados, setEstados] = useState<ReadonlySet<EstadoTienda>>(() => new Set());
   // El cuadro va por PORTAL a document.body. Sin eso queda DENTRO de la pestaña, y el AppShell
   // tiene `overflow: hidden` y un `transform`: un transform en un ancestro rompe el
   // `position: fixed` —el elemento se posiciona contra ese ancestro, no contra la ventana— así
@@ -401,7 +405,7 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
 
   const planillaCompleta = useMemo(() => armarPlanilla(movimientos, tiendas), [movimientos, tiendas]);
 
-  const filtro: FiltroPlanilla = useMemo(() => ({ texto, zonas }), [texto, zonas]);
+  const filtro: FiltroPlanilla = useMemo(() => ({ texto, zonas, estados }), [texto, zonas, estados]);
   const filtrando = !sinFiltro(filtro);
 
   const planilla = useMemo(
@@ -411,7 +415,11 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
   // Las pastillas cuentan sobre la hoja COMPLETA. Si contaran sobre la filtrada, al elegir Ruta
   // Norte las otras cuatro dirían 0 y no habría forma de volver a ellas.
   const porZona = useMemo(() => contarPorZona(planillaCompleta), [planillaCompleta]);
-  const limpiar = useCallback(() => { setTexto(''); setZonas(new Set()); }, []);
+  // Lo mismo para el estado de cada tienda y las auditorías: el día entero, no lo filtrado.
+  const porEstado = useMemo(() => contarEstados(planillaCompleta), [planillaCompleta]);
+  const estadoDeCod = useMemo(() => estadoPorCod(planillaCompleta), [planillaCompleta]);
+  const deAuditorias = useMemo(() => contarAuditorias(auditores), [auditores]);
+  const limpiar = useCallback(() => { setTexto(''); setZonas(new Set()); setEstados(new Set()); }, []);
 
   // Tocar una zona la suma o la saca. Varias a la vez son la unión: así se puede mirar Norte y
   // Costa juntas, que es como salen los camiones.
@@ -419,6 +427,15 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
     setZonas(prev => {
       const n = new Set(prev);
       if (n.has(z)) n.delete(z); else n.add(z);
+      return n;
+    });
+  }, []);
+
+  // Igual que las zonas: tocar un estado lo suma o lo saca, y varios son la unión.
+  const alternarEstado = useCallback((e: EstadoTienda) => {
+    setEstados(prev => {
+      const n = new Set(prev);
+      if (n.has(e)) n.delete(e); else n.add(e);
       return n;
     });
   }, []);
@@ -442,8 +459,8 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
   const delDia = useMemo(
     () => filtrarMovimientos(
       movimientos.filter(m => m.estado === 'done' || m.estado === 'assigned'),
-      filtro, zonaPorCod, nombrePorCod),
-    [movimientos, filtro, zonaPorCod, nombrePorCod]);
+      filtro, zonaPorCod, nombrePorCod, estadoDeCod),
+    [movimientos, filtro, zonaPorCod, nombrePorCod, estadoDeCod]);
 
   // Cuánto del día ya tiene dueño.
   //
@@ -790,6 +807,7 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
         </div>
       )}
       <BarraAvance a={avance} />
+      <BarraEstados porEstado={porEstado} estados={estados} onAlternar={alternarEstado} auditorias={deAuditorias} />
 
       {/* Mientras hay filtro, lo que se ve NO es el día: eso tiene que estar dicho en pantalla
           y no deducirse de que faltan filas. Dice cuántas de cuántas, y suelta el filtro de un
@@ -853,6 +871,15 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
             : <TablaDetalle movimientos={delDia} onCorregir={abrirCorreccion} />}
       </div>
 
+      {vista === 'planilla' && (
+        // Cómo se lee el reloj de cada celda. Fila 5 del mockup, aprobada el 02/12/2026.
+        <div style={{ flexShrink: 0, margin: '9px 16px 0', display: 'flex', gap: 18, flexWrap: 'wrap',
+                      fontSize: 12, color: '#475569' }}>
+          <span><b style={{ color: '#15803D' }}>✓ 08:24–10:24 · 2 h 00</b> asignado a las 08:24, validado a las 10:24, tardó 2 h</span>
+          <span><b style={{ color: '#B45309' }}>● desde 10:33 · 1 h 18</b> asignado a las 10:33 y todavía en curso</span>
+          <span>La auditoría cuenta igual: desde que se le asigna al auditor hasta que la valida.</span>
+        </div>
+      )}
       <div style={{ flexShrink: 0, margin: '9px 16px 12px',
                     fontSize: 12.5, color: '#78350F', background: '#FFFBEB',
                     border: '1px solid #FDE68A', borderRadius: 10, padding: '10px 14px' }}>
@@ -1045,7 +1072,7 @@ function TablaPlanilla({ planilla, auditores, onCorregir, onCorregirAuditor, aho
               y el que revisa se leen como dos pickers de la misma celda, que es justo la
               confusión que esto viene a sacar. */}
           <tr style={{ background: '#F8FAFC' }}>
-            <th style={TH_NUM} rowSpan={2}>#</th>
+            <th style={TH_NUM} rowSpan={2} title="✓ lista · ● en curso · ○ sin empezar">Est.</th>
             <th style={TH} rowSpan={2}>Tienda</th>
             {SECCIONES.map(s => (
               <th key={s} colSpan={2}
@@ -1068,8 +1095,8 @@ function TablaPlanilla({ planilla, auditores, onCorregir, onCorregirAuditor, aho
             const c = COLOR_ZONA[f.zona];
             return (
               <Fragment key={f.cod}>
-              <tr className="fila" style={{ borderBottom: '1px solid #F1F5F9' }}>
-                <td style={TD_NUM}>{i + 1}</td>
+              <tr className={i % 2 ? 'fila par' : 'fila'} style={{ borderBottom: '1px solid #F1F5F9' }}>
+                <td style={TD_NUM}><CeldaEstado e={estadoDeTienda(f)} n={i + 1} /></td>
                 <td style={{ padding: '4px 10px', verticalAlign: 'top' }}>
                   <span style={{
                     display: 'inline-block', padding: '2px 8px', borderRadius: 5,
@@ -1078,24 +1105,26 @@ function TablaPlanilla({ planilla, auditores, onCorregir, onCorregirAuditor, aho
                     opacity: f.sinCarga ? 0.45 : 1,
                   }}>{f.cod}</span>
                 </td>
-                {SECCIONES.map((s, j) => {
+                {SECCIONES.map(s => {
                   const celda = f.celdas[s];
-                  // La banda alterna por SECCIÓN y no por fila: separa las cuatro columnas sin
-                  // pelearse con el rayado por tienda ni con el resalte del mouse.
-                  const clase = celda.length === 0 ? 'vacia' : j % 2 ? 'banda' : undefined;
+                  // Hasta el 08/12/2026 la banda alternaba por SECCIÓN. Ahora las filas van
+                  // intercaladas, como la hoja impresa (fila 5 del mockup, aprobada el 02/12), y las
+                  // dos a la vez daban tres fondos posibles por celda. Las cuatro secciones las sigue
+                  // separando la línea fina de la izquierda (`TD_SEC`).
+                  const clase = celda.length === 0 ? 'vacia' : undefined;
                   const quienes = auditores.get(claveCelda(f.cod, s)) ?? [];
                   return (
                     <Fragment key={s}>
                     <td className={clase} style={{ ...TD_SEC, borderLeft: '1px solid #F1F5F9' }}>
                       {celda.length === 0
-                        ? <span style={{ color: '#CBD5E1' }}>·</span>
+                        ? <span style={{ fontSize: 11, color: '#64748B' }}>sin carga</span>
                         : celda.map((x, k) => (
                             <CeldaPicker key={k} celda={x} cod={f.cod} seccion={s}
                                          onCorregir={onCorregir} ahora={ahora} />
                           ))}
                     </td>
                     <td className={clase} style={TD_SEC}>
-                      <CeldaAuditor quienes={quienes}
+                      <CeldaAuditor quienes={quienes} ahora={ahora}
                         cuentasDelPicker={celda.map(x => x.cuenta ?? '').filter(Boolean)}
                         onCorregir={a => onCorregirAuditor(f.cod, s, a)} />
                     </td>
@@ -1285,9 +1314,11 @@ function BloqueFueraDelDia({ extras, onCorregir }: {
  * El cartel ámbar cuando el auditor es la misma cuenta que pickeó NO es un error del sistema:
  * pasa poco y puede pasar. Solo conviene que se vea.
  */
-function CeldaAuditor({ quienes, cuentasDelPicker, onCorregir }: {
+function CeldaAuditor({ quienes, cuentasDelPicker, onCorregir, ahora }: {
   quienes: readonly AuditorCelda[];
   cuentasDelPicker: readonly string[];
+  /** El reloj compartido, para la línea de la auditoría. `null` = todavía no montó. */
+  ahora: Date | null;
   /** «¿Quién auditó?»: el nombre se toca igual que el del picker. */
   onCorregir: (a: AuditorCelda) => void;
 }) {
@@ -1296,10 +1327,13 @@ function CeldaAuditor({ quienes, cuentasDelPicker, onCorregir }: {
     <div style={{ display: 'grid', gap: 3 }}>
       {quienes.map(a => {
         const solo = seAuditoSolo(cuentasDelPicker, a);
+        // Desde cuándo y hasta cuándo, igual que el picker: la hora de inicio es la creación de
+        // su tanda (`auditores.ts`). Sin ella queda como antes, la cuenta y la hora de validación.
+        const linea = ahora ? lineaDeReloj(a.asignadoEn, a.validadoEn, ahora) : null;
         return (
           <div key={a.cuenta} style={{ display: 'grid', gap: 1 }}>
-            {/* La cuenta va debajo, al lado de la hora: es lo que dice Odoo, y cuando el nombre
-                está corregido es lo único que muestra de quién era la cuenta. */}
+            {/* La cuenta va debajo del reloj: es lo que dice Odoo, y cuando el nombre está
+                corregido es lo único que muestra de quién era la cuenta. */}
             <button type="button" className="pk-pick" onClick={() => onCorregir(a)}
                     title={a.corregido ? `Corregido en la Planilla. Odoo dice ${a.nombreOdoo}. Tocar para cambiar.`
                                        : 'Tocar para elegir quién auditó'}
@@ -1316,8 +1350,9 @@ function CeldaAuditor({ quienes, cuentasDelPicker, onCorregir }: {
                                border: '1px solid #C7D2FE', borderRadius: 4, padding: '0 4px' }}>corregido</span>
               )}
             </button>
+            {linea && <LineaDelReloj linea={linea} />}
             <span style={{ color: '#94A3B8', fontSize: 11, fontVariantNumeric: 'tabular-nums' }}>
-              {a.cuenta}{a.hora ? ` · ${a.hora}` : ''}
+              {a.cuenta}{!linea && a.hora ? ` · ${a.hora}` : ''}
             </span>
             {solo && (
               <span style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: '0.04em',
@@ -1409,7 +1444,7 @@ function CeldaPicker({ celda, cod, seccion, onCorregir, ahora }: {
   // validó, y Odoo lo creó solo. Mostrarlo como «— sin asignar» en naranja era leerlo al revés.
   const texto = celda.picker || (bo ? `↳ ${textoBackorder(bo)}` : '— sin asignar');
   const estiloTexto = celda.picker ? undefined : bo ? ESTILO_RESTO : ESTILO_SIN_ASIGNAR;
-  const r = ahora ? relojDe(celda.asignadoEn, celda.validadoEn, ahora) : null;
+  const linea = ahora ? lineaDeReloj(celda.asignadoEn, celda.validadoEn, ahora) : null;
 
   // El número y el nombre en la MISMA línea, alineados por su base. El número va en tipografía
   // tabular y con ancho mínimo para que las unidades de todas las filas queden en columna
@@ -1428,7 +1463,7 @@ function CeldaPicker({ celda, cod, seccion, onCorregir, ahora }: {
         {numero}<span style={estiloTexto} title={bo ? tituloBackorder(bo) : undefined}>{texto}</span>
         {celda.apoyo && celda.picker && <span className="pk-apoyo-tag">APOYO</span>}
       </div>
-      <Contador r={r} />
+      {linea && <LineaDelReloj linea={linea} />}
     </div>
   );
   return (
@@ -1479,7 +1514,101 @@ function CeldaPicker({ celda, cod, seccion, onCorregir, ahora }: {
           {textoElegido(celda.elegido)}{celda.cuenta ? ` · cuenta ${celda.cuenta}` : ''}
         </div>
       )}
-      <Contador r={r} />
+      {linea && <LineaDelReloj linea={linea} />}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * La línea del reloj de una celda: «✓ 08:24–10:24 · 2 h 00» o «● desde 10:33 · 1 h 18». Pedida el
+ * 02/12/2026 (fila 5 del mockup): además del tiempo, la hora de asignación y la de validación. El
+ * punto que late y la tilde son dos formas distintas, no solo dos colores, por lo mismo que
+ * `Contador`. La duración baja a la línea siguiente si la celda es angosta.
+ */
+function LineaDelReloj({ linea }: { linea: LineaReloj }) {
+  const corre = linea.estado === 'corre';
+  return (
+    <div style={{ display: 'flex', flexWrap: 'wrap', columnGap: 5, fontSize: 11,
+                  fontVariantNumeric: 'tabular-nums', color: '#334155' }}
+         title={corre ? `En curso ${linea.rango}, lleva ${linea.duracion}`
+                      : `Asignado y validado ${linea.rango}, tardó ${linea.duracion}`}>
+      <span style={{ whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+        {corre
+          ? <span className="pk-latido" aria-hidden="true"
+                  style={{ width: 6, height: 6, borderRadius: '50%', background: '#B45309', flex: 'none' }} />
+          : <span aria-hidden="true" style={{ fontWeight: 700, color: '#15803D' }}>✓</span>}
+        <span className="sr-only">{corre ? 'En curso,' : 'Validado,'}</span>
+        {linea.rango}
+      </span>
+      <span style={{ whiteSpace: 'nowrap', color: '#64748B' }}>· {linea.duracion}</span>
+    </div>
+  );
+}
+
+const COLOR_ESTADO: Record<EstadoTienda, string> = { lista: '#15803D', 'en-curso': '#B45309', 'sin-empezar': '#64748B' };
+const TITULO_ESTADO: Record<EstadoTienda, string> = {
+  lista: 'Lista: todo validado', 'en-curso': 'En curso', 'sin-empezar': 'Sin empezar',
+};
+
+/** La primera columna: el estado de la tienda y, debajo, el número de fila. */
+function CeldaEstado({ e, n }: { e: EstadoTienda | null; n: number }) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1 }}>
+      {e && (
+        <span role="img" aria-label={TITULO_ESTADO[e]} title={TITULO_ESTADO[e]}
+              style={{ fontSize: 14, fontWeight: 800, lineHeight: 1, color: COLOR_ESTADO[e] }}>
+          {SIMBOLO_ESTADO[e]}
+        </span>
+      )}
+      <span>{n}</span>
+    </div>
+  );
+}
+
+/**
+ * Las tiendas por estado, como filtro, y las auditorías del día (fila 5 del mockup). Cuentan sobre
+ * el día entero, igual que las pastillas de zona: sobre lo filtrado, al elegir «listas» las otras
+ * dirían 0 y no habría cómo volver.
+ */
+function BarraEstados({ porEstado, estados, onAlternar, auditorias }: {
+  porEstado: Record<EstadoTienda, number>;
+  estados: ReadonlySet<EstadoTienda>;
+  onAlternar: (e: EstadoTienda) => void;
+  auditorias: { validadas: number; enCurso: number };
+}) {
+  const BORDE: Record<EstadoTienda, string> = { lista: '#A7F3D0', 'en-curso': '#FDE68A', 'sin-empezar': '#CBD5E1' };
+  const PILDORA = { padding: '4px 12px', borderRadius: 999, border: '1px solid #DDD6FE', background: '#fff',
+                    fontWeight: 700 } as const;
+  return (
+    <div style={{ flexShrink: 0, margin: '8px 16px 0', display: 'flex', gap: 8, alignItems: 'center',
+                  flexWrap: 'wrap', fontSize: 12.5 }}>
+      <div role="group" aria-label="Filtrar tiendas por estado"
+           style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <span style={{ fontWeight: 700, color: '#475569' }}>Tiendas</span>
+        {ESTADOS_TIENDA.map(e => {
+          const activo = estados.has(e);
+          const vacio = porEstado[e] === 0 && !activo;
+          return (
+            <button key={e} type="button" aria-pressed={activo} disabled={vacio} onClick={() => onAlternar(e)}
+                    style={{ minHeight: 30, padding: '0 12px', font: 'inherit', fontSize: 12.5, fontWeight: 700,
+                             cursor: vacio ? 'default' : 'pointer', borderRadius: 999,
+                             border: `1px solid ${activo ? COLOR_ESTADO[e] : BORDE[e]}`,
+                             background: activo ? COLOR_ESTADO[e] : '#fff', color: activo ? '#fff' : COLOR_ESTADO[e],
+                             opacity: vacio ? 0.45 : 1 }}>
+              {SIMBOLO_ESTADO[e]} {textoEstado(e, porEstado[e])}
+            </button>
+          );
+        })}
+      </div>
+      <span aria-hidden="true" style={{ width: 1, alignSelf: 'stretch', background: '#E2E8F0', margin: '0 4px' }} />
+      <div role="group" aria-label="Auditorías del día"
+           style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <span style={{ fontWeight: 700, color: '#6D28D9' }}>Auditorías</span>
+        <span style={{ ...PILDORA, color: '#15803D' }}>
+          ✓ {auditorias.validadas} {auditorias.validadas === 1 ? 'validada' : 'validadas'}
+        </span>
+        <span style={{ ...PILDORA, color: '#B45309' }}>● {auditorias.enCurso} en curso</span>
       </div>
     </div>
   );
