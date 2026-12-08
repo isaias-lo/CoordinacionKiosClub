@@ -52,8 +52,20 @@ export interface AuditorCelda {
   nombre: string;
   /** La cuenta cruda de Odoo. Es lo que permite comparar contra el picker sin ambigüedad. */
   cuenta: string;
-  /** Hora de validación, `HH:MM`. La auditoría no tiene hora de asignación: no hay lapso. */
+  /** Hora de validación, `HH:MM`. */
   hora: string | null;
+  /**
+   * Desde cuándo y hasta cuándo, en crudo de Odoo, para el reloj de la celda.
+   *
+   * Hasta el 07/12/2026 este archivo decía «la auditoría no tiene hora de asignación: no hay
+   * lapso». La tiene. Nace a nombre de Mario Patiño y él se la pasa al auditor; Odoo deja ese
+   * cambio en el historial pero no en `user_assigned_date`, que solo se escribe en la primera
+   * asignación. La hora del pase coincide al minuto con la creación de su TANDA —13 de 13 el
+   * 02/12—, y desde el #848 `planilla_dia` ya la manda en `asignadoEn` cuando Odoo no tiene otra
+   * (`horaDeAsignacion`). Se descartaba acá.
+   */
+  asignadoEn?: string | null;
+  validadoEn?: string | null;
   /** `true` si alguien eligió en la Planilla quién auditó: ver `correccionAuditor.ts`. */
   corregido?: boolean;
   /** Con `corregido`, el nombre que decía Odoo antes de corregir (el dueño de la cuenta). */
@@ -119,14 +131,34 @@ export function auditoresPorCelda(
     const clave = claveCelda(cod, cat as SeccionPlanilla);
     const lista = out.get(clave) ?? [];
     // La misma persona puede tener dos movimientos de auditoría sobre la misma celda —pasó el
-    // 18/11 en 62PLD Comida, con 37 y 31 líneas—. Es una sola persona y va una sola vez.
-    if (!lista.some(a => a.cuenta === cuenta)) {
-      lista.push({ nombre: nombres[cuenta] ?? cuenta, cuenta, hora: horaDe(m.validadoEn) });
+    // 18/11 en 62PLD Comida, con 37 y 31 líneas—. Es una sola persona y va una sola vez, con el
+    // lapso de las dos juntas: desde la primera asignación hasta la última validación, o en curso
+    // mientras una siga abierta.
+    const ya = lista.find(a => a.cuenta === cuenta);
+    if (!ya) {
+      lista.push({ nombre: nombres[cuenta] ?? cuenta, cuenta, hora: horaDe(m.validadoEn),
+                   asignadoEn: m.asignadoEn ?? null, validadoEn: m.validadoEn ?? null });
+    } else {
+      ya.asignadoEn = primera(ya.asignadoEn ?? null, m.asignadoEn ?? null);
+      ya.validadoEn = ya.validadoEn && m.validadoEn ? ultima(ya.validadoEn, m.validadoEn) : null;
+      ya.hora = horaDe(ya.validadoEn);
     }
     out.set(clave, lista);
   }
 
   return out;
+}
+
+/** La más temprana de dos marcas de Odoo (`YYYY-MM-DD HH:MM:SS`, se ordenan como texto). */
+function primera(a: string | null, b: string | null): string | null {
+  if (!a) return b;
+  if (!b) return a;
+  return a <= b ? a : b;
+}
+
+/** La más tardía de dos marcas de Odoo. */
+function ultima(a: string, b: string): string {
+  return a >= b ? a : b;
 }
 
 /** `HH:MM` de una marca de Odoo, que viene en UTC sin zona. `null` si no hay. */
