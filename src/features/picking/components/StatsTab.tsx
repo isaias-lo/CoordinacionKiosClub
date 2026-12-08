@@ -3,7 +3,7 @@
 import { useState, useMemo, useCallback, useRef } from 'react';
 import { RotateCcw, Printer, BarChart3 } from 'lucide-react';
 import type { PedidoDeEstadisticas, PickerStatRow, StatsCache } from '../picking-types';
-import { periodoAnterior } from '../seguimiento/tendencia';
+import { periodoAnterior, previoVigente } from '../seguimiento/tendencia';
 import { STATS_CACHE_KEY } from '../picking-types';
 import { rangoDe, diaLocal } from '../seguimiento/estadisticas';
 import { fmtDuration, fmtSecs, isAllowedPicker, buildPickerKeyList } from '../picking-utils';
@@ -107,8 +107,9 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
     const from = fromOverride ?? dateFrom;
     const to   = toOverride   ?? dateTo;
     try {
-      // Los DOS períodos a la vez: el que se mira y el anterior del mismo largo (`periodoAnterior`),
-      // que es con el que se dice si cada persona subió o bajó. En paralelo y no uno después del
+      // Los DOS períodos a la vez: el que se mira y el anterior (`periodoAnterior`: del mismo largo,
+      // o los mismos días del mes anterior si es un mes), que es con el que se dice si cada persona
+      // subió o bajó. En paralelo y no uno después del
       // otro: son dos consultas pesadas y en serie la pantalla tardaría el doble.
       const previo = periodoAnterior(from, to);
       const pedir = (d: string, h: string) => fetch('/api/odoo', {
@@ -133,7 +134,7 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
         ? await resPrevio.json().catch(() => null) as { stats?: PickerStatRow[]; porEspecialidad?: Record<string, PickerStatRow[]> } | null
         : null;
       const newCache: StatsCache = { cachedAt: new Date().toISOString(), rows: data.stats ?? [], desde: from, hasta: to,
-        rowsPrevio: dPrevio?.stats ?? undefined,
+        rowsPrevio: dPrevio?.stats ?? undefined, previoDesde: previo.desde, previoHasta: previo.hasta,
         sinMedir: data.sinMedir, truncado: data.truncado, unidadesDudosas: data.unidadesDudosas,
         porEspecialidad: data.porEspecialidad, registroOlas: data.registroOlas };
       setCache(newCache);
@@ -182,9 +183,11 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
   );
 
   // El período anterior se filtra IGUAL. Comparar filas filtradas contra filas sin filtrar
-  // metía en el resumen «▲ subieron / ▼ bajaron» a gente que la tabla no muestra.
+  // metía en el resumen «▲ subieron / ▼ bajaron» a gente que la tabla no muestra. Y solo si es
+  // el período que hoy corresponde (`previoVigente`): un cache viejo puede traer el de otra regla.
   const previoFiltrado = useMemo(
-    () => (cache?.rowsPrevio ? repartirPorListaDePickers(cache.rowsPrevio, esDePickers).dentro : null),
+    () => (cache?.rowsPrevio && previoVigente(cache)
+      ? repartirPorListaDePickers(cache.rowsPrevio, esDePickers).dentro : null),
     [cache, esDePickers],
   );
 

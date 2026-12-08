@@ -142,10 +142,15 @@ export interface PickerStatRow {
 // de «Hoy» bajo el título del mes (el período se reiniciaba y las filas no).
 export interface StatsCache {
   cachedAt: string; rows: PickerStatRow[]; desde?: string; hasta?: string;
-  /** Las filas del período INMEDIATAMENTE ANTERIOR, del mismo largo. Son con las que se dice si
+  /** Las filas del período anterior (ver `periodoAnterior`). Son con las que se dice si
    *  cada persona subió o bajó. Van en el cache para que la tendencia sobreviva al recargar,
    *  igual que las filas del período que se está mirando. */
   rowsPrevio?: PickerStatRow[];
+  /** De qué fechas son `rowsPrevio`. Si la regla del período anterior cambia —pasó el 07/12/2026,
+   *  cuando un mes empezó a compararse con el mes anterior—, un cache viejo traería filas de otro
+   *  período bajo la explicación nueva: `previoVigente` las descarta y no se muestra tendencia. */
+  previoDesde?: string;
+  previoHasta?: string;
   /** Operaciones con responsable que no tienen hora de asignación: no entran en los promedios.
    *  Se guarda para poder DECIRLO en pantalla; antes se descartaban sin que nadie se enterara. */
   sinMedir?: number;
