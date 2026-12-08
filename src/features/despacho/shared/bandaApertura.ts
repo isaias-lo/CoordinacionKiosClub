@@ -52,6 +52,9 @@ export interface BandaApertura {
   rotulo: string;
   /** «VIE 30/10», o vacío. */
   dia: string;
+  /** Qué movimientos de la apertura lleva el pallet: «COMIDA 7». Vacío si no se sabe. Ver
+   *  `aperturaEnEtiqueta.ts`. */
+  movimientos: string;
 }
 
 /**
@@ -60,13 +63,20 @@ export interface BandaApertura {
  * Devolver `null` y no una banda vacía es a propósito: quien dibuja pregunta una sola cosa —«¿hay
  * banda?»— en vez de tener que saber qué campos mirar para decidir si pintarla.
  */
-export function bandaDeApertura(dia: string | null | undefined): BandaApertura | null {
+export function bandaDeApertura(
+  dia: string | null | undefined,
+  // Desde el 08/12/2026 la banda sale también cuando los MOVIMIENTOS del pallet son de apertura,
+  // aunque la tienda no haya entrado como adelanto: 66OSO se abrió con movimientos del mismo día y
+  // su etiqueta salía como una normal. Ver `aperturaEnEtiqueta.ts`.
+  apertura?: { movimientos: string } | null,
+): BandaApertura | null {
   const d = String(dia ?? '').trim();
-  if (!d) return null;
+  if (!d && !apertura) return null;
   const rotulado = rotuloDiaApertura(d);
   return {
     titulo: 'APERTURA',
     rotulo: rotulado ? 'Movimientos de' : '',
     dia: rotulado,
+    movimientos: apertura?.movimientos ?? '',
   };
 }
