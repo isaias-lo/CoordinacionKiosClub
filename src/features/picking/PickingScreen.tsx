@@ -19,6 +19,7 @@ import { cerrarCampana } from '@/components/campana/avisosCampana';
 import { refreshCalendario, subscribeToCalendarChanges } from '@/features/despacho/utils/useCalendario';
 import { fetchCalendarioCongelados, subscribeToCalendarioCongelados, type CalRecord } from '@/lib/calendarioCongeladosSync';
 import { LabelConfig, DEFAULT_LABEL_CONFIG, BarcodeCard } from '@/features/despacho/shared/BarcodeCard';
+import { aperturaDelPallet, type AperturaEtiqueta } from '@/features/despacho/shared/aperturaEnEtiqueta';
 import { zonaDeTienda, etiquetaTipoTienda } from '@/features/despacho/shared/zonaTienda';
 import { subtipoDeCaja, claveUnidad, partirClave, medidasDeCaja } from '@/features/despacho/shared/subtipoCaja';
 import { cajaDeLaEtiqueta, type CajaEtiqueta } from '@/features/despacho/shared/cajaEnLaEtiqueta';
@@ -1774,6 +1775,9 @@ export function PickingScreen() {
       secSlot: Seccion | null; // sección del pallet (para imprimir SOLO una sección de una card)
       tipoTienda: string | null; zonaTienda: string | null;
       caja: CajaEtiqueta | null; // negra / cartón, para que la etiqueta diga cuál es
+      // [APERTURA] el día de sus movimientos (tienda agregada) y cuáles lleva el pallet.
+      aperturaDia: string | null;
+      apertura: AperturaEtiqueta | null;
     };
     const labels: LabelData[] = [];
     for (const cod of selectedCods) {
@@ -1863,12 +1867,16 @@ export function PickingScreen() {
             tipoTienda: etiquetaTipoTienda(catalogoTiendas[group.storeCod]?.tipo),
             zonaTienda: zonaDeTienda(catalogoTiendas[group.storeCod]),
             caja: cajaDeLaEtiqueta(tipo, slot.subtipo),
+            // Lo impreso tiene que decir lo mismo que la vista previa de la tarjeta, que ya mostraba
+            // la banda: este camino no le pasaba el día de la apertura.
+            aperturaDia: aperturasPorCod.get(group.storeCod) ?? null,
+            apertura: aperturaDelPallet(fullOps, slot.refs),
           });
         }
       }
     }
     return labels;
-  }, [selectedCods, groupedByStore, allGroupedByStore, palletSlots, palletNumsBySlotId, pickerDisplayNames, getCanonicalName, pickerBatch, catalogoTiendas]);
+  }, [selectedCods, groupedByStore, allGroupedByStore, palletSlots, palletNumsBySlotId, pickerDisplayNames, getCanonicalName, pickerBatch, catalogoTiendas, aperturasPorCod]);
 
   // Formulario «Encargado manual» de una tienda (lo abre el botón del encabezado de la tienda).
   const renderFormManual = (cod: string) => addingManualCod !== cod ? null : (

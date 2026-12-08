@@ -45,12 +45,26 @@ describe('bandaDeApertura', () => {
 
   it('con día, la banda completa', () => {
     expect(bandaDeApertura('2026-10-30')).toEqual({
-      titulo: 'APERTURA', rotulo: 'Movimientos de', dia: 'VIE 30/10',
+      titulo: 'APERTURA', rotulo: 'Movimientos de', dia: 'VIE 30/10', movimientos: '',
     });
   });
 
   it('con un día ilegible hay banda, pero sin fecha inventada', () => {
     // Que sea apertura es cierto igual; lo que no se sabe es de cuándo. Se dice lo que se sabe.
-    expect(bandaDeApertura('basura')).toEqual({ titulo: 'APERTURA', rotulo: '', dia: '' });
+    expect(bandaDeApertura('basura')).toEqual({ titulo: 'APERTURA', rotulo: '', dia: '', movimientos: '' });
+  });
+
+  it('sin día pero con movimientos de apertura, hay banda con su número (66OSO, 08/12/2026)', () => {
+    expect(bandaDeApertura(null, { movimientos: 'COMIDA 7' }))
+      .toEqual({ titulo: 'APERTURA', rotulo: '', dia: '', movimientos: 'COMIDA 7' });
+  });
+
+  it('con día y movimientos, las dos cosas', () => {
+    expect(bandaDeApertura('2026-10-30', { movimientos: 'HOGAR 4' }))
+      .toEqual({ titulo: 'APERTURA', rotulo: 'Movimientos de', dia: 'VIE 30/10', movimientos: 'HOGAR 4' });
+  });
+
+  it('una apertura sin número que leer igual tiene banda', () => {
+    expect(bandaDeApertura(undefined, { movimientos: '' })).toEqual({ titulo: 'APERTURA', rotulo: '', dia: '', movimientos: '' });
   });
 });
