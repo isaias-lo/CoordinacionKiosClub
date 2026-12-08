@@ -9,10 +9,10 @@ import { sheetsRegionesWrite } from '../../features/despacho/regiones/utils/shee
 import type { HistoryEntry } from '../../types';
 import { todayStr } from '@/features/despacho/rutas/utils/helpers';
 import { logActividad } from '@/lib/actividad';
-import { fechaDespachoBodega } from '@/features/despacho/shared/fechaLocal';
+import { fechasDelRegistro } from '@/features/despacho/shared/fechaLocal';
+import { diaDeTrabajoActual } from '@/features/despacho/shared/diaDeTrabajoActual';
 import { marcarRegistro } from '@/features/despacho/shared/registroPorFecha';
 import { sincronizarYCruzar, AVISO_CRUCE } from '@/features/despacho/shared/avisarCruce';
-import { fechaChile } from '@/lib/fechaChile';
 import { avisoNoRegistrado } from '@/features/despacho/shared/escribirPlanilla';
 
 // Hoy en horario LOCAL (Chile). NO toISOString() (da UTC → de tarde rueda al día siguiente).
@@ -65,7 +65,11 @@ export function FinishModal({ open, onClose }: Props) {
     //
     // Dos espejos sellando distinto es justo lo que hace que una misma unidad termine con dos ids
     // y se cuente dos veces. Ver `fechaDespachoBodega`: existe para que no haya dos cuentas.
-    const fechaDespacho = fechaDespachoBodega(state.fechaDespacho);
+    //
+    // Y las dos fechas salen del DÍA QUE LA PANTALLA TRABAJA, no de hoy: un día anterior abierto
+    // con `?dia=` se registra con su fecha y su sello, o cada pallet ya registrado sale dos veces.
+    // Ver `fechasDelRegistro`.
+    const { armado, despacho: fechaDespacho } = fechasDelRegistro(diaDeTrabajoActual(), state.fechaDespacho);
     // Tras escribir en Sheets, refrescar la base de datos (despacho_regiones)
     // para que el dashboard de Inicio quede al día sin depender del botón
     // manual "Sincronizar". keepalive: sobrevive si el usuario navega.
@@ -75,18 +79,16 @@ export function FinishModal({ open, onClose }: Props) {
     // y hasta que ese sync no termina esas tablas no tienen lo que se acaba de registrar.
     // No rompe el registro si falla — ver `shared/avisarCruce.ts`.
     //
-    // La fecha se toma ACÁ y no del `todayKey` de arriba: ese se fija al importar el módulo, así
-    // que una pestaña abierta desde ayer registraría el cruce bajo el día equivocado.
-    // `fechaChile()` y NO `todayKey`: ese se fija al IMPORTAR el módulo, así que una pestaña
-    // abierta desde ayer escribiría la columna FECHA con el día de ayer. El comentario de arriba ya
-    // avisaba de esto para el cruce; faltaba aplicarlo a la escritura de la planilla, que es
-    // donde cambia el id de la fila.
+    // La FECHA y el cruce van con el día de trabajo (`armado`), no con `fechaChile()`. Hasta el
+    // 07/12/2026 iban con hoy, para que una pestaña abierta desde ayer no escribiera el día de ayer
+    // (01/10). Desde el #722 esa pestaña se AVISA, y desde el #734 se puede trabajar un día
+    // anterior a propósito: con hoy, registrarlo duplicaba sus filas. Ver `fechasDelRegistro`.
     //
     // SE ESPERA la planilla antes de dar el día por registrado. Antes esto salía sin esperar y la
     // promesa nunca fallaba: con la sesión vencida o sin red se mostraba «✓ Guardado», el día
     // quedaba registrado y el aviso de «sin registrar» no volvía. Ver `escribirPlanilla`.
     try {
-      await sheetsRegionesWrite(dispatchData, 'Luis Fica', fechaDespacho, fechaChile());
+      await sheetsRegionesWrite(dispatchData, 'Luis Fica', fechaDespacho, armado);
     } catch (e) {
       console.error('[registrar-dia]', e);
       showToast(avisoNoRegistrado(e), '#D32F2F');
@@ -109,7 +111,7 @@ export function FinishModal({ open, onClose }: Props) {
     };
     // Save to Supabase (without rows — too large)
     if (user) {
-      const isoDate = fechaChile();
+      const isoDate = armado;
       supabase.from('dispatch_history').insert({
         user_id: user.id, date: isoDate,
         total_pallets: entry.totalPallets, total_bultos: entry.totalBultos,
@@ -123,7 +125,7 @@ export function FinishModal({ open, onClose }: Props) {
     localStorage.setItem('dispatchHistory', JSON.stringify(hist.slice(-100)));
     // Volcar la hoja a la base y rehacer el cruce del día. Ver `sincronizarYCruzar`. Esto sí va
     // sin esperar: la planilla ya tiene el día, y un informe que falla solo avisa.
-    sincronizarYCruzar(fechaChile())
+    sincronizarYCruzar(armado)
       .then(aviso => { if (aviso) showToast(aviso, '#D97706'); })
       .catch(() => showToast(AVISO_CRUCE, '#D97706'));
     showToast('✓ Registrado en Sheets', '#16A34A');
@@ -131,7 +133,7 @@ export function FinishModal({ open, onClose }: Props) {
     // El `registros` se CALCULA acá y se empuja en la misma vuelta. Un `dispatch` no actualiza
     // `stateRef` hasta el próximo efecto, así que empujar «sin más» mandaba el estado de ANTES y
     // el día quedaba como no registrado. Ver `flushPending`.
-    const registrosNuevos = marcarRegistro(state.registros, fechaDespachoBodega(state.fechaDespacho), true);
+    const registrosNuevos = marcarRegistro(state.registros, fechaDespacho, true);
     dispatch({ type: 'SET_REGISTRADO', payload: true });
     logActividad({ accion: 'registrar_dia', fuente: 'nacional', tiendas: withItems.length, pallets: tp, bultos: tb });
     localStorage.setItem(REGIONES_TERMINADO_KEY, new Date().toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' }));
