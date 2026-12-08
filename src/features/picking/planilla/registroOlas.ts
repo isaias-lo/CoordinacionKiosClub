@@ -145,18 +145,21 @@ function nombreOlas(persona: string, porPersona: ReadonlyMap<string, string>): s
 
 /**
  * El nombre con que cada persona se escribe en F: `display_name → nombre_olas` de los dueños de
- * cuenta, más los APOYOS de «Pickers y apoyos» con su nombre tal cual.
+ * cuenta, más la gente de «Pickers y apoyos» —apoyos y equipo sin cuenta propia— con su nombre.
  *
- * ── POR QUÉ LOS APOYOS VAN CON SU NOMBRE Y EL RESTO NO ───────────────────────────────────────
+ * ── POR QUÉ LA GENTE DE LA LISTA VA CON SU NOMBRE ─────────────────────────────────────────────
  *
  * Un dueño sin `nombre_olas` no se adivina (ver la cabecera): F es lo que el bono cruza por nombre,
- * y el string exacto que esa hoja espera solo lo sabe quien lo cargó. Con un apoyo el problema no
- * existe: no es un picker del bono, así que su F no tiene contra qué cruzar y basta con que diga
- * quién fue. Decisión del coordinador, 01/12/2026: «que salga sin el (Apoyo), solo el nombre».
+ * y el string exacto que esa hoja espera solo lo sabe quien lo cargó. Un apoyo no es un picker del
+ * bono: basta con que diga quién fue. Decisión del coordinador, 01/12/2026: «que salga sin el
+ * (Apoyo), solo el nombre».
  *
- * Por eso entran SOLO los apoyos. Alguien del equipo sin cuenta propia sí puede cobrar bono, y
- * escribirlo con una grafía distinta de la del bono le dejaría el bono en cero sin ningún error:
- * sigue saliendo como «sin nombre para esta planilla», igual que un dueño sin `nombre_olas`.
+ * El equipo sin cuenta propia entra desde el 08/12/2026. Hasta ese día quedaba fuera —«sin nombre
+ * para esta planilla»— por miedo a escribirlo con otra grafía que la de su fila del bono. Pero el
+ * #850 ya resuelve eso al registrar (`nombresParaElBono`): se escribe EL de la fila del bono, y si
+ * no tiene fila, se escribe igual y se avisa. Quedar vacío era peor: el 08/12 Javiera Gonzalez y
+ * Demian Sierra usaron la misma cuenta, el registro dejó vacía la fila de Demian, y hubo que
+ * llenarla a mano.
  *
  * Si un apoyo se llama igual que un dueño, manda el dueño: es la misma persona —`elegibles` las
  * junta igual— y su `nombre_olas` es el que cruza. Si ese dueño no tiene `nombre_olas`, tampoco se
@@ -176,7 +179,7 @@ export function nombresParaOlas(
   }
   for (const p of personas) {
     const nombre = (p.nombre ?? '').trim();
-    if (!nombre || p.apoyo !== true || p.activo === false || deDuenos.has(normalizar(nombre))) continue;
+    if (!nombre || p.activo === false || deDuenos.has(normalizar(nombre))) continue;
     out.set(nombre, nombre);
   }
   return out;

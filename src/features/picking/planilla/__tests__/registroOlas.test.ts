@@ -476,9 +476,15 @@ describe('nombresParaOlas', () => {
     const m = nombresParaOlas(DUENOS, [{ nombre: 'Manuel Castillo', apoyo: true, activo: true }]);
     expect(m.get('Manuel Castillo')).toBe('Manuel Castillo');
   });
-  it('alguien del equipo sin cuenta propia NO: su grafía en el bono no se adivina', () => {
-    const m = nombresParaOlas(DUENOS, [{ nombre: 'Valeria Vergara', apoyo: false, activo: true }]);
-    expect(m.has('Valeria Vergara')).toBe(false);
+  it('alguien del equipo sin cuenta propia SÍ, con su nombre (Demian Sierra, 08/12/2026)', () => {
+    // El 08/12 usó la cuenta de Jefferson Negrete junto con Javiera Gonzalez, y su fila quedó
+    // vacía. La grafía del bono la pone después `nombresParaElBono`.
+    const m = nombresParaOlas(DUENOS, [{ nombre: 'Demian Sierra', apoyo: false, activo: true }]);
+    expect(m.get('Demian Sierra')).toBe('Demian Sierra');
+  });
+  it('alguien del equipo que se llama como un dueño tampoco le pisa el nombre de olas', () => {
+    const m = nombresParaOlas(DUENOS, [{ nombre: 'Cristian Morales', apoyo: false, activo: true }]);
+    expect(m.get('Cristian Morales')).toBe('Cristian Morales ');
   });
   it('quien se quitó de la lista no entra', () => {
     const m = nombresParaOlas(DUENOS, [{ nombre: 'Joshua Ortiz', apoyo: true, activo: false }]);
