@@ -128,11 +128,17 @@
    nombre se partía en dos y cada fila ocupaba cuatro líneas. La tabla ya se desplaza a lo ancho
    y la primera columna queda fija, así que el nombre siempre se ve. */
 .pk-tabla td.pk-picker{white-space:nowrap}
+/* El nombre abre sus pedidos: tiene que verse que se puede tocar, sin parecer un enlace a otra página. */
+.pk-nombre-pedidos{font:inherit;font-weight:600;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-decoration:underline dotted #94A3B8;text-underline-offset:3px}
+.pk-nombre-pedidos:hover{color:#1E40AF;text-decoration-color:#1E40AF}
+.pk-nombre-pedidos:focus-visible{outline:2px solid #2B4BC8;outline-offset:2px;border-radius:3px}
+.pk-seguimiento .pk-apoyo-tag{font-size:9px;font-weight:700;letter-spacing:.06em;padding:1px 6px;border-radius:999px;background:#FFFFFF;color:#334155;border:1px solid #94A3B8;margin-left:6px;vertical-align:middle}
 /* Debajo del nombre: la cuenta y cómo se supo quién fue. Corrido lo que mide el puesto, para
    quedar bajo el nombre y no bajo el número. */
 .pk-origen{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;margin:3px 0 0 31px;
   font-size:11.5px;color:#6B7280;white-space:normal}
 .pk-via{font-size:10.5px;font-weight:600;padding:1px 7px;border-radius:999px;white-space:nowrap;cursor:help}
+.pk-via.anotado{color:#1E3A8A;background:#EEF2FF}
 .pk-via.registro{color:#15803D;background:#E3F6EA}
 .pk-via.misma-cuenta{color:#1D4ED8;background:#E8EEFD}
 .pk-via.repartido{color:#A85A06;background:#FDF1DC}

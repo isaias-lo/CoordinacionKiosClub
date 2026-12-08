@@ -164,3 +164,11 @@ describe('textoOperaciones', () => {
     expect(textoOperaciones(1234)).toBe('1.234');
   });
 });
+
+describe('chipsDeAtribucion: lo anotado', () => {
+  it('tiene su etiqueta, y en un empate va primero porque es lo primero que se busca', () => {
+    const chips = chipsDeAtribucion({ registro: 3, anotado: 3 });
+    expect(chips.map(c => c.via)).toEqual(['anotado', 'registro']);
+    expect(chips[0].texto).toBe('anotado');
+  });
+});

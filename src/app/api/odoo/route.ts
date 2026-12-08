@@ -11,6 +11,11 @@ import {
 } from '@/features/picking/seguimiento/atribucion';
 import { buscadorDeNombres, personaDeCuenta } from '@/features/picking/seguimiento/nombreDeCuenta';
 import { horaDeAsignacion } from '@/features/picking/planilla/horasPlanilla';
+import { faltaTrazaDelNombre, type FilaNombreDePicking } from '@/features/picking/planilla/nombreDePicking';
+import { indiceAnotado, olasDiceOtra } from '@/features/picking/seguimiento/anotado';
+import { elegibles, type PersonaPicking } from '@/features/picking/ajustes/personasPicking';
+import type { PedidoDeEstadisticas } from '@/features/picking/picking-types';
+import { TIPO_NOMBRE } from '@/lib/sessionStateKeys';
 import { leerRegistro } from '@/lib/olasSheet';
 import { agruparPorDia, movimientosDelAviso, type FilaOdooAviso } from '@/features/picking/planilla/diasPendientes';
 import { ESPECIALIDADES, especialidadDeOrigin } from '@/features/picking/seguimiento/especialidad';
@@ -441,6 +446,9 @@ export async function POST(req: NextRequest) {
      *  como 1. Lee cada línea de Odoo —unos segundos más por mes—, por eso va a pedido. Ver
      *  `seguimiento/unidadesComoLaHoja.ts`. */
     conPacks?: boolean;
+    /** [ESTADÍSTICAS] Devolver también cada pedido con a quién se le contó y cómo se supo: el
+     *  desglose por persona. Solo a pedido, porque un mes son miles de filas. */
+    detalle?: boolean;
       // Se ignora: la URL del servidor sale siempre del entorno (ver list_databases).
       config?: { url?: string };
     };
@@ -1030,12 +1038,14 @@ export async function POST(req: NextRequest) {
           // `scheduled_date`, `location_dest_id` y `partner_id` son para ATRIBUIR: el día del
           // bloque y la tienda con que se busca la fila del registro de olas. No miden tiempo.
           // Ver `seguimiento/atribucion.ts`.
-          fields: ['id', 'user_id', 'date_done', 'user_assigned_date', 'batch_id', 'origin',
+          // `name` es para el desglose por persona: el pedido como lo conoce Odoo.
+          fields: ['id', 'name', 'user_id', 'date_done', 'user_assigned_date', 'batch_id', 'origin',
                    'scheduled_date', 'location_dest_id', 'partner_id'],
           limit: TOPE_PICKINGS, order: 'id asc',
         }],
       })) as Array<{
         id: number;
+        name: string;
         user_id: [number, string] | false;
         date_done: string | false;
         user_assigned_date: string | false;
@@ -1216,6 +1226,42 @@ export async function POST(req: NextRequest) {
       const duenoActual = (cuenta: string) => personaDeCuenta(buscar, cuenta);
       const traducir = traductorDeRegistro(tablaNombres);
 
+      // 4b. LO ANOTADO en Picking o en la Planilla —la tarjeta tienda + cuenta + día—, que manda
+      //     sobre el registro de olas: ver `seguimiento/anotado.ts`. Con los mismos 7 días de margen
+      //     que el registro, por lo programado antes del período. Si no se puede leer, todo sigue como
+      //     antes: por olas y por el dueño de la cuenta.
+      let anotados: ReturnType<typeof indiceAnotado> | undefined;
+      try {
+        const sb = supabaseServer();
+        const pp = await sb.from('personas_picking').select('id, nombre, clave, apoyo, area, activo').eq('activo', true);
+        // Sin la tabla de apoyos, la lista son los dueños de cuenta: un apoyo se reconoce igual por lo
+        // escrito en la tarjeta (ver `quienDiceLaEtiqueta`).
+        const lista = elegibles(canonicos, (pp.error ? [] : pp.data ?? []) as PersonaPicking[]);
+        // Paginado: PostgREST corta en ~1000 filas sin avisar.
+        const leerTarjetas = async (campos: string) => {
+          const filas: Array<FilaNombreDePicking & { date: string }> = [];
+          for (let desde = 0; ; desde += 1000) {
+            const r = await sb.from('picking_session_state').select(campos)
+              .gte('date', correr(dateFrom, -7)).lte('date', dateTo)
+              .or(`tipo.eq.${TIPO_NOMBRE},tipo.is.null`)
+              .order('date').order('state_key').range(desde, desde + 999);
+            if (r.error) return { error: r.error.message, filas };
+            const parte = (r.data ?? []) as unknown as Array<FilaNombreDePicking & { date: string }>;
+            filas.push(...parte);
+            if (parte.length < 1000) return { error: null, filas };
+          }
+        };
+        let t = await leerTarjetas('state_key, date, picker_label, tipo, updated_at, origen, cambiado_por');
+        if (t.error && faltaTrazaDelNombre(t.error)) t = await leerTarjetas('state_key, date, picker_label, tipo, updated_at');
+        if (t.error) throw new Error(t.error);
+        anotados = indiceAnotado(t.filas, lista);
+      } catch (e) {
+        console.error('[picking_stats_range] lo anotado en Picking y la Planilla', e);
+      }
+
+      // El desglose por persona, solo si se pidió. Ver `PedidoDeEstadisticas`.
+      const pedidos: PedidoDeEstadisticas[] | null = body.detalle === true ? [] : null;
+
       // 5. La cuenta vive en `seguimiento/rendimiento.ts`, que es puro y está testeado. Acá solo
       //    se traduce la forma de Odoo a la suya. Ver el comentario de ese archivo: la versión que
       //    estaba acá medía desde `scheduled_date`, descartaba el 14% en silencio y dividía la
@@ -1241,14 +1287,29 @@ export async function POST(req: NextRequest) {
             } : {}),
           };
           if (!base.userName) return [base];
-          return atribuir(opParaAtribuir({
+          const op = opParaAtribuir({
             cuenta: base.userName, origin,
             programado: p.scheduled_date, validado: p.date_done,
             toLocation: Array.isArray(p.location_dest_id) ? p.location_dest_id[1] : '',
             partner: Array.isArray(p.partner_id) ? p.partner_id[1] : '',
             especialidad: base.especialidad,
-          }), idx, duenoActual)
-            .map(a => ({ ...base, persona: traducir(a.persona), peso: a.peso, via: a.via }));
+          });
+          return atribuir(op, idx, duenoActual, anotados).map(a => {
+            const persona = traducir(a.persona);
+            // La fila de olas que dice otra persona que lo anotado, comparada con los nombres de la app.
+            const olasDice = a.via === 'anotado' ? olasDiceOtra(persona, a.filaDeOlas, traducir) : undefined;
+            pedidos?.push({
+              pedido: p.name, cod: op.cod ?? '', seccion: op.seccion ?? null, origen: origin,
+              cuenta: base.userName, lineas: base.lines, unidades: base.units,
+              asignadoEn: base.asignadoEn,
+              validadoEn: typeof base.validadoEn === 'string' ? base.validadoEn : null,
+              persona, peso: a.peso, via: a.via,
+              ...(a.apoyo ? { apoyo: true } : {}),
+              ...(a.anotado ? { anotado: a.anotado } : {}),
+              ...(olasDice ? { olasDice } : {}),
+            });
+            return { ...base, persona, peso: a.peso, via: a.via, ...(a.apoyo ? { apoyo: true } : {}) };
+          });
         });
 
       const { filas, sinMedir, sinResponsable } = rendimientoPorPicker(crudas, canonicos);
@@ -1282,6 +1343,7 @@ export async function POST(req: NextRequest) {
         registroOlas,
         // Solo si se pidieron: `false` = se pidieron y Odoo no respondió, y las filas no las traen.
         ...(body.conPacks === true ? { conPacks: packsPorMovimiento !== null } : {}),
+        ...(pedidos ? { pedidos } : {}),
       });
     }
 

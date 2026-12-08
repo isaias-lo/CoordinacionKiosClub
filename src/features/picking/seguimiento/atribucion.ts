@@ -19,6 +19,9 @@
 //
 // ── EL ORDEN EN QUE SE BUSCA ──────────────────────────────────────────────────────────────────
 //
+//   0. anotado        lo anotado en Picking o en la Planilla para esa tienda y esa cuenta ese día.
+//                     Va primero desde el 04/12/2026: es lo que alguien dijo que pasó, y lo único
+//                     que hay HOY, antes de registrar. Ver `anotado.ts`
 //   1. registro       la fila del día con la misma cuenta, tienda y sección
 //   2. misma cuenta   no calzó la tienda o la sección —un Agregado no tiene fila—, pero ese día
 //                     una sola persona usó esa cuenta
@@ -41,8 +44,9 @@ import { normalizar } from '../planilla/parejasCelda';
 import { tiendaDeCadaFila, type FilaHoja } from '../planilla/registroOlas';
 import { seccionDePlanilla } from '../planilla/seccionDePlanilla';
 import type { Especialidad } from './especialidad';
+import { claveAnotado, type Anotado, type IndiceAnotado } from './anotado';
 
-export type Via = 'registro' | 'misma-cuenta' | 'repartido' | 'dia-vecino' | 'cuenta';
+export type Via = 'anotado' | 'registro' | 'misma-cuenta' | 'repartido' | 'dia-vecino' | 'cuenta';
 
 /** Las secciones que tiene la hoja PICKING y sirven para atribuir. */
 export type SeccionRegistro = 'Comida' | 'Aseo' | 'Hogar' | 'Chocolates' | 'Congelados';
@@ -161,8 +165,30 @@ export interface OpParaAtribuir {
   seccion?: SeccionRegistro | null;
 }
 
+/**
+ * Lo anotado para el movimiento: el día programado y, si no, el de validación —el mismo respaldo
+ * que usa el registro—. Sin tienda resuelta no hay tarjeta que buscar.
+ */
+function buscarAnotado(op: OpParaAtribuir, anotados?: IndiceAnotado): Anotado | undefined {
+  if (!anotados || !op.cod) return undefined;
+  return anotados.get(claveAnotado(op.dia, op.cod, op.cuenta))
+    ?? (op.diaValidado && op.diaValidado !== op.dia
+      ? anotados.get(claveAnotado(op.diaValidado, op.cod, op.cuenta)) : undefined);
+}
+
 /** A quién va, con qué parte del movimiento y cómo se supo. Los pesos suman 1. */
-export interface Atribucion { persona: string; peso: number; via: Via }
+export interface Atribucion {
+  persona: string;
+  peso: number;
+  via: Via;
+  /** Lo anotado era un apoyo de otra área. */
+  apoyo?: boolean;
+  /** Dónde, a qué hora y quién lo anotó. Solo con `via: 'anotado'`. */
+  anotado?: { en: 'picking' | 'planilla'; hora: string | null; por: string | null };
+  /** Con `via: 'anotado'`: la persona de la fila exacta de olas, SIN traducir, si la hay. La
+   *  compara quien llama, ya con los nombres de la app: ver `olasDiceOtra`. */
+  filaDeOlas?: string;
+}
 
 const repartir = (personas: string[], via: Via): Atribucion[] =>
   personas.map(persona => ({ persona, peso: 1 / personas.length, via }));
@@ -209,9 +235,23 @@ export function atribuir(
   op: OpParaAtribuir,
   idx: IndiceRegistro,
   duenoActual: (cuenta: string) => string,
+  anotados?: IndiceAnotado,
 ): Atribucion[] {
   const directo = delDia(op, op.dia, idx)
     ?? (op.diaValidado && op.diaValidado !== op.dia ? delDia(op, op.diaValidado, idx) : null);
+
+  // Lo anotado manda. La fila de olas se devuelve igual, para que quien llama pueda decir si dice
+  // otra persona: alguien pudo corregirla a mano en la hoja, y eso hay que poder verlo.
+  const nota = buscarAnotado(op, anotados);
+  if (nota) {
+    const olas = directo?.length === 1 && directo[0].via === 'registro' ? directo[0].persona : undefined;
+    return [{
+      persona: nota.persona, peso: 1, via: 'anotado',
+      ...(nota.apoyo ? { apoyo: true } : {}),
+      anotado: { en: nota.en, hora: nota.hora, por: nota.por },
+      ...(olas ? { filaDeOlas: olas } : {}),
+    }];
+  }
   if (directo) return directo;
 
   // Día vecino: el día registrado anterior y el siguiente. Si los dos tienen la cuenta, tienen que

@@ -5,7 +5,10 @@
 // que antes (StatsTab); esta vista solo los presenta.
 
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
-import type { PickerStatRow } from '../picking-types';
+import { createPortal } from 'react-dom';
+import type { PedidoDeEstadisticas, PickerStatRow } from '../picking-types';
+import { PedidosDePersona } from './PedidosDePersona';
+import { textoDelPeriodo } from './desgloseDePedidos';
 import {
   rangoDe, periodoDe, totales, unidadesPorOp, miles, textoMinutos, textoSegundos, textoRango, type Periodo,
   diaLocal, mismoDia, skuPorHora, type Totales,
@@ -96,6 +99,9 @@ interface Props {
   /** Si la hoja de olas respondió. `false` = los nombres son los dueños ACTUALES de cada cuenta,
    *  no los del registro, y hay que decirlo. Ausente en los cache viejos: no se avisa. */
   registroOlas?: boolean;
+  /** Trae los pedidos del período con a quién se contó cada uno: el desglose que se abre tocando un
+   *  nombre. Sin esto el nombre no se puede tocar. Ver `PedidosDePersona`. */
+  pedirPedidos?: () => Promise<PedidoDeEstadisticas[]>;
 }
 
 /**
@@ -116,11 +122,17 @@ function useHoy(): Date {
 
 export function VistaEstadisticas({
   rows: rowsTodas, rowsPrevio, canonicalNames, desde, hasta, onPeriodo, onActualizar, onImprimir, cargando, hayDatos, actualizado, error, sinOdoo,
-  sinMedir, truncado, unidadesDudosas, fueraDeLista, onAbrirConfig, porEspecialidad, registroOlas,
+  sinMedir, truncado, unidadesDudosas, fueraDeLista, onAbrirConfig, porEspecialidad, registroOlas, pedirPedidos,
 }: Props) {
   /** Qué especialidad se está mirando. `todas` junta el trabajo de cada persona en una fila,
    *  que es lo que se veía siempre. */
   const [esp, setEsp] = useState<Especialidad | 'todas'>('todas');
+  /** La persona cuyos pedidos se están mirando. `null` = no hay desglose abierto. */
+  const [viendo, setViendo] = useState<{ nombre: string; apoyo: boolean } | null>(null);
+  // El desglose va en un portal al `body`, como los cuadros de la Planilla: dentro de la tabla,
+  // que tiene su propio scroll, se abría recortado. Sin montar no hay `document`.
+  const [montado, setMontado] = useState(false);
+  useEffect(() => { setMontado(true); }, []);
   const ahora = useHoy();
   /** El tope de «Elegir»: un día que todavía no pasa no tiene nada que medir. */
   const hoy = diaLocal(ahora);
@@ -209,7 +221,13 @@ export function VistaEstadisticas({
               de columna a propósito: ordenar por u/hora da otro ranking que ordenar por
               unidades, y esa es la gracia. */}
           <span className={`pk-puesto${marca}`} aria-hidden="true">{puesto ?? ''}</span>
-          <b style={{ fontWeight: 600 }}>{nombre(r)}</b>
+          {/* Tocar el nombre abre sus pedidos, con cómo se supo quién hizo cada uno: así se puede
+              revisar que lo contado sea de esa persona y no de otra con la misma cuenta. */}
+          {pedirPedidos
+            ? <button type="button" className="pk-nombre-pedidos" title="Ver sus pedidos y cómo se supo quién los hizo"
+                      onClick={() => setViendo({ nombre: nombre(r), apoyo: !!r.apoyo })}>{nombre(r)}</button>
+            : <b style={{ fontWeight: 600 }}>{nombre(r)}</b>}
+          {r.apoyo && <span className="pk-apoyo-tag">APOYO</span>}
           {/* La etiqueta de lo que se está mirando va encendida y las otras apagadas: así se lee
               que esta fila es «la parte de congelados de Flores» y no todo Flores. */}
           {(espsDe.get(r.name) ?? []).map(e => (
@@ -497,6 +515,10 @@ export function VistaEstadisticas({
           </>
         )}
       </div>
+      {montado && viendo && pedirPedidos && createPortal(
+        <PedidosDePersona persona={viendo.nombre} apoyo={viendo.apoyo} periodo={textoDelPeriodo(desde, hasta)}
+                          pedir={pedirPedidos} onCerrar={() => setViendo(null)} />,
+        document.body)}
     </main>
   );
 }
