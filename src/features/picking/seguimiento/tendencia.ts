@@ -38,8 +38,8 @@
 // ── LOS PERÍODOS LOS ELIGE QUIEN LLAMA ────────────────────────────────────────────────────────
 //
 // Este módulo no sabe qué es «el período anterior»: recibe dos listas ya calculadas. La pantalla
-// pide el mismo largo inmediatamente antes (siete días contra los siete previos). Comparar contra
-// un período de otro largo compararía también el tamaño de la muestra.
+// pide el mismo largo inmediatamente antes (siete días contra los siete previos) y, para un mes, los
+// mismos días del mes anterior: ver `periodoAnterior`.
 
 import type { RendimientoPicker } from './rendimiento';
 import { skuPorHora } from './estadisticas';
@@ -135,7 +135,7 @@ export function resumen(filas: Tendencia[]): Record<Direccion, number> {
 }
 
 /**
- * El período anterior, del MISMO largo.
+ * El período anterior, del MISMO largo —salvo un mes, que va contra el mes anterior—.
  *
  * Siete días contra los siete previos. Comparar contra un período de otro largo compararía
  * también el tamaño de la muestra, no solo el ritmo.
@@ -145,6 +145,17 @@ export function resumen(filas: Tendencia[]): Record<Direccion, number> {
  * con un domingo sin picking —no salía tendencia— y «Esta semana» de lunes a sábado con el
  * martes a domingo anterior.
  *
+ * Un MES se compara con los mismos días del mes anterior, no con los días justo antes. Lo pidió el
+ * coordinador el 03/12/2026 («en ese mismo periodo pero del mes anterior»; mockup aprobado el
+ * 04/12): el 15/12, diciembre hasta hoy va contra el 01 al 15 de noviembre —cómo va el mes contra
+ * el anterior—, y noviembre entero contra octubre entero, aunque tengan distinto largo.
+ *
+ * Es un mes si empieza el día 1, dura una semana o más y termina dentro de ese mes o, como la hoja
+ * del bono, el día 1 del siguiente: 01/11 → 01/12 contra 01/10 → 01/11. Uno más largo,
+ * 01/10 → 30/11, contra «el mismo período del mes anterior» se pisaría consigo mismo —octubre
+ * estaría en los dos—, así que sigue la regla del largo. Los primeros seis días del mes siguen la
+ * regla de la semana: el 01/12 contra el domingo 01/11 no daría nada.
+ *
  * Las fechas son `YYYY-MM-DD` y los dos extremos entran. Se cuenta en UTC a propósito: son días
  * de calendario, no instantes, así que el huso no participa.
  */
@@ -153,7 +164,48 @@ export function periodoAnterior(desde: string, hasta: string): { desde: string; 
   const h = Date.parse(hasta + 'T00:00:00Z');
   const UN_DIA = 86_400_000;
   const largo = Math.round((h - d) / UN_DIA) + 1;   // ambos extremos incluidos
+  if (largo >= 7 && desde.slice(8, 10) === '01' && hasta <= primeroDelMesSiguiente(desde)) {
+    return mismosDiasDelMesAnterior(desde, hasta);
+  }
   const salto = largo < 7 ? 7 : largo;
   const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
   return { desde: iso(d - salto * UN_DIA), hasta: iso(h - salto * UN_DIA) };
+}
+
+/**
+ * Los mismos días, un mes antes. El fin se corre un mes y no pasa del último día de ese mes —30/03
+ * contra el 28/02—, y si el período terminaba justo a fin de mes, el anterior también: noviembre
+ * entero contra octubre entero.
+ */
+function mismosDiasDelMesAnterior(desde: string, hasta: string): { desde: string; hasta: string } {
+  const [yd, md] = desde.split('-').map(Number);
+  const [yh, mh, dh] = hasta.split('-').map(Number);
+  /** El último día del mes `m` (1 a 12). */
+  const ultimoDia = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const atras = (y: number, m: number): [number, number] => (m === 1 ? [y - 1, 12] : [y, m - 1]);
+  const [ya, ma] = atras(yd, md);
+  const [yb, mb] = atras(yh, mh);
+  const dia = dh === ultimoDia(yh, mh) ? ultimoDia(yb, mb) : Math.min(dh, ultimoDia(yb, mb));
+  const p2 = (n: number) => String(n).padStart(2, '0');
+  return { desde: `${ya}-${p2(ma)}-01`, hasta: `${yb}-${p2(mb)}-${p2(dia)}` };
+}
+
+/**
+ * Si las filas del período anterior guardadas junto a un período son las que hoy le corresponden.
+ * El cache de Estadísticas sobrevive a un deploy: guardado con la regla de antes (el mes contra
+ * los días justo antes), mostraría una comparación que la explicación de la pantalla ya no
+ * describe. Sin las fechas guardadas —un cache anterior a ellas— tampoco se puede saber: no vale.
+ */
+export function previoVigente(c: {
+  desde?: string; hasta?: string; previoDesde?: string; previoHasta?: string;
+}): boolean {
+  if (!c.desde || !c.hasta || !c.previoDesde || !c.previoHasta) return false;
+  const p = periodoAnterior(c.desde, c.hasta);
+  return p.desde === c.previoDesde && p.hasta === c.previoHasta;
+}
+
+/** El día 1 del mes que sigue al de `fecha` (`YYYY-MM-DD`). */
+function primeroDelMesSiguiente(fecha: string): string {
+  const [y, m] = fecha.split('-').map(Number);
+  return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`;
 }

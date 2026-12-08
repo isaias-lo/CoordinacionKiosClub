@@ -64,7 +64,7 @@ const COLUMNAS: {
 
 interface Props {
   rows: PickerStatRow[];
-  /** El período anterior, del mismo largo (ver `periodoAnterior`). `null` = sin tendencia que mostrar. */
+  /** El período anterior (ver `periodoAnterior`). `null` = sin tendencia que mostrar. */
   rowsPrevio: PickerStatRow[] | null;
   canonicalNames: Record<string, string>;
   desde: string;
@@ -440,8 +440,9 @@ export function VistaEstadisticas({
                 y tope de 10. Sin esto, una sola tanda rápida quedaba primera.</span></div>
               {COLUMNAS.map(c => <div key={c.key}><b>{c.label}</b><span>{c.hint}</span></div>)}
               <div><b>VS. PERÍODO ANTERIOR</b><span>SKU por hora comparados con el período anterior,
-                del mismo largo; si es de menos de una semana, los mismos días de la semana pasada.
-                Menos de 5% de diferencia se considera igual.</span></div>
+                del mismo largo; si es de menos de una semana, los mismos días de la semana pasada, y
+                si es un mes desde el día 1, los mismos días del mes anterior. Menos de 5% de
+                diferencia se considera igual.</span></div>
               {/* Sin esto, el «planilla 238,8» de una fila no se puede interpretar. */}
               <div><b>PLANILLA</b><span>Cuando aparece debajo de las horas o del ritmo, es el
                 número que da la hoja del bono de la jefatura. Difiere porque esa hoja SUMA los
@@ -474,7 +475,7 @@ export function VistaEstadisticas({
                     {COLUMNAS.map(c => <Fragment key={c.key}>
                       {encabezado(c.key, c.label, c.hint, true, c.metrica ? 'metrica' : '')}</Fragment>)}
                     {porNombre && (
-                      <th className="r" title="SKU por hora comparados con el período anterior, del mismo largo (si es de menos de una semana, los mismos días de la semana pasada). Menos de 5% de diferencia se considera igual.">
+                      <th className="r" title="SKU por hora comparados con el período anterior, del mismo largo (si es de menos de una semana, los mismos días de la semana pasada; si es un mes desde el día 1, los mismos días del mes anterior). Menos de 5% de diferencia se considera igual.">
                         VS. PERÍODO ANTERIOR
                       </th>
                     )}

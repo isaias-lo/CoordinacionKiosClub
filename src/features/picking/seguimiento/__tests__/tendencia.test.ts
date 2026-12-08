@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { compararPeriodos, periodoAnterior, resumen } from '../tendencia';
+import { compararPeriodos, periodoAnterior, previoVigente, resumen } from '../tendencia';
 import type { RendimientoPicker } from '../rendimiento';
 
 // La flecha compara SKU POR HORA desde el 01/12/2026 —la misma métrica con la que se ordena la
@@ -132,8 +132,8 @@ describe('resumen', () => {
 
 describe('periodoAnterior', () => {
   it('siete días contra los siete previos', () => {
-    expect(periodoAnterior('2026-11-01', '2026-11-07'))
-      .toEqual({ desde: '2026-10-25', hasta: '2026-10-31' });
+    expect(periodoAnterior('2026-11-08', '2026-11-14'))
+      .toEqual({ desde: '2026-11-01', hasta: '2026-11-07' });
   });
 
   it('un solo día contra el mismo día de la semana pasada', () => {
@@ -154,17 +154,18 @@ describe('periodoAnterior', () => {
   });
 
   it('desde una semana, el período inmediatamente anterior', () => {
-    expect(periodoAnterior('2026-11-01', '2026-11-21'))
-      .toEqual({ desde: '2026-10-11', hasta: '2026-10-31' });
+    expect(periodoAnterior('2026-11-02', '2026-11-22'))
+      .toEqual({ desde: '2026-10-12', hasta: '2026-11-01' });
   });
 
   it('cruza el cambio de mes sin perder un día', () => {
-    expect(periodoAnterior('2026-11-01', '2026-11-30'))
-      .toEqual({ desde: '2026-10-02', hasta: '2026-10-31' });
+    expect(periodoAnterior('2026-11-03', '2026-12-02'))
+      .toEqual({ desde: '2026-10-04', hasta: '2026-11-02' });
   });
 
-  it('los dos períodos tienen el MISMO largo', () => {
-    // Comparar contra un período de otro largo compararía también el tamaño de la muestra.
+  it('los dos períodos tienen el MISMO largo, salvo el mes', () => {
+    // Comparar contra un período de otro largo compararía también el tamaño de la muestra. El mes
+    // es la excepción buscada: noviembre entero contra octubre entero (ver los tests de abajo).
     const dia = 86_400_000;
     const largo = (d: string, h: string) =>
       Math.round((Date.parse(h + 'T00:00:00Z') - Date.parse(d + 'T00:00:00Z')) / dia) + 1;
@@ -178,7 +179,82 @@ describe('periodoAnterior', () => {
   it('cruza el año', () => {
     expect(periodoAnterior('2027-01-01', '2027-01-03'))
       .toEqual({ desde: '2026-12-25', hasta: '2026-12-27' });
-    expect(periodoAnterior('2027-01-01', '2027-01-10'))
-      .toEqual({ desde: '2026-12-22', hasta: '2026-12-31' });
+    expect(periodoAnterior('2027-01-02', '2027-01-11'))
+      .toEqual({ desde: '2026-12-23', hasta: '2027-01-01' });
+  });
+
+  describe('un mes va contra los mismos días del mes anterior', () => {
+    it('el mes en curso contra los mismos días del mes pasado', () => {
+      // El 15/12: «cómo va diciembre contra noviembre», no contra el 16/11 → 30/11.
+      expect(periodoAnterior('2026-12-01', '2026-12-15'))
+        .toEqual({ desde: '2026-11-01', hasta: '2026-11-15' });
+    });
+
+    it('un mes entero contra el anterior entero, aunque tengan distinto largo', () => {
+      expect(periodoAnterior('2026-11-01', '2026-11-30'))
+        .toEqual({ desde: '2026-10-01', hasta: '2026-10-31' });
+      expect(periodoAnterior('2026-10-01', '2026-10-31'))
+        .toEqual({ desde: '2026-09-01', hasta: '2026-09-30' });
+    });
+
+    it('como la hoja del bono, hasta el día 1 del mes siguiente', () => {
+      expect(periodoAnterior('2026-11-01', '2026-12-01'))
+        .toEqual({ desde: '2026-10-01', hasta: '2026-11-01' });
+    });
+
+    it('el fin no pasa del último día del mes anterior', () => {
+      expect(periodoAnterior('2027-03-01', '2027-03-30'))
+        .toEqual({ desde: '2027-02-01', hasta: '2027-02-28' });
+      expect(periodoAnterior('2027-03-01', '2027-03-31'))
+        .toEqual({ desde: '2027-02-01', hasta: '2027-02-28' });
+      expect(periodoAnterior('2028-03-01', '2028-03-31'))     // 2028 es bisiesto
+        .toEqual({ desde: '2028-02-01', hasta: '2028-02-29' });
+    });
+
+    it('enero contra diciembre del año anterior', () => {
+      expect(periodoAnterior('2027-01-01', '2027-01-10'))
+        .toEqual({ desde: '2026-12-01', hasta: '2026-12-10' });
+      expect(periodoAnterior('2027-01-01', '2027-01-31'))
+        .toEqual({ desde: '2026-12-01', hasta: '2026-12-31' });
+    });
+
+    it('los primeros seis días siguen la regla de la semana', () => {
+      // El 01/12 contra el domingo 01/11 no daría nada: va contra el martes de la semana pasada.
+      expect(periodoAnterior('2026-12-01', '2026-12-03'))
+        .toEqual({ desde: '2026-11-24', hasta: '2026-11-26' });
+      expect(periodoAnterior('2026-12-01', '2026-12-06'))
+        .toEqual({ desde: '2026-11-24', hasta: '2026-11-29' });
+    });
+
+    it('lo que no empieza el día 1 sigue con el período inmediatamente anterior', () => {
+      expect(periodoAnterior('2026-11-02', '2026-11-30'))
+        .toEqual({ desde: '2026-10-04', hasta: '2026-11-01' });
+    });
+
+    it('más de un mes no se compara con el mes anterior: se pisaría consigo mismo', () => {
+      // 01/10 → 30/11 contra 01/09 → 31/10 tendría octubre en los dos lados.
+      expect(periodoAnterior('2026-10-01', '2026-11-30'))
+        .toEqual({ desde: '2026-08-01', hasta: '2026-09-30' });
+      expect(periodoAnterior('2026-11-01', '2026-12-02'))
+        .toEqual({ desde: '2026-09-30', hasta: '2026-10-31' });
+    });
+  });
+});
+
+describe('previoVigente', () => {
+  it('vale si las filas guardadas son del período que hoy corresponde', () => {
+    expect(previoVigente({ desde: '2026-12-01', hasta: '2026-12-07',
+      previoDesde: '2026-11-01', previoHasta: '2026-11-07' })).toBe(true);
+  });
+
+  it('no vale un cache guardado con la regla de antes', () => {
+    // «Este mes» al 07/12 se comparaba con los siete días justo antes: 24/11 → 30/11.
+    expect(previoVigente({ desde: '2026-12-01', hasta: '2026-12-07',
+      previoDesde: '2026-11-24', previoHasta: '2026-11-30' })).toBe(false);
+  });
+
+  it('no vale un cache sin las fechas del período anterior', () => {
+    expect(previoVigente({ desde: '2026-12-01', hasta: '2026-12-07' })).toBe(false);
+    expect(previoVigente({ previoDesde: '2026-11-01', previoHasta: '2026-11-07' })).toBe(false);
   });
 });
