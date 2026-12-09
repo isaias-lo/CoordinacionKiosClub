@@ -215,8 +215,8 @@ export function BarcodeCard({
   /** [APERTURA] Día de Odoo del que vienen sus movimientos. Con él se dibuja la banda; sin él, la
    *  etiqueta es una normal. Ver `bandaApertura.ts`. */
   aperturaDia?: string | null;
-  /** [APERTURA] Si los movimientos del pallet son de apertura, y cuáles: «COMIDA 7». Con él hay
-   *  banda aunque no haya día. Ver `aperturaEnEtiqueta.ts`. */
+  /** [APERTURA] Si los movimientos del pallet son de apertura, y cuáles, como los dice el origen:
+   *  «Aseo 2». Con él hay banda aunque no haya día. Ver `aperturaEnEtiqueta.ts`. */
   apertura?: AperturaEtiqueta | null;
   adelanto?: boolean;             // marca visual de tienda agregada como adelanto
   adelantoFecha?: string | null;  // fecha de despacho a mostrar en la etiqueta
@@ -315,23 +315,17 @@ export function BarcodeCard({
           padding: compact ? '5px 9px' : '9px 13px',
           display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10,
         }}>
-          <span style={{ display: 'flex', alignItems: 'baseline', gap: compact ? 6 : 12, minWidth: 0 }}>
-            <span style={{
-              fontFamily: "'Barlow Condensed', sans-serif",
-              fontSize: compact ? BANDA_DIA : BANDA_TITULO,
-              fontWeight: 800, letterSpacing: '4px', lineHeight: 1,
-            }}>{banda.titulo}</span>
-            {/* Qué movimiento lleva el pallet: «COMIDA 7». Mismo tamaño que el título: es lo que
-                se busca al recibir para cuadrar el pallet con su movimiento de Odoo. */}
-            {banda.movimientos && (
-              <span style={{
-                fontFamily: "'Barlow Condensed', sans-serif",
-                fontSize: compact ? BANDA_DIA : BANDA_TITULO,
-                fontWeight: 900, letterSpacing: '1.5px', lineHeight: 1,
-                whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0,
-              }}>· {banda.movimientos}</span>
-            )}
-          </span>
+          {/* «Apertura Aseo 2», como lo dice el documento de origen en Odoo —es lo que se busca al
+              recibir para cuadrar el pallet con su movimiento—, o «APERTURA» a secas si no se sabe. */}
+          <span style={{
+            fontFamily: "'Barlow Condensed', sans-serif",
+            fontSize: compact ? BANDA_DIA : BANDA_TITULO,
+            fontWeight: 800, lineHeight: 1,
+            // El título a secas va espaciado; la frase del origen, apenas: con 4 px, «Apertura
+            // Comida 2 + Aseo 2» no entra junto al día.
+            letterSpacing: banda.movimientos ? '1px' : '4px',
+            whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0,
+          }}>{banda.titulo}</span>
           {banda.dia && (
             <span style={{ textAlign: 'right', lineHeight: 1.15 }}>
               {banda.rotulo && !compact && (

@@ -54,14 +54,18 @@ describe('bandaDeApertura', () => {
     expect(bandaDeApertura('basura')).toEqual({ titulo: 'APERTURA', rotulo: '', dia: '', movimientos: '' });
   });
 
-  it('sin día pero con movimientos de apertura, hay banda con su número (66OSO, 08/12/2026)', () => {
-    expect(bandaDeApertura(null, { movimientos: 'COMIDA 7' }))
-      .toEqual({ titulo: 'APERTURA', rotulo: '', dia: '', movimientos: 'COMIDA 7' });
+  it('sin día pero con movimientos de apertura: la banda dice la frase del origen (66OSO, 08/12/2026)', () => {
+    expect(bandaDeApertura(null, { movimientos: 'Aseo 2' }))
+      .toEqual({ titulo: 'Apertura Aseo 2', rotulo: '', dia: '', movimientos: 'Aseo 2' });
+  });
+
+  it('dos movimientos en el pallet: la frase entera', () => {
+    expect(bandaDeApertura(null, { movimientos: 'Comida 2 + Aseo 2' })?.titulo).toBe('Apertura Comida 2 + Aseo 2');
   });
 
   it('con día y movimientos, las dos cosas', () => {
-    expect(bandaDeApertura('2026-10-30', { movimientos: 'HOGAR 4' }))
-      .toEqual({ titulo: 'APERTURA', rotulo: 'Movimientos de', dia: 'VIE 30/10', movimientos: 'HOGAR 4' });
+    expect(bandaDeApertura('2026-10-30', { movimientos: 'Hogar 4' }))
+      .toEqual({ titulo: 'Apertura Hogar 4', rotulo: 'Movimientos de', dia: 'VIE 30/10', movimientos: 'Hogar 4' });
   });
 
   it('una apertura sin número que leer igual tiene banda', () => {
