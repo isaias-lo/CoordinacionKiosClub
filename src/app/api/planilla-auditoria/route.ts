@@ -20,7 +20,7 @@ import { fechaChile } from '@/lib/fechaChile';
 import { SinPermisoEnAuditoria, correoDeServicio } from '@/lib/auditoriaSheet';
 import { escribirPlan, leerDatos } from '@/lib/registroAuditoria';
 import {
-  armarPlan, filasVista, PRIMER_DIA_DEL_BOTON, type CuentaConNombre,
+  armarPlan, diasDeLectura, filasVista, PRIMER_DIA_DEL_BOTON, type CuentaConNombre,
 } from '@/features/picking/planilla/registroAuditoria';
 
 /** Tope del rango: alcanza para ponerse al día de un mes y medio, y no deja pedir la historia entera. */
@@ -72,25 +72,30 @@ export async function POST(request: NextRequest) {
     nombre_auditoria: f.nombre_auditoria ?? null,
   }));
 
-  // Los auditores corregidos en la Planilla («¿Quién auditó?»). Si no se pueden leer, el registro
-  // sigue con lo de Odoo: es lo que pasaba antes de que existieran, no un dato inventado.
-  const { data: corr, error: eCorr } = await sb.from('auditoria_correcciones')
-    .select('fecha, cod, seccion, cuenta, persona').gte('fecha', desde).lte('fecha', hasta);
-  if (eCorr) console.error('[planilla-auditoria] correcciones', eCorr);
-  const correcciones = (eCorr ? [] : corr ?? []).map(c => ({
-    fecha: String(c.fecha), cod: String(c.cod), seccion: c.seccion, cuenta: String(c.cuenta), persona: String(c.persona),
-  }));
   // Reemplazar una K que ya tenía otro nombre solo con el visto bueno explícito de la vista previa
   // (decisión del 04/12/2026). Sin `reemplazar`, esas celdas salen en `reemplazos` y no se tocan.
   const opciones = { reemplazar: body.reemplazar === true };
 
   let datos;
   try {
-    datos = await leerDatos(desde, hasta, cuentas, correcciones);
+    datos = await leerDatos(desde, hasta, cuentas);
   } catch (e) {
     console.error('[planilla-auditoria] leer', e);
     return NextResponse.json({ error: 'No se pudo leer Odoo o la planilla de auditoría' }, { status: 502 });
   }
+  // Los auditores corregidos en la Planilla («¿Quién auditó?»). Si no se pueden leer, el registro
+  // sigue con lo de Odoo: es lo que pasaba antes de que existieran, no un dato inventado.
+  // Se leen DESPUÉS de Odoo y desde el origen más antiguo de lo que entra: una apertura auditada
+  // días después trae auditorías de días anteriores al rango (ver `delRegistro`), y su corrección
+  // está guardada con el día de la celda, que es el del origen.
+  const { data: corr, error: eCorr } = await sb.from('auditoria_correcciones')
+    .select('fecha, cod, seccion, cuenta, persona')
+    .gte('fecha', diasDeLectura(datos.auditorias, desde, hasta).desde).lte('fecha', hasta);
+  if (eCorr) console.error('[planilla-auditoria] correcciones', eCorr);
+  const correcciones = (eCorr ? [] : corr ?? []).map(c => ({
+    fecha: String(c.fecha), cod: String(c.cod), seccion: c.seccion, cuenta: String(c.cuenta), persona: String(c.persona),
+  }));
+  datos = { ...datos, correcciones };
   const plan = armarPlan(datos, fechaChile(), opciones);
   const resumen = (p: typeof plan) => ({
     altas: p.altas, escrituras: p.escrituras, avisos: p.avisos, filas: filasVista(p, datos),

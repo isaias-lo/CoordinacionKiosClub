@@ -618,6 +618,53 @@ export function delRango(auditorias: readonly AuditoriaOdoo[], desde: string, ha
   });
 }
 
+/**
+ * Las auditorías que entran al registrar de `desde` a `hasta`.
+ *
+ * Las de ORIGEN en el rango, como siempre (`delRango`), y además las CREADAS en el rango con un
+ * origen anterior. Son las aperturas: se auditan días después de pickearlas y el origen sigue
+ * diciendo el día de la apertura —61RIO 3 días después, 62PLD 11, 63CAL 15, 66OSO 1—. El cuadro abre
+ * en el día de la planilla, y con la regla de antes, registrar el 09/12/2026 no encontraba ninguna
+ * de las 15 auditorías de 66OSO creadas ese día: su origen dice 08/12. Había que saber cambiar la
+ * fecha del cuadro.
+ *
+ * No duplica nada: lo que ya está en la hoja se salta por su referencia (`planAltas`). Registrar el
+ * 08/12 y después el 09/12 agrega cada auditoría una sola vez.
+ *
+ * Lo anterior al primer día del botón NO entra aunque se haya creado después: eso lo completa a mano
+ * la persona encargada, y el registro escribe en toda celda vacía (ver `PRIMER_DIA_DEL_BOTON`).
+ */
+export function delRegistro(auditorias: readonly AuditoriaOdoo[], desde: string, hasta: string): AuditoriaOdoo[] {
+  return auditorias.filter(a => {
+    const f = fechaDeOrigen(a.origin);
+    if (!f) return false;
+    if (f >= desde && f <= hasta) return true;            // su origen está en el rango
+    if (f > hasta || f < PRIMER_DIA_DEL_BOTON) return false;
+    const creada = diaDeLaAuditoria(a);                   // origen anterior: entra si se CREÓ en el rango
+    return creada >= desde && creada <= hasta;
+  });
+}
+
+/**
+ * De qué días hay que leer olas y correcciones para registrar `auditorias`.
+ *
+ * Desde el ORIGEN más antiguo —quién pickeó (J) y lo corregido en «¿Quién auditó?» son del día de la
+ * celda auditada— hasta la CREACIÓN más reciente —quién usaba la cuenta ese día (K)—. Con las
+ * aperturas, las dos puntas pueden quedar fuera del rango pedido (ver `delRegistro`).
+ */
+export function diasDeLectura(
+  auditorias: readonly AuditoriaOdoo[], desde: string, hasta: string,
+): { desde: string; hasta: string } {
+  let d = desde, h = hasta;
+  for (const a of auditorias) {
+    const f = fechaDeOrigen(a.origin);
+    if (f && f < d) d = f;
+    const c = diaDeLaAuditoria(a);
+    if (c && c > h) h = c;
+  }
+  return { desde: d, hasta: h };
+}
+
 /** Lo que el registro necesita, ya leído. */
 export interface DatosRegistro {
   /** Las auditorías de Odoo del rango (por fecha del origen). */

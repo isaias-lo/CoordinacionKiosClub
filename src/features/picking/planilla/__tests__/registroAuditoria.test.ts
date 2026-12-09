@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  altasQueNoCalzan, armarPlan, auditorDe, clave, delRango, diaDeLaAuditoria, enLaLista, filasVista,
+  altasQueNoCalzan, armarPlan, auditorDe, clave, delRango, delRegistro, diaDeLaAuditoria, diasDeLectura,
+  enLaLista, filasVista,
   PRIMER_DIA_DEL_BOTON,
   entraEnLaPlanilla, grafiasDe, idMovimiento, indiceOlas, origenParaHoja, pickerDe, planAltas,
   planMovimientos, seccionDelOrigen, tiendaDelOrigen,
@@ -318,6 +319,90 @@ describe('delRango y armarPlan', () => {
       { fila: 4395, columna: 'J', valor: 'JOSUÉ SUAZO', ref: '99REC/DT/157499' },
       { fila: 4395, columna: 'K', valor: 'BRYAN MONTECINOS', ref: '99REC/DT/157499' },
     ]);
+  });
+});
+
+describe('delRegistro: la apertura auditada días después (66OSO, 09/12/2026)', () => {
+  // Las 15 auditorías de la apertura de 66OSO se crearon el 09/12 entre las 12:10 y las 12:37 de Chile
+  // (15:10 a 15:37 en Odoo, que guarda en UTC). Su origen dice el día de la apertura: 08/12.
+  const apertura = aud({
+    ref: '99REC/DT/159359', cuenta: 'Pickers 4', creadaEl: '2026-12-09 15:10:45',
+    origin: 'AUDITORIA Abastecimiento Apertura Comida 1 - 66OSO 08/12/2026',
+  });
+
+  it('registrar el día en que se creó la encuentra, aunque el origen diga otro día', () => {
+    expect(delRango([apertura], '2026-12-09', '2026-12-09')).toEqual([]);   // la regla de antes: nada
+    expect(delRegistro([apertura], '2026-12-09', '2026-12-09')).toEqual([apertura]);
+  });
+
+  it('registrar el día del origen la sigue encontrando, como siempre', () => {
+    expect(delRegistro([apertura], '2026-12-08', '2026-12-08')).toEqual([apertura]);
+  });
+
+  it('no entra si se creó fuera del rango', () => {
+    expect(delRegistro([apertura], '2026-12-10', '2026-12-10')).toEqual([]);
+    const delOcho = aud({ ...apertura, creadaEl: '2026-12-08 21:00:00' });
+    expect(delRegistro([delOcho], '2026-12-09', '2026-12-09')).toEqual([]);
+  });
+
+  it('el día de creación es el de Chile: a las 23:30 del 09/12 todavía es el 09', () => {
+    const tarde = aud({ ...apertura, creadaEl: '2026-12-10 02:30:00' });
+    expect(delRegistro([tarde], '2026-12-09', '2026-12-09')).toEqual([tarde]);
+    expect(delRegistro([tarde], '2026-12-10', '2026-12-10')).toEqual([]);
+  });
+
+  it('lo de antes del primer día del botón no entra aunque se cree después: va a mano', () => {
+    const vieja = aud({ origin: 'AUDITORIA Abastecimiento Hogar 50PTM 26/11/2026', creadaEl: '2026-12-04 13:00:00' });
+    expect(PRIMER_DIA_DEL_BOTON).toBe('2026-12-03');
+    expect(delRegistro([vieja], '2026-12-04', '2026-12-04')).toEqual([]);
+  });
+
+  it('un origen sin fecha o con fecha posterior al rango no entra', () => {
+    expect(delRegistro([aud({ origin: 'AUDITORIA Abastecimiento Comida 66OSO', creadaEl: '2026-12-09 15:00:00' })],
+      '2026-12-09', '2026-12-09')).toEqual([]);
+    expect(delRegistro([aud({ origin: 'AUDITORIA Abastecimiento Comida 66OSO 10/12/2026', creadaEl: '2026-12-09 15:00:00' })],
+      '2026-12-09', '2026-12-09')).toEqual([]);
+  });
+
+  it('va a la planilla con el ID de siempre de una apertura', () => {
+    const plan = armarPlan({
+      auditorias: delRegistro([apertura], '2026-12-09', '2026-12-09'),
+      documentos: [], cola: cola(), movimientos: [], olas: [],
+      cuentas, listaPickers: listaA, listaAuditores: listaB, delBono,
+    }, '2026-12-09');
+    expect(plan.altas.map(a => a.A)).toEqual(['MOV-20261208-66OSO-APERTURA-159359']);
+  });
+
+  it('no la agrega dos veces: si ya está en la hoja, se salta', () => {
+    const plan = armarPlan({
+      auditorias: delRegistro([apertura], '2026-12-09', '2026-12-09'),
+      documentos: [{ fila: 4745, ref: '99REC/DT/159359', cuenta: 'Pickers 4' }], cola: cola({ ultimaFila: 4745 }),
+      movimientos: [], olas: [], cuentas, listaPickers: listaA, listaAuditores: listaB, delBono,
+    }, '2026-12-09');
+    expect(plan.altas).toEqual([]);
+  });
+
+  it('una sin validar todavía no entra en la planilla, igual que antes', () => {
+    const plan = armarPlan({
+      auditorias: delRegistro([aud({ ...apertura, estado: 'assigned' })], '2026-12-09', '2026-12-09'),
+      documentos: [], cola: cola(), movimientos: [], olas: [],
+      cuentas, listaPickers: listaA, listaAuditores: listaB, delBono,
+    }, '2026-12-09');
+    expect(plan.altas).toEqual([]);
+  });
+});
+
+describe('diasDeLectura: de qué días se leen olas y correcciones', () => {
+  it('sin auditorías, el rango pedido', () => {
+    expect(diasDeLectura([], '2026-12-09', '2026-12-09')).toEqual({ desde: '2026-12-09', hasta: '2026-12-09' });
+  });
+  it('desde el origen más antiguo: la apertura del 08/12 registrada el 09/12', () => {
+    const a = aud({ origin: 'AUDITORIA Abastecimiento Apertura Aseo 2 - 66OSO 08/12/2026', creadaEl: '2026-12-09 15:26:26' });
+    expect(diasDeLectura([a], '2026-12-09', '2026-12-09')).toEqual({ desde: '2026-12-08', hasta: '2026-12-09' });
+  });
+  it('hasta la creación más reciente: una del 09/12 auditada el 11/12', () => {
+    const a = aud({ origin: 'AUDITORIA Abastecimiento Comida 11ILC 09/12/2026', creadaEl: '2026-12-11 14:00:00' });
+    expect(diasDeLectura([a], '2026-12-09', '2026-12-09')).toEqual({ desde: '2026-12-09', hasta: '2026-12-11' });
   });
 });
 
