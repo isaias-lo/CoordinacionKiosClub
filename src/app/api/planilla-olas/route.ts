@@ -101,9 +101,9 @@ export async function POST(request: NextRequest) {
     console.error('[planilla-olas] nombres', eNombres);
     return NextResponse.json({ error: 'No se pudieron leer los nombres' }, { status: 500 });
   }
-  // Los apoyos de «Pickers y apoyos» van con su nombre: ver `nombresParaOlas`. Si la tabla no se
-  // puede leer, el registro sigue igual: esos nombres salen como «sin nombre para esta planilla»,
-  // que es un aviso a la vista y no una fila mal escrita.
+  // La gente de «Pickers y apoyos» —apoyos y equipo sin cuenta propia— va con su nombre: ver
+  // `nombresParaOlas`. Si la tabla no se puede leer, el registro sigue igual: esos nombres salen como
+  // «sin nombre para esta planilla», que es un aviso a la vista y no una fila mal escrita.
   const { data: personas, error: ePersonas } = await sb
     .from('personas_picking')
     .select('nombre, apoyo, activo');

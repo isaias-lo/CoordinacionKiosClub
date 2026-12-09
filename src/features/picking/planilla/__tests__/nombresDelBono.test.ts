@@ -107,3 +107,19 @@ describe('el registro escribe el nombre de la fila del bono', () => {
     expect(p.avisos.filter(a => a.tipo === 'ya-escrita')).toEqual([]);
   });
 });
+
+describe('el equipo sin cuenta propia, al registrar (08/12/2026)', () => {
+  const BONO = ['Javiera Gonzalez ', 'Cristian Morales '];
+
+  it('si tiene fila en el bono, se escribe EL de la fila', () => {
+    const { porPersona, fuera } = nombresParaElBono(new Map([['Javiera Gonzalez', 'Javiera Gonzalez']]), BONO, new Set());
+    expect(porPersona.get('Javiera Gonzalez')).toBe('Javiera Gonzalez ');
+    expect(fuera.size).toBe(0);
+  });
+
+  it('si no tiene fila, se escribe igual con su nombre y se avisa: no queda vacío', () => {
+    const { porPersona, fuera } = nombresParaElBono(new Map([['Demian Sierra', 'Demian Sierra']]), BONO, new Set());
+    expect(porPersona.get('Demian Sierra')).toBe('Demian Sierra');
+    expect(fuera.has('Demian Sierra')).toBe(true);
+  });
+});
