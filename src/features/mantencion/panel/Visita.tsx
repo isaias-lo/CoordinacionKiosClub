@@ -13,6 +13,7 @@ import { lineasParaEnviar, revisarLinea, type LineaVisita } from '../utils/visit
 import type { TiendaMant } from '../tipos';
 import { Aviso, Tarjeta, estiloCampo } from '../ui';
 import { CamposPiezaForm } from '../CamposPieza';
+import { SelectorTienda } from '../SelectorTienda';
 
 interface FotoLocal { id: string; file: File; previewUrl: string }
 interface Linea extends LineaVisita { fotos: FotoLocal[]; error: string | null }
@@ -110,13 +111,11 @@ export function Visita({ tiendas, categorias, alCambiar }: { tiendas: TiendaMant
       </p>
       {resultado && <Aviso tono={resultado.tono}>{resultado.texto}</Aviso>}
 
-      <Tarjeta className="space-y-2">
-        <label htmlFor="visita-lugar" className="block font-semibold">Lugar</label>
-        <select id="visita-lugar" value={lugar} onChange={e => { setLugar(e.target.value); setResultado(null); }}
-          className="w-full min-h-[48px] rounded-xl px-3 text-base sm:max-w-md" style={estiloCampo}>
-          <option value="">Elige la tienda o el lugar</option>
-          {tiendas.map(t => <option key={t.codigo} value={t.codigo}>{t.nombre} ({t.codigo})</option>)}
-        </select>
+      <Tarjeta>
+        <div className="sm:max-w-md">
+          <SelectorTienda id="visita-lugar" etiqueta="Lugar" tiendas={tiendas} valor={lugar}
+            alElegir={codigo => { setLugar(codigo); setResultado(null); }} />
+        </div>
       </Tarjeta>
 
       <ol className="space-y-3">

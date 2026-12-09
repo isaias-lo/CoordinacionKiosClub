@@ -13,6 +13,7 @@ import { leerFotos } from '../utils/fotos';
 import { faltaParaEnviar, posibleDuplicadoAlCrear, tituloDeSolicitud } from '../utils/formulario';
 import { CAMPOS_PIEZA_VACIOS, esCategoriaTaller, piezaDesdeCampos, type CamposPieza } from '../utils/piezas';
 import { CamposPiezaForm } from '../CamposPieza';
+import { SelectorTienda } from '../SelectorTienda';
 import { aDataUrl, nuevoId } from '../navegador';
 import { haceCuanto } from '../utils/conversacion';
 import type { SolicitudMant } from '../tipos';
@@ -155,13 +156,8 @@ export function NuevaSolicitud({ modo = 'tienda' }: { modo?: 'tienda' | 'whatsap
     <div className="h-full overflow-y-auto" style={{ background: 'var(--color-bg)' }}>
       <PageHeader className="sticky top-0 z-10" title={porWhatsapp ? 'Ingresar por WhatsApp' : 'Nueva solicitud'} backHref={volver} />
       <main className="mx-auto max-w-xl px-4 py-4 space-y-4" style={{ color: 'var(--color-text)' }}>
-        <Tarjeta className="space-y-2">
-          <label htmlFor="mant-tienda" className="block font-semibold">Tienda</label>
-          <select id="mant-tienda" value={tienda} onChange={e => setTienda(e.target.value)}
-            className="w-full min-h-[48px] rounded-xl px-3 text-base" style={estiloCampo}>
-            <option value="">Elige una de tus tiendas</option>
-            {tiendas.map(t => <option key={t.codigo} value={t.codigo}>{t.nombre} ({t.codigo})</option>)}
-          </select>
+        <Tarjeta>
+          <SelectorTienda id="mant-tienda" etiqueta="Tienda" tiendas={tiendas} valor={tienda} alElegir={setTienda} />
         </Tarjeta>
 
         <Tarjeta className="space-y-2">
