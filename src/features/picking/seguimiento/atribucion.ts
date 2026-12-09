@@ -21,7 +21,9 @@
 //
 //   0. anotado        lo anotado en Picking o en la Planilla para esa tienda y esa cuenta ese día.
 //                     Va primero desde el 04/12/2026: es lo que alguien dijo que pasó, y lo único
-//                     que hay HOY, antes de registrar. Ver `anotado.ts`
+//                     que hay HOY, antes de registrar. Ver `anotado.ts`. Salvo cuando el registro
+//                     REPARTE la tienda entre personas distintas: ahí manda su fila de la sección
+//                     (ver `olasParteLaTienda`).
 //   1. registro       la fila del día con la misma cuenta, tienda y sección
 //   2. misma cuenta   no calzó la tienda o la sección —un Agregado no tiene fila—, pero ese día
 //                     una sola persona usó esa cuenta
@@ -176,6 +178,22 @@ function buscarAnotado(op: OpParaAtribuir, anotados?: IndiceAnotado): Anotado | 
       ? anotados.get(claveAnotado(op.diaValidado, op.cod, op.cuenta)) : undefined);
 }
 
+/**
+ * ¿El registro de ese día reparte la tienda entre personas DISTINTAS con esa cuenta?
+ *
+ * Es la única forma que hay de decir «dos personas en la misma tienda con la misma cuenta»: la
+ * tarjeta de Picking guarda UN nombre por tienda, cuenta y día (ver «EL LÍMITE» en `anotado.ts`),
+ * y la hoja de olas tiene una fila por SECCIÓN. Pasó el 08/12/2026 en 66OSO: con la cuenta de
+ * Jefferson Negrete, Javiera Gonzalez hizo Comida 2 y Demian Sierra Aseo 2.
+ */
+function olasParteLaTienda(op: OpParaAtribuir, dia: string, idx: IndiceRegistro): boolean {
+  if (!op.cod) return false;
+  const cod = normalizar(op.cod);
+  const deLaTienda = (idx.porDiaCuenta.get(clave(dia, op.cuenta)) ?? [])
+    .filter(f => f.tienda && normalizar(f.tienda) === cod);
+  return distintas(deLaTienda.map(f => f.persona)).length > 1;
+}
+
 /** A quién va, con qué parte del movimiento y cómo se supo. Los pesos suman 1. */
 export interface Atribucion {
   persona: string;
@@ -237,14 +255,23 @@ export function atribuir(
   duenoActual: (cuenta: string) => string,
   anotados?: IndiceAnotado,
 ): Atribucion[] {
-  const directo = delDia(op, op.dia, idx)
-    ?? (op.diaValidado && op.diaValidado !== op.dia ? delDia(op, op.diaValidado, idx) : null);
+  // El día del registro que se usó: el programado y, si ahí no figura, el de validación.
+  const enDia = delDia(op, op.dia, idx);
+  const diaOlas = enDia ? op.dia : (op.diaValidado && op.diaValidado !== op.dia ? op.diaValidado : undefined);
+  const directo = enDia ?? (diaOlas ? delDia(op, diaOlas, idx) : null);
 
   // Lo anotado manda. La fila de olas se devuelve igual, para que quien llama pueda decir si dice
   // otra persona: alguien pudo corregirla a mano en la hoja, y eso hay que poder verlo.
   const nota = buscarAnotado(op, anotados);
   if (nota) {
     const olas = directo?.length === 1 && directo[0].via === 'registro' ? directo[0].persona : undefined;
+    // SALVO que la hoja reparta la tienda entre dos personas: la tarjeta no puede decir eso, y con
+    // ella sola Estadísticas le cargaba a Javiera el Aseo 2 que hizo Demian (66OSO, 08/12/2026).
+    // Si la hoja dice UNA persona para toda la tienda no reparte nada, y sigue mandando la tarjeta:
+    // es la que pudo corregirse después de registrar.
+    if (olas && diaOlas && normalizar(olas) !== normalizar(nota.persona) && olasParteLaTienda(op, diaOlas, idx)) {
+      return [{ persona: olas, peso: 1, via: 'registro' }];
+    }
     return [{
       persona: nota.persona, peso: 1, via: 'anotado',
       ...(nota.apoyo ? { apoyo: true } : {}),
