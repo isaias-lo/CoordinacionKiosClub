@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyPersona } from '@/lib/apiAuth';
+import { copiarAHojaDespues } from '@/lib/mantencionHoja';
 import { supabaseServer } from '@/lib/supabaseServer';
 import { anotarEventos } from '@/lib/mantencionServer';
 import { veTodo } from '@/features/mantencion/utils/permisoMantencion';
@@ -50,6 +51,7 @@ export async function PATCH(request: NextRequest) {
     const { error: updErr } = await sb.from('mant_piezas').update(cambios).eq('id', cambio.id);
     if (updErr) throw new Error(`update mant_piezas: ${updErr.message}`);
     await anotarEventos(sb, persona, solicitud.id, [evento]);
+    copiarAHojaDespues(`pieza ${cambio.accion}`);
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error('[mantencion/piezas PATCH]', err);

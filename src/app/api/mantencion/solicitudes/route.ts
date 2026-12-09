@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { verifyPersona } from '@/lib/apiAuth';
+import { copiarAHojaDespues } from '@/lib/mantencionHoja';
 import { supabaseServer } from '@/lib/supabaseServer';
 import { fechaChile } from '@/lib/fechaChile';
 import {
@@ -251,6 +252,7 @@ export async function POST(request: NextRequest) {
     }
 
     await anotarEventos(sb, persona, id, [{ campo: 'creada', anterior: null, nuevo: v.datos.origen }]);
+    copiarAHojaDespues('crear');
     return NextResponse.json({ id, yaExistia: false });
   } catch (err) {
     console.error('[mantencion/solicitudes POST]', err);
