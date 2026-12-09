@@ -204,6 +204,33 @@ export function previoVigente(c: {
   return p.desde === c.previoDesde && p.hasta === c.previoHasta;
 }
 
+/**
+ * Las filas del período anterior contra las que se compara la tabla que se está mirando.
+ *
+ * Con un chip puesto (Seco, Chocolates, Congelados), la tabla muestra las filas calculadas DENTRO
+ * de esa especialidad, así que el período anterior tiene que ser el de la MISMA especialidad.
+ * Hasta el 09/12/2026 se comparaba siempre contra el total: con «Seco», el seco de diciembre contra
+ * seco + chocolates + congelados de noviembre. Medido sobre «Este mes» ese día: 6 de 40 filas de
+ * Seco tenían otra flecha. Cristobal Labra salía ▲ +6,3% y seco contra seco es +3%, «igual»;
+ * Valentina Conejera y Diego Farr, que hacen sobre todo congelados, salían ▼ y en seco suben.
+ *
+ * Devuelve `null` —sin flecha— cuando no hay con qué comparar bien: sin período anterior, o un
+ * cache guardado antes de este cambio, que no trae el anterior por especialidad. Volver a la
+ * comparación contra el total sería volver a mostrar una flecha equivocada; «Actualizar» la trae.
+ *
+ * Una especialidad que vino VACÍA en el período anterior es otra cosa: nadie la hizo, y todos
+ * salen «nuevo», que es lo cierto.
+ */
+export function previoDelChip<F>(
+  esp: string,
+  previoTodas: F[] | null,
+  porEspecialidadPrevio: Record<string, F[]> | null | undefined,
+): F[] | null {
+  if (esp === 'todas') return previoTodas;
+  if (!previoTodas || !porEspecialidadPrevio) return null;
+  return porEspecialidadPrevio[esp] ?? null;
+}
+
 /** El día 1 del mes que sigue al de `fecha` (`YYYY-MM-DD`). */
 function primeroDelMesSiguiente(fecha: string): string {
   const [y, m] = fecha.split('-').map(Number);

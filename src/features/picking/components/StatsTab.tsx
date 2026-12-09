@@ -136,7 +136,8 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
       const newCache: StatsCache = { cachedAt: new Date().toISOString(), rows: data.stats ?? [], desde: from, hasta: to,
         rowsPrevio: dPrevio?.stats ?? undefined, previoDesde: previo.desde, previoHasta: previo.hasta,
         sinMedir: data.sinMedir, truncado: data.truncado, unidadesDudosas: data.unidadesDudosas,
-        porEspecialidad: data.porEspecialidad, registroOlas: data.registroOlas };
+        porEspecialidad: data.porEspecialidad, porEspecialidadPrevio: dPrevio?.porEspecialidad ?? undefined,
+        registroOlas: data.registroOlas };
       setCache(newCache);
       // Números nuevos: el desglose guardado ya no es el de esta tabla.
       pedidosRef.current = null;
@@ -189,6 +190,12 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
     () => (cache?.rowsPrevio && previoVigente(cache)
       ? repartirPorListaDePickers(cache.rowsPrevio, esDePickers).dentro : null),
     [cache, esDePickers],
+  );
+  // Con un chip puesto, la flecha compara contra la MISMA especialidad del período anterior (ver
+  // `previoDelChip`). Sin el filtro de pickers, igual que las filas del chip que se muestran.
+  const porEspecialidadPrevio = useMemo(
+    () => (cache?.porEspecialidadPrevio && previoVigente(cache) ? cache.porEspecialidadPrevio : null),
+    [cache],
   );
 
   const sorted = useMemo(() => {
@@ -299,7 +306,7 @@ footer{margin-top:10px;font-size:10px;color:#999;text-align:right}
     return (
       <VistaEstadisticas rows={sorted} rowsPrevio={previoFiltrado} onAbrirConfig={onAbrirConfig}
         pedirPedidos={pedirPedidos}
-        porEspecialidad={cache?.porEspecialidad}
+        porEspecialidad={cache?.porEspecialidad} porEspecialidadPrevio={porEspecialidadPrevio}
         canonicalNames={canonicalNames} desde={dateFrom} hasta={dateTo}
         onPeriodo={(desde, hasta) => {
           // Lo mismo que «Aplicar» con fechas a mano: el período nuevo reemplaza al guardado.

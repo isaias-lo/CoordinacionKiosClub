@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { compararPeriodos, periodoAnterior, previoVigente, resumen } from '../tendencia';
+import { compararPeriodos, periodoAnterior, previoDelChip, previoVigente, resumen } from '../tendencia';
 import type { RendimientoPicker } from '../rendimiento';
 
 // La flecha compara SKU POR HORA desde el 01/12/2026 —la misma métrica con la que se ordena la
@@ -256,5 +256,47 @@ describe('previoVigente', () => {
   it('no vale un cache sin las fechas del período anterior', () => {
     expect(previoVigente({ desde: '2026-12-01', hasta: '2026-12-07' })).toBe(false);
     expect(previoVigente({ previoDesde: '2026-11-01', previoHasta: '2026-11-07' })).toBe(false);
+  });
+});
+
+describe('previoDelChip: con un chip, la flecha compara la MISMA especialidad (09/12/2026)', () => {
+  // Cristobal Labra, «Este mes» del 09/12/2026: 68 SKU/h en seco; en noviembre 64 en total y 66 en seco.
+  const ahora = [fila({ lph: 68 })];
+  const antesTodo = [fila({ lph: 64 })];
+  const antesPorEsp = { seco: [fila({ lph: 66 })], chocolates: [], congelados: [] };
+
+  it('sin chip compara contra el total, como siempre', () => {
+    expect(previoDelChip('todas', antesTodo, antesPorEsp)).toBe(antesTodo);
+  });
+
+  it('con «Seco» compara contra el seco del período anterior, no contra el total', () => {
+    expect(previoDelChip('seco', antesTodo, antesPorEsp)).toBe(antesPorEsp.seco);
+  });
+
+  it('el caso real: contra el total salía ▲ +6,3%; seco contra seco es +3%, igual', () => {
+    const [mal] = compararPeriodos(ahora, antesTodo);
+    const [bien] = compararPeriodos(ahora, previoDelChip('seco', antesTodo, antesPorEsp)!);
+    expect(mal.direccion).toBe('sube');
+    expect(bien.direccion).toBe('igual');
+  });
+
+  it('un cache viejo, sin el anterior por especialidad, no muestra flecha en vez de una equivocada', () => {
+    expect(previoDelChip('seco', antesTodo, undefined)).toBeNull();
+    expect(previoDelChip('seco', antesTodo, null)).toBeNull();
+  });
+
+  it('sin período anterior no hay flecha, con o sin chip', () => {
+    expect(previoDelChip('todas', null, antesPorEsp)).toBeNull();
+    expect(previoDelChip('seco', null, antesPorEsp)).toBeNull();
+  });
+
+  it('una especialidad que nadie hizo antes viene vacía: todos «nuevo», que es lo cierto', () => {
+    const previo = previoDelChip('chocolates', antesTodo, antesPorEsp)!;
+    expect(previo).toEqual([]);
+    expect(compararPeriodos(ahora, previo)[0].direccion).toBe('nuevo');
+  });
+
+  it('una especialidad que el período anterior ni siquiera trae no se inventa como vacía', () => {
+    expect(previoDelChip('seco', antesTodo, { chocolates: [] })).toBeNull();
   });
 });
