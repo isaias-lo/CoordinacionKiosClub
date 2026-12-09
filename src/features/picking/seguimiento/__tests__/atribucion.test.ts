@@ -263,3 +263,59 @@ describe('atribuir: lo anotado en Picking o en la Planilla va primero', () => {
     expect(atribuir(op, IDX, dueno)).toEqual([{ persona: 'Maria Camila Gonzalez', peso: 1, via: 'registro' }]);
   });
 });
+
+describe('atribuir: dos personas con la misma cuenta en la misma tienda (66OSO, 08/12/2026)', () => {
+  // Lo real: la cuenta de Jefferson Negrete la usaron Javiera Gonzalez y Demian Sierra. En 66OSO
+  // Javiera hizo Comida 2 y Demian Aseo 2; la tarjeta de 66OSO dice Javiera (un nombre por tienda)
+  // y la hoja de olas, corregida a mano, una fila por sección.
+  const CUENTA = 'Jefferson Negrete';
+  const REG = indiceRegistro([
+    fila('2026-12-08', '66OSO', 'Comida', 'Javiera Gonzalez', CUENTA),
+    fila('2026-12-08', '66OSO', 'Aseo', 'Demian Sierra', CUENTA),
+    fila('2026-12-08', '11ILC', 'Comida', 'Demian Sierra', CUENTA),
+    fila('2026-12-08', '34SMB', 'Comida', 'Javiera Gonzalez', CUENTA),
+  ]);
+  const nota = (persona: string) => ({ persona, apoyo: false, en: 'planilla' as const, hora: '16:32', por: 'Nathaly Rubio' });
+  const ANOTADOS = new Map([
+    ['2026-12-08|66OSO__jefferson negrete', nota('Javiera Gonzalez')],
+    ['2026-12-08|11ILC__jefferson negrete', nota('Demian Sierra')],
+  ]);
+  const mov = (cod: string, seccion: 'Comida' | 'Aseo' | null, extra: object = {}) =>
+    ({ cuenta: CUENTA, dia: '2026-12-08', cod, seccion, ...extra });
+  const dueña = () => 'Javiera Gonzalez';
+
+  it('la hoja reparte la tienda: el Aseo 2 de 66OSO es de Demian, aunque la tarjeta diga Javiera', () => {
+    expect(atribuir(mov('66OSO', 'Aseo'), REG, dueña, ANOTADOS))
+      .toEqual([{ persona: 'Demian Sierra', peso: 1, via: 'registro' }]);
+  });
+
+  it('y la Comida 2 de la misma tienda sigue siendo de Javiera, por la tarjeta', () => {
+    expect(atribuir(mov('66OSO', 'Comida'), REG, dueña, ANOTADOS)).toMatchObject([
+      { persona: 'Javiera Gonzalez', via: 'anotado', filaDeOlas: 'Javiera Gonzalez' },
+    ]);
+  });
+
+  it('en una tienda que hizo una sola persona, manda la tarjeta como siempre (11ILC)', () => {
+    expect(atribuir(mov('11ILC', 'Comida'), REG, dueña, ANOTADOS)).toMatchObject([{ persona: 'Demian Sierra', via: 'anotado' }]);
+  });
+
+  it('si la hoja dice UNA persona para toda la tienda, manda la tarjeta: pudo corregirse después de registrar', () => {
+    const unaSola = indiceRegistro([
+      fila('2026-12-08', '66OSO', 'Comida', 'Javiera Gonzalez', CUENTA),
+      fila('2026-12-08', '66OSO', 'Aseo', 'Javiera Gonzalez', CUENTA),
+    ]);
+    const corregida = new Map([['2026-12-08|66OSO__jefferson negrete', nota('Demian Sierra')]]);
+    expect(atribuir(mov('66OSO', 'Aseo'), unaSola, dueña, corregida)).toMatchObject([
+      { persona: 'Demian Sierra', via: 'anotado', filaDeOlas: 'Javiera Gonzalez' },
+    ]);
+  });
+
+  it('un movimiento sin sección en una tienda repartida no se adivina por la hoja: sigue la tarjeta', () => {
+    expect(atribuir(mov('66OSO', null), REG, dueña, ANOTADOS)).toMatchObject([{ persona: 'Javiera Gonzalez', via: 'anotado' }]);
+  });
+
+  it('también cuando el registro quedó en el día de validación', () => {
+    const tarde = mov('66OSO', 'Aseo', { dia: '2026-12-07', diaValidado: '2026-12-08' });
+    expect(atribuir(tarde, REG, dueña, ANOTADOS)).toEqual([{ persona: 'Demian Sierra', peso: 1, via: 'registro' }]);
+  });
+});

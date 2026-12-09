@@ -20,7 +20,10 @@
 //
 // Una tarjeta por tienda + cuenta + día: todas las secciones de una tienda hechas con la misma
 // cuenta van a la misma persona. En noviembre de 2026 nunca hubo dos personas en la misma tienda
-// con la misma cuenta (1.123 casos, 404 con dos secciones o más).
+// con la misma cuenta (1.123 casos, 404 con dos secciones o más). En diciembre sí: el 08/12 en
+// 66OSO, Javiera Gonzalez (Comida 2) y Demian Sierra (Aseo 2) con la cuenta de Jefferson Negrete.
+// Para ese caso manda la hoja de olas, que tiene una fila por sección: ver `olasParteLaTienda` en
+// `atribucion.ts`.
 
 import { claveDeTarjeta, etiquetasPorTarjeta, quienDiceLaEtiqueta, type FilaNombreDePicking } from '../planilla/nombreDePicking';
 import { normalizar } from '../planilla/parejasCelda';
