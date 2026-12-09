@@ -8,6 +8,7 @@ import type { CuerpoSolicitud } from './colaMantencion';
 import type { ConfigMant, ParDescartado } from './utils/tablero';
 import type { AccionSolicitud } from './utils/acciones';
 import type { CambioPieza } from './utils/piezas';
+import type { ResultadoHoja } from './utils/hojaRegistro';
 
 async function leer<T>(res: Response): Promise<T> {
   let json: unknown = null;
@@ -98,6 +99,11 @@ export interface DatosAjustes {
   config: ConfigMant;
   actualizado: { en: string; por: string | null } | null;
   categorias: CategoriaMant[];
+}
+
+/** «Reescribir la hoja»: copia todo a la planilla de Mantención y dice qué cambió. */
+export async function reescribirHoja(): Promise<ResultadoHoja> {
+  return leer<ResultadoHoja>(await fetch('/api/mantencion/hoja', { method: 'POST' }));
 }
 
 export async function traerAjustes(): Promise<DatosAjustes> {
