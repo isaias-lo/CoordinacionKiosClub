@@ -14,8 +14,12 @@ import {
 // PostgREST corta en ~1000 sin avisar (hay que paginar), y el navegador no tiene por qué bajar
 // todo eso para mostrar tres tarjetas.
 
-/** Primer día con actor en `registrar_item` en el proyecto vivo (medido el 10 dic 2026). */
-const INICIO_DATOS = '2026-11-01';
+/**
+ * Primer mes ENTERO en el proyecto vivo. Este proyecto empieza el 29/09 (ver CLAUDE.md: el viejo
+ * guarda lo anterior y no se trae), así que septiembre sería un mes de dos días que se leería
+ * como un mes flojo. Octubre está completo, con actor y slot en todas las filas (medido el 10 dic).
+ */
+const INICIO_DATOS = '2026-10-01';
 const ACCIONES = ['registrar_item', 'eliminar_item', 'revertir', 'unificar', 'sumar'];
 const PAGINA = 1000;
 const PERIODOS = new Set<Periodo>(['hoy', 'semana', 'mes']);

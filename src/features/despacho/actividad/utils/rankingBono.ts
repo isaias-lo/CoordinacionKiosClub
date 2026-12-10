@@ -6,7 +6,8 @@
 // Cada vez que alguien guarda una unidad en Bodega queda una fila `registrar_item` con el actor
 // sacado del token en el servidor (`/api/actividad` → `verifyActor`), no de lo que mande el
 // navegador. Es la única tabla que lo guarda: `picking_pallets` no tiene autor. Hay datos con
-// usuario desde el 2 nov 2026.
+// usuario desde el 29 sep 2026 en el proyecto vivo; el ranking parte en octubre, el primer mes
+// entero (lo anterior está en el proyecto viejo de Supabase).
 //
 // ── LAS REGLAS (aprobadas por Isaias el 10 dic 2026) ───────────────────────────────────────────
 //

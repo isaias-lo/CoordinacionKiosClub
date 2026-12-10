@@ -325,7 +325,7 @@ export function RankingBono() {
                     </tbody>
                   </table>
                 </div>
-                <p className="m-0 px-4 py-2 text-[12px] text-text-3 border-t border-bg-2">Hay registros con usuario desde el 2 nov 2026.</p>
+                <p className="m-0 px-4 py-2 text-[12px] text-text-3 border-t border-bg-2">Hay datos desde octubre de 2026.</p>
               </section>
             </div>
 
