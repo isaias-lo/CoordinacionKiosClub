@@ -117,6 +117,7 @@ import { accionReclamo, avisoYaVisible, avisoRecuperado } from '@/features/despa
 import { camposDeSlot } from '@/features/despacho/shared/camposDeSlot';
 import { esAgregado, etiquetaAgregado, etiquetaDeUnidad } from '@/features/despacho/shared/adquisicion';
 import { avisoNoRegistrado } from '../../shared/escribirPlanilla';
+import { agruparSlotsPorTienda, hayQueRecargarSlots } from '../utils/slotsPorTienda';
 import { AVISO_ERROR, AVISO_OK, AVISO_ESPERA } from '../../shared/colorAviso';
 import { camposParaSlot } from '../../shared/medidasParaSlot';
 
@@ -404,6 +405,9 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
   // [P7] Versión del catálogo: se incrementa al hidratar tiendas de la BD (registro de módulo, no
   // reactivo por sí solo). `sinDatosSendu` son las que aparecen pero les falta data de envío.
   const [catalogoVer,       setCatalogoVer]        = useState(0);
+  // Códigos que la última carga de slots no pudo ubicar, y la carga misma. Ver `slotsPorTienda.ts`.
+  const slotsSinTiendaRef = useRef<string[]>([]);
+  const recargarSlotsRef  = useRef<(() => Promise<void>) | null>(null);
   const [sinDatosSendu,     setSinDatosSendu]      = useState<TiendaIncompleta[]>([]);
   // Los slots de Picking del día, indexados por tienda. Es la ÚNICA fuente para contar unidades.
   //
@@ -498,6 +502,9 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
             return [...porCod.values()];
           });
           setCatalogoVer(v => v + 1);   // el catálogo es un registro de módulo → forzar re-render
+          // La primera carga de slots pudo volver ANTES que esto y saltarse estas tiendas: sin
+          // recargar, sus unidades faltaban hasta el próximo evento de Realtime. Ver `slotsPorTienda.ts`.
+          if (hayQueRecargarSlots(slotsSinTiendaRef.current, agregadas)) void recargarSlotsRef.current?.();
         }
       })
       .catch(() => {});
@@ -688,13 +695,12 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
       // nunca, aunque la marcaran terminada. Ver `unidadDeCongelados.ts`.
       const filas = soloSeco(data);
       const codToName = codToTiendaName();  // fresco: TIENDAS puede haber crecido desde el último load()
-      const full:  Record<string, import('../../../despacho/santiago/components/PickingSlotCards').PickingSlot[]> = {};
-      for (const row of filas) {
-        if (fueRecienBorrado(row.id as number)) continue; // [RC-3] no revivir un slot recién borrado
-        const name = codToName[row.store_cod as string];
-        if (!name) continue;
-        if (!full[name]) full[name] = [];
-        full[name].push({
+      // [RC-3] no revivir un slot recién borrado. Los códigos sin nombre todavía (tienda de Config
+      // que el catálogo no hidrató) quedan anotados para recargar al hidratar: ver `slotsPorTienda.ts`.
+      const { porClave: full, sinTienda } = agruparSlotsPorTienda(
+        filas.filter(row => !fueRecienBorrado(row.id as number)),
+        cod => codToName[cod],
+        (row): import('../../../despacho/santiago/components/PickingSlotCards').PickingSlot => ({
           id: row.id as number, tipo: (row.tipo as string) || 'P',
           subtipo: row.subtipo as string | null,
           contenido: (row.contenido as string) || 'hogar',
@@ -705,8 +711,9 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
           picker_label: row.picker_label as string | null,
           refs:         row.refs  as string | null,
           batch:        row.batch as string | null,
-        });
-      }
+        }),
+      );
+      slotsSinTiendaRef.current = sinTienda;
       // [RC-5] Lo recién creado que esta consulta todavía no ve. Sin esto, `load` reemplaza el
       // mapa entero y el pallet recién agregado desaparece de la pantalla aunque exista en la base.
       for (const { clave, slot } of faltantesEnLaConsulta(full, slotsRecienAgregados(), cod => codToName[cod])) {
@@ -719,6 +726,7 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
       setPickingSlotsFull(full);
     };
 
+    recargarSlotsRef.current = load;
     void load();
 
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -727,7 +735,7 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
       timer = setTimeout(() => { void load(); }, 600);
     };
     const unsub = subscribeToPickingPallets(debounced, load);
-    return () => { unsub(); if (timer) clearTimeout(timer); };
+    return () => { unsub(); if (timer) clearTimeout(timer); recargarSlotsRef.current = null; };
   }, []);
 
   /* Keep ref in sync so form-init effect always reads latest picking without re-running */
