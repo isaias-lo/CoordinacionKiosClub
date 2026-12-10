@@ -25,7 +25,7 @@ import {
   escribirAltas, escribirMovimientos, leerMovimientos, leerPlanillaAuditoria,
 } from '@/lib/auditoriaSheet';
 import {
-  altasQueNoCalzan, cuentaEnHoja, delRango, diaDeLaAuditoria, planMovimientos,
+  altasQueNoCalzan, cuentaEnHoja, delRegistro, diasDeLectura, planMovimientos,
   type AuditoriaOdoo, type CuentaConNombre, type DatosRegistro, type OpcionesRegistro, type PlanAuditoria,
 } from '@/features/picking/planilla/registroAuditoria';
 import type { CorreccionAuditor } from '@/features/picking/planilla/correccionAuditor';
@@ -56,7 +56,8 @@ function masDias(fecha: string, n: number): string {
 }
 
 /**
- * Las auditorías de Odoo cuyo ORIGEN cae en el rango.
+ * Las auditorías de Odoo que entran al registrar el rango: las de ORIGEN en el rango y las CREADAS en
+ * el rango con un origen anterior, que son las aperturas (ver `delRegistro`).
  *
  * A Odoo no se le puede pedir por la fecha del origen —es texto—, así que se le pide por la de
  * creación, con margen hacia adelante, y se filtra después. Medido el 03/12/2026 sobre 4.837
@@ -81,7 +82,7 @@ export async function auditoriasDelRango(desde: string, hasta: string): Promise<
   }) as Array<{ name: string; origin: string | false; state: string;
                 user_id: [number, string] | false; create_date: string }>;
 
-  return delRango(filas.map(f => ({
+  return delRegistro(filas.map(f => ({
     ref: f.name,
     origin: typeof f.origin === 'string' ? f.origin : '',
     estado: f.state,
@@ -97,11 +98,11 @@ export async function leerDatos(
   const auditorias = await auditoriasDelRango(desde, hasta);
   // Las olas hacen falta de dos días distintos: el del ORIGEN, para saber quién pickeó (J), y el
   // de CREACIÓN de la auditoría, para saber quién usaba esa cuenta (K). El segundo puede ser
-  // posterior al rango.
-  const ultimoDia = [hasta, ...auditorias.map(diaDeLaAuditoria)].filter(Boolean).sort().pop() ?? hasta;
+  // posterior al rango, y con las aperturas el primero puede ser anterior: ver `diasDeLectura`.
+  const dias = diasDeLectura(auditorias, desde, hasta);
   const [planilla, olas] = await Promise.all([
     leerPlanillaAuditoria(),
-    leerRegistro(desde, ultimoDia),
+    leerRegistro(dias.desde, dias.hasta),
   ]);
   return {
     auditorias,
