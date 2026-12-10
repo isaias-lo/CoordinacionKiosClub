@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  altasQueNoCalzan, armarPlan, auditorDe, clave, delRango, delRegistro, diaDeLaAuditoria, diasDeLectura,
-  enLaLista, filasVista,
+  altasQueNoCalzan, armarPlan, auditorDe, AVISOS_QUE_QUEDAN_AL_ESCRIBIR, avisosSinValidar, clave, delRango,
+  delRegistro, diaDeLaAuditoria, diasDeLectura, enLaLista, filasVista, porValidar,
   PRIMER_DIA_DEL_BOTON,
   entraEnLaPlanilla, grafiasDe, idMovimiento, indiceOlas, origenParaHoja, pickerDe, planAltas,
   planMovimientos, seccionDelOrigen, tiendaDelOrigen,
@@ -389,6 +389,62 @@ describe('delRegistro: la apertura auditada días después (66OSO, 09/12/2026)',
       cuentas, listaPickers: listaA, listaAuditores: listaB, delBono,
     }, '2026-12-09');
     expect(plan.altas).toEqual([]);
+  });
+});
+
+describe('aviso «sin validar todavía» (texto aprobado el 09/12/2026)', () => {
+  const de66 = (ref: string, mov: string, estado: string) => aud({
+    ref, estado, cuenta: 'Pickers 6', creadaEl: '2026-12-09 15:28:32',
+    origin: `AUDITORIA Abastecimiento Apertura ${mov} - 66OSO 08/12/2026`,
+  });
+  const validada = de66('99REC/DT/159372', 'Hogar 1', 'done');
+  const hogar2 = de66('99REC/DT/159374', 'Hogar 2', 'assigned');
+  const choco1 = de66('99REC/DT/159441', 'Chocolates 1', 'confirmed');
+
+  it('el caso de 66OSO, con el texto exacto', () => {
+    const { altas, avisos } = planAltas([validada, hogar2, choco1], new Set(), cola(), '2026-12-09');
+    expect(altas.map(a => a.C)).toEqual(['99REC/DT/159372']);
+    expect(avisos).toEqual([{ tipo: 'sin-validar', detalle:
+      '66OSO · apertura del 08/12: 2 auditorías todavía sin validar en Odoo (Hogar 2 y Chocolates 1). ' +
+      'Se agregan cuando se validen: vuelve a registrar.' }]);
+  });
+
+  it('una sola, en un día normal, se nombra por su sección y en singular', () => {
+    const a = aud({ ref: '99REC/DT/160001', estado: 'assigned', origin: 'AUDITORIA Abastecimiento Comida 11ILC 09/12/2026' });
+    expect(avisosSinValidar([a])).toEqual([{ tipo: 'sin-validar', detalle:
+      '11ILC · 09/12: 1 auditoría todavía sin validar en Odoo (Comida). Se agrega cuando se valide: vuelve a registrar.' }]);
+  });
+
+  it('tres se listan con comas y «y», en el orden en que se crearon', () => {
+    const tres = [de66('99REC/DT/3', 'Aseo 1', 'assigned'), de66('99REC/DT/1', 'Comida 1', 'assigned'), de66('99REC/DT/2', 'Comida 2', 'assigned')];
+    expect(avisosSinValidar(tres)[0].detalle).toContain('(Comida 1, Comida 2 y Aseo 1)');
+  });
+
+  it('una línea por tienda y día, ordenadas por día', () => {
+    const otra = aud({ ref: '99REC/DT/160002', estado: 'assigned', origin: 'AUDITORIA Abastecimiento Hogar 02SCL 07/12/2026' });
+    expect(avisosSinValidar([hogar2, otra]).map(a => a.detalle.slice(0, 5))).toEqual(['02SCL', '66OSO']);
+  });
+
+  it('las canceladas no se nombran: no van a entrar nunca', () => {
+    expect(porValidar({ ...hogar2, estado: 'cancel' })).toBe(false);
+    expect(planAltas([{ ...hogar2, estado: 'cancel' }], new Set(), cola(), '2026-12-09').avisos).toEqual([]);
+  });
+
+  it('lo que no es una auditoría del CD tampoco, aunque esté sin validar', () => {
+    expect(porValidar(aud({ estado: 'assigned', origin: 'Ajuste por Mala validación de Auditoria 66OSO 08/12/2026' }))).toBe(false);
+    expect(porValidar(aud({ ref: '43CUR/INT/00012', estado: 'assigned' }))).toBe(false);
+  });
+
+  it('si ya está en la hoja no se avisa', () => {
+    expect(planAltas([hogar2], new Set(['99REC/DT/159374']), cola(), '2026-12-09').avisos).toEqual([]);
+  });
+
+  it('sin pendientes no hay aviso', () => {
+    expect(planAltas([validada], new Set(), cola(), '2026-12-09').avisos).toEqual([]);
+  });
+
+  it('se sigue mostrando después de escribir', () => {
+    expect(AVISOS_QUE_QUEDAN_AL_ESCRIBIR).toContain('sin-validar');
   });
 });
 
