@@ -4,6 +4,7 @@ import { verifyAuth, verifyActor } from '@/lib/apiAuth';
 import { parseBody, CreatePickingPalletSchema } from '@/lib/schemas';
 import { sacarUnidadDelDespacho } from './limpiarDespacho';
 import { fechaChile } from '@/lib/fechaChile';
+import { medidaEntera } from '@/features/despacho/shared/medidasParaSlot';
 
 // peso_kg/alto/largo/ancho/peso_v: las columnas ya existían, pero solo las escribía Bodega. Ahora
 // también viajan desde Picking, así que el cliente necesita verlas de vuelta al crear un slot.
@@ -99,9 +100,10 @@ export async function POST(request: NextRequest) {
       client_op_id: body.client_op_id ?? null,
       // Null cuando no vienen: un slot sin pesar queda igual que siempre.
       peso_kg:      body.peso_kg ?? null,
-      alto:         body.alto ?? null,
-      largo:        body.largo ?? null,
-      ancho:        body.ancho ?? null,
+      // Enteras: la columna es INTEGER y un decimal tumba el insert entero. Ver `medidasParaSlot`.
+      alto:         medidaEntera(body.alto),
+      largo:        medidaEntera(body.largo),
+      ancho:        medidaEntera(body.ancho),
       peso_v:       body.peso_v ?? null,
     })
     .select(SELECT_COLS)
@@ -173,7 +175,7 @@ export async function PATCH(request: NextRequest) {
   // Corregir el peso después de crear el slot (se pesó tarde, o se pesó mal la primera vez).
   // Whitelist explícita a propósito: nunca un spread del body a la base.
   for (const campo of ['peso_kg', 'alto', 'largo', 'ancho', 'peso_v'] as const) {
-    if (body[campo] !== undefined) update[campo] = body[campo];
+    if (body[campo] !== undefined) update[campo] = campo === 'peso_kg' || campo === 'peso_v' ? body[campo] : medidaEntera(body[campo]);
   }
   if (Object.keys(update).length === 0) return NextResponse.json({ error: 'Nada que actualizar' }, { status: 400 });
   const { data: cambiados, error } = await supabaseServer()

@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase';
+import { camposParaSlot } from './medidasParaSlot';
 
 // Escribir en un slot de `picking_pallets` sabiendo si el slot TODAVÍA EXISTE.
 //
@@ -54,7 +55,7 @@ export async function actualizarSlotPicking(
   if (!slotId) return { ok: false, yaNoExiste: false };
   try {
     const { data, error } = await supabase
-      .from('picking_pallets').update(campos).eq('id', slotId).select('id');
+      .from('picking_pallets').update(camposParaSlot(campos)).eq('id', slotId).select('id');
     if (error) return { ok: false, yaNoExiste: false, error: error.message };
     const afectadas = data?.length ?? 0;
     return { ok: afectadas > 0, yaNoExiste: afectadas === 0 };
