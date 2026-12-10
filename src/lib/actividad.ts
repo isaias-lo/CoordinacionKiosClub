@@ -193,6 +193,10 @@ export function logActividad(input: LogActividadInput): void {
         tiendas: ctx.tiendas ?? null, pallets: ctx.pallets ?? null, bultos: ctx.bultos ?? null,
         pesoPrevio: ctx.pesoPrevio ?? null, altoPrevio: ctx.altoPrevio ?? null,
         ...(ctx.pausaMaxMs != null ? { pausaMaxMs: ctx.pausaMaxMs, promedioMs: ctx.promedioMs ?? null } : {}),
+        // Qué se deshizo. Antes solo quedaba en el `mensaje` («Revirtió el borrado de…»), y el
+        // ranking de bono necesita saber si un borrado se revirtió para devolverle la unidad a
+        // quien la pesó. Ver `rankingBono.ts`.
+        ...(ctx.revierte ? { revierte: ctx.revierte } : {}),
       },
     };
     // Auth por cookie de sesión (verifyActor tiene fallback de cookie); keepalive para que
