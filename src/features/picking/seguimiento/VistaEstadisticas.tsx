@@ -13,7 +13,7 @@ import {
   rangoDe, periodoDe, totales, unidadesPorOp, miles, textoMinutos, textoSegundos, textoRango, type Periodo,
   diaLocal, mismoDia, skuPorHora, type Totales,
 } from './estadisticas';
-import { compararPeriodos, resumen, type Direccion, type Tendencia } from './tendencia';
+import { compararPeriodos, previoDelChip, resumen, type Direccion, type Tendencia } from './tendencia';
 import { textoCuentasFuera } from './filtroPickers';
 import { ESPECIALIDADES, NOMBRE_ESPECIALIDAD, type Especialidad } from './especialidad';
 import { buscadorDeNombres } from './nombreDeCuenta';
@@ -96,6 +96,9 @@ interface Props {
    *  muestra estas: las operaciones, las unidades Y las horas de esa especialidad, no un
    *  recorte del total. Ver `especialidad.ts`. */
   porEspecialidad?: Record<string, PickerStatRow[]>;
+  /** Lo mismo del período anterior, para que con un chip la flecha compare la misma especialidad.
+   *  `null` en un cache viejo o sin período anterior vigente: sin flecha. Ver `previoDelChip`. */
+  porEspecialidadPrevio?: Record<string, PickerStatRow[]> | null;
   /** Si la hoja de olas respondió. `false` = los nombres son los dueños ACTUALES de cada cuenta,
    *  no los del registro, y hay que decirlo. Ausente en los cache viejos: no se avisa. */
   registroOlas?: boolean;
@@ -122,7 +125,8 @@ function useHoy(): Date {
 
 export function VistaEstadisticas({
   rows: rowsTodas, rowsPrevio, canonicalNames, desde, hasta, onPeriodo, onActualizar, onImprimir, cargando, hayDatos, actualizado, error, sinOdoo,
-  sinMedir, truncado, unidadesDudosas, fueraDeLista, onAbrirConfig, porEspecialidad, registroOlas, pedirPedidos,
+  sinMedir, truncado, unidadesDudosas, fueraDeLista, onAbrirConfig, porEspecialidad, porEspecialidadPrevio,
+  registroOlas, pedirPedidos,
 }: Props) {
   /** Qué especialidad se está mirando. `todas` junta el trabajo de cada persona en una fila,
    *  que es lo que se veía siempre. */
@@ -177,12 +181,15 @@ export function VistaEstadisticas({
 
   // La tendencia se indexa por el nombre QUE SE MUESTRA, que es el mismo con el que el servidor
   // agrupó las filas. Indexar por `r.name` crudo fallaría justo en quien usó dos pistolas.
+  // Y contra la MISMA especialidad: con «Seco» puesto, el seco del período anterior y no el total.
+  // Ver `previoDelChip`.
   const porNombre = useMemo(() => {
-    if (!rowsPrevio) return null;
+    const previo = previoDelChip(esp, rowsPrevio, porEspecialidadPrevio);
+    if (!previo) return null;
     const comparadas = compararPeriodos(
-      rows as RendimientoPicker[], rowsPrevio as RendimientoPicker[]);
+      rows as RendimientoPicker[], previo as RendimientoPicker[]);
     return new Map(comparadas.map(t => [t.nombre, t]));
-  }, [rows, rowsPrevio]);
+  }, [rows, rowsPrevio, porEspecialidadPrevio, esp]);
   const conteo = useMemo(
     () => (porNombre ? resumen([...porNombre.values()]) : null), [porNombre]);
 

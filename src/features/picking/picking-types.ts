@@ -165,6 +165,9 @@ export interface StatsCache {
    *  movimientos de esa especialidad, para que las horas y el ritmo también sean los de ahí.
    *  Ver `seguimiento/especialidad.ts`. */
   porEspecialidad?: Record<string, PickerStatRow[]>;
+  /** Lo mismo del período ANTERIOR. Con un chip puesto, la flecha compara contra esto y no contra
+   *  el total: ver `previoDelChip`. Ausente en los cache anteriores al 09/12/2026. */
+  porEspecialidadPrevio?: Record<string, PickerStatRow[]>;
   /** Si la hoja de olas respondió. `false` = los nombres son los dueños ACTUALES de cada cuenta y
    *  no los del registro; la pantalla lo avisa. Ausente en los cache anteriores: no se avisa. */
   registroOlas?: boolean;
