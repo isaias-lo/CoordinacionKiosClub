@@ -17,6 +17,7 @@ import { tituloDeSolicitud } from '../utils/formulario';
 import { textoPieza } from '../utils/piezas';
 import type { ComentarioMant, SolicitudMant } from '../tipos';
 import { Aviso, BotonSecundario, Insignia, Tarjeta, estiloCampo } from '../ui';
+import { BotonComoFunciona, CuadroAyuda, useAyuda } from '../Ayuda';
 
 type FiltroEstado = 'abiertas' | 'cerradas' | 'todas';
 
@@ -27,6 +28,7 @@ type FiltroEstado = 'abiertas' | 'cerradas' | 'todas';
 export function MisSolicitudes() {
   const params = useSearchParams();
   const aviso = params.get('aviso');
+  const ayuda = useAyuda('mis');
   const { contexto, error: errorContexto } = useContextoMant();
 
   const [solicitudes, setSolicitudes] = useState<SolicitudMant[] | null>(null);
@@ -98,6 +100,7 @@ export function MisSolicitudes() {
         className="sticky top-0 z-10"
         title="Mantención"
         subtitle={tiendas.length ? `${tiendas.length} ${tiendas.length === 1 ? 'tienda' : 'tiendas'} a cargo` : 'Solicitudes de tienda'}
+        actions={ayuda.abierta === false ? <BotonComoFunciona onClick={ayuda.abrir} /> : undefined}
       />
       <main className="mx-auto max-w-xl px-4 py-4 space-y-4">
         {sinSenal && (
@@ -118,6 +121,8 @@ export function MisSolicitudes() {
             </button>
           </Aviso>
         ))}
+
+        {ayuda.abierta && <CuadroAyuda pantalla="mis" alEntender={ayuda.cerrar} />}
 
         {sinTiendas ? (
           <Tarjeta>

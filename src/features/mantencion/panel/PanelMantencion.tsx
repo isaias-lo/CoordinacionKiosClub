@@ -11,6 +11,8 @@ import { traerAjustes, traerPanel, type DatosAjustes, type DatosPanel } from '..
 import { CONFIG_POR_DEFECTO, contadoresDelTablero, fichasDelTablero, solicitudesEnEspera } from '../utils/tablero';
 import { piezasDelTaller } from '../utils/piezas';
 import { Aviso, Tarjeta } from '../ui';
+import { BotonComoFunciona, CuadroAyuda, useAyuda } from '../Ayuda';
+import { esPantallaAyuda } from '../utils/ayuda';
 import { Tablero } from './Tablero';
 import { PorRevisar } from './PorRevisar';
 import { Ajustes } from './Ajustes';
@@ -45,6 +47,9 @@ export function PanelMantencion() {
   const pestana = (PESTANAS.find(p => p.id === params.get('tab'))?.id ?? 'tablero') as Pestana;
   const tiendaAbierta = params.get('tienda');
   const aviso = params.get('aviso');
+  // Ajustes no tiene ayuda: es configuración, no un paso del trabajo (mockup del 09/12/2026).
+  const pantallaAyuda = esPantallaAyuda(pestana) ? pestana : null;
+  const ayuda = useAyuda(pantallaAyuda);
 
   const { contexto } = useContextoMant();
   const [datos, setDatos] = useState<DatosPanel | null>(null);
@@ -99,12 +104,15 @@ export function PanelMantencion() {
         title="Mantención"
         subtitle="Panel del encargado"
         actions={(
-          <Link href="/mantencion/nueva"
-            className="flex min-h-[40px] items-center gap-2 rounded-xl px-3 text-sm font-semibold"
-            style={{ background: 'rgba(255,255,255,0.10)', color: '#fff' }}>
-            <MessageCircle className="h-4 w-4" aria-hidden="true" />
-            <span className="hidden sm:inline">Ingresar por WhatsApp</span>
-          </Link>
+          <div className="flex items-center gap-2">
+            {ayuda.abierta === false && <BotonComoFunciona onClick={ayuda.abrir} />}
+            <Link href="/mantencion/nueva" aria-label="Ingresar por WhatsApp"
+              className="flex min-h-[40px] items-center gap-2 rounded-xl px-3 text-sm font-semibold"
+              style={{ background: 'rgba(255,255,255,0.10)', color: '#fff' }}>
+              <MessageCircle className="h-4 w-4" aria-hidden="true" />
+              <span className="hidden sm:inline">Ingresar por WhatsApp</span>
+            </Link>
+          </div>
         )}
       />
       <main className="mx-auto max-w-7xl space-y-4 px-4 py-4">
@@ -137,6 +145,8 @@ export function PanelMantencion() {
             </button>
           ))}
         </div>
+
+        {pantallaAyuda && ayuda.abierta && <CuadroAyuda pantalla={pantallaAyuda} alEntender={ayuda.cerrar} />}
 
         {datos === null && !error && <p className="text-sm" style={{ color: 'var(--color-text-sub)' }}>Cargando…</p>}
 
