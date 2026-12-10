@@ -1315,6 +1315,10 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
         guia: '', valor: '', saved: true, savedItem: item, pickingSlotId: slot?.id,
       }]);
       showToast(`✓ ${etiquetaAgregado(pkg)} agregada`, '#16A34A');
+      // Sin esta fila el agregado no tenía dueño: el ranking de bono de Actividad cuenta los
+      // Web / retiro por quien los agregó (no se pesan). Espejo de RM/Costa (StepForm).
+      logActividad({ accion: 'registrar_item', fuente: 'nacional', tiendaCod: cod, tiendaNombre: selectedTienda,
+        label: ordenToLabel(item.orden), peso: 0, alto: 0, slotId: slot?.id });
       return;
     }
 

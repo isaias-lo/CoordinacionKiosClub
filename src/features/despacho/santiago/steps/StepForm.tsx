@@ -2284,6 +2284,10 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
         saved: true, savedItem: item, pickingSlotId: slot?.id,
       }]);
       showToast(`✓ ${etiquetaAgregado(t)} agregada`, '#16A34A');
+      // Sin esta fila el agregado no tenía dueño: el ranking de bono de Actividad cuenta los
+      // Web / retiro por quien los agregó (no se pesan). Espejo de Nacional (TiendasPage).
+      logActividad({ accion: 'registrar_item', fuente: 'rmcosta', tiendaCod: cod, tiendaNombre: currentTienda?.tienda,
+        label: ordenToLabel(item.orden), peso: 0, alto: 0, slotId: slot?.id });
       return;
     }
 
