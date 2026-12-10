@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { usePestanaRecordada } from '@/hooks/usePestanaRecordada';
 import { claveSesion, parseClaveSesion, TIPO_NOMBRE } from '@/lib/sessionStateKeys';
+import { CSS_IMPRESION_ETIQUETAS } from '@/features/despacho/shared/impresionEtiqueta';
 import { pesoVolumetrico } from '@/features/despacho/shared/medidasPallet';
 import {
   pesoTotalValido, repartirPeso, serializarPesoTotal, leerPesoTotal,
@@ -2236,30 +2237,7 @@ export function PickingScreen() {
     // Una sola lista de «Pickers y apoyos» para toda la pantalla: el selector de cada tarjeta y la
     // pestaña de Ajustes leen la misma. Ver `ajustes/PersonasContext.tsx`.
     <ProveedorPersonas duenos={canonicalNames}>
-    <style dangerouslySetInnerHTML={{ __html:
-      '@media print{' +
-      '@page{size:landscape;margin:0}' +
-      'html,body{width:100%;height:100%;margin:0;padding:0}' +
-      // El portal renderiza #picking-print-root como hijo directo de body.
-      // body>* oculta todo; el selector de ID tiene mayor especificidad y gana.
-      'body>*{display:none!important}' +
-      '#picking-print-root{display:block!important;width:100%;height:auto}' +
-      // LOS FONDOS TIENEN QUE IMPRIMIRSE.
-      // El navegador los descarta por defecto, y eso dejaba el rotulo del TIPO de tienda —texto
-      // BLANCO sobre fondo negro— casi invisible en el papel: se veia una sombra gris clarita.
-      // Lo enseño una etiqueta impresa de 41ANA el 07/10/2026; la ZONA se salvo porque usa borde.
-      // Los chips de contenido («Hogar») tambien perdian su recuadro, aunque ahi el texto es
-      // oscuro y se leia igual. Esta propiedad ya se usaba en el calendario, por lo mismo.
-      '.picking-label,.picking-label *{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}' +
-      '.picking-label{display:flex!important;flex-direction:column!important;' +
-      'width:100vw!important;height:100vh!important;max-width:100vw!important;' +
-      'border-radius:0!important;margin:0!important;border:none!important;' +
-      'padding:8mm!important;box-sizing:border-box!important;' +
-      'break-after:page;page-break-after:always;overflow:hidden}' +
-      '.picking-label>div{flex:1!important;display:flex!important;flex-direction:column!important;' +
-      'height:100%!important;min-height:0!important;padding:0!important}' +
-      '.picking-label:last-child{break-after:avoid;page-break-after:avoid}}'
-    }} />
+    <style dangerouslySetInnerHTML={{ __html: CSS_IMPRESION_ETIQUETAS }} />
 
     {/* Portal a document.body — escapa AppShell (overflow:hidden + transform:translateZ)
         y permite que break-after:page funcione con múltiples etiquetas */}

@@ -1,0 +1,154 @@
+// La ayuda «¿Cómo funciona?» de cada pantalla de Mantención. Módulo puro: textos y reglas, sin UI.
+//
+// Mockup aprobado el 09/12/2026 (tablero 9, «Ayuda en cada pantalla»): tres pasos por pantalla,
+// escritos con las MISMAS palabras de sus botones, y un recorrido de la solicitud que marca dónde
+// está uno. Si un botón cambia de nombre, su paso de acá tiene que cambiar con él: una ayuda que
+// nombra un botón que no existe confunde más que no tener ayuda.
+//
+// ── ABIERTA LA PRIMERA VEZ, Y SE RECUERDA POR PERSONA Y PANTALLA ──────────────────────────────
+//
+// La primera vez que alguien abre una pantalla, la ayuda aparece abierta. «Entendido» la cierra y
+// eso se guarda en el dispositivo con una clave por persona y por pantalla: Jesús que ya entendió
+// el Tablero sigue viendo abierta la de Taller, y un supervisor que presta el celular no le cierra
+// la ayuda al otro. Volver a abrirla con «¿Cómo funciona?» es de esa vez: no borra lo guardado.
+//
+// ── POR QUÉ HAY DOS AJUSTES AL MOCKUP ─────────────────────────────────────────────────────────
+//
+// Al pasarlo al código se contrastó cada frase con la regla que describe:
+//   · Tablero: el aviso ROJO es por urgentes o por muchas sin programar; una muy antigua da
+//     ÁMBAR (ver `alertas.ts`). El mockup decía «rojo… o una muy antigua».
+//   · En espera: los motivos son cinco (`MOTIVOS_ESPERA`); el mockup omitía «Material».
+
+export const PANTALLAS_AYUDA = ['tablero', 'revisar', 'espera', 'taller', 'visita', 'mis', 'nueva'] as const;
+export type PantallaAyuda = (typeof PANTALLAS_AYUDA)[number];
+
+export interface AyudaDePantalla {
+  /** El nombre que la pantalla muestra (la pestaña o el título). */
+  titulo: string;
+  pasos: readonly [string, string, string];
+  /** En qué etapa del recorrido está esta pantalla (1 a 5). */
+  etapa: number;
+  /** Las dos pantallas que son desvíos del Tablero, no una etapa propia. */
+  rama?: 'espera' | 'taller';
+}
+
+export const AYUDA: Record<PantallaAyuda, AyudaDePantalla> = {
+  tablero: {
+    titulo: 'Tablero', etapa: 3, pasos: [
+      'Cada tarjeta es una tienda con sus solicitudes abiertas. Arriba van las que más piden atención: urgentes, muchas sin fecha o una muy antigua.',
+      'Toca «Ver solicitudes» para abrir una tienda y decidir sobre cada solicitud.',
+      'Rojo: tiene urgentes o muchas sin programar. Ámbar: muchas abiertas o una muy antigua. Los límites se cambian en Ajustes.',
+    ],
+  },
+  revisar: {
+    titulo: 'Por revisar', etapa: 2, pasos: [
+      'Todo lo nuevo llega acá. Elige la urgencia: Leve, Media o Urgente. Al clasificarla, pasa al Tablero.',
+      '¿Falta información? «Preguntar a la tienda»: le aparece arriba de su pantalla y su respuesta llega a esta tarjeta.',
+      'Si dos parecen la misma (misma tienda y categoría), «Unir con la original» o «No es duplicado».',
+    ],
+  },
+  espera: {
+    titulo: 'En espera', etapa: 3, rama: 'espera', pasos: [
+      'Lo que hoy no depende de Mantención: material, una compra, una aprobación, un proveedor o un permiso.',
+      'Mientras espera, no suma a las alertas de su tienda.',
+      'Se pone en espera desde la tarjeta: «Poner en espera» → motivo → «Confirmar espera». «Quitar espera» la devuelve al Tablero.',
+    ],
+  },
+  taller: {
+    titulo: 'Taller', etapa: 3, rama: 'taller', pasos: [
+      'Las piezas que fabrica el taller (ranurados y pallets), con su medida y cantidad.',
+      'Si a una le falta la medida, «Preguntar la medida a la tienda»; con la respuesta, «Anotar medida».',
+      'Cuando esté lista, «Marcar fabricada». Lo de Ruta Sur y Ruta Norte se envía; lo demás va en la visita.',
+    ],
+  },
+  visita: {
+    titulo: 'Ingresar visita', etapa: 1, pasos: [
+      'Para cuando recorres una tienda y anotas varias cosas. Busca el lugar escribiendo su código o nombre: «LP» trae Luis Pasteur.',
+      'Una línea por trabajo. Para ti la foto es opcional.',
+      'Quedan a tu nombre, marcadas «en visita», y aparecen en Por revisar.',
+    ],
+  },
+  mis: {
+    titulo: 'Mis solicitudes', etapa: 0, pasos: [
+      'Aquí ves todo lo que pediste y en qué va: Pendiente, Programada, En ejecución, Por cerrar o Cerrada.',
+      'Si Mantención te pregunta algo, aparece arriba, en «Te esperan». Responde ahí mismo.',
+      'Para pedir un arreglo nuevo, toca «Nueva solicitud».',
+    ],
+  },
+  nueva: {
+    titulo: 'Nueva solicitud', etapa: 1, pasos: [
+      'Elige la tienda, la categoría si la sabes, y cuenta qué pasa.',
+      'Saca al menos una foto (hasta 5). Si es un ranurado o un pallet, da alto × ancho y la cantidad.',
+      'La urgencia la decide Mantención. Sin señal, queda guardada en el celular y se envía sola.',
+    ],
+  },
+};
+
+export function esPantallaAyuda(x: unknown): x is PantallaAyuda {
+  return typeof x === 'string' && (PANTALLAS_AYUDA as readonly string[]).includes(x);
+}
+
+// ── EL RECORRIDO DE UNA SOLICITUD ─────────────────────────────────────────────────────────────
+
+export interface Etapa {
+  titulo: string;
+  quien: string;
+  texto: string;
+  /** Todavía no existe: llega con el panel de los técnicos. */
+  fase2?: boolean;
+  /** El Tablero tiene dos desvíos: En espera y Taller. */
+  ramas?: boolean;
+}
+
+export const ETAPAS: readonly Etapa[] = [
+  { titulo: 'Pide la tienda', quien: 'supervisor · o Jesús, por WhatsApp o en visita', texto: 'Nueva solicitud con foto y descripción. Sin señal, se guarda en el celular.' },
+  { titulo: 'Por revisar', quien: 'Jesús', texto: 'Clasifica la urgencia, pregunta a la tienda si falta algo y une los duplicados.' },
+  { titulo: 'Tablero', quien: 'Jesús', texto: 'Queda pendiente en su tienda, ordenada por lo que más requiere acción.', ramas: true },
+  { titulo: 'Técnico en ruta', quien: 'técnico', texto: 'Visita la tienda y manda el precierre con foto, o «No se pudo» con lo que faltó.', fase2: true },
+  { titulo: 'Cierre', quien: 'Jesús', texto: 'Revisa el precierre y cierra. La tienda la ve «Cerrada».', fase2: true },
+];
+
+export interface EtapaDelRecorrido extends Etapa {
+  n: number;
+  /** La pantalla actual ES esta etapa. */
+  aqui: boolean;
+  /** La pantalla actual es uno de los desvíos de esta etapa (y cuál). */
+  ramaAqui: 'espera' | 'taller' | null;
+}
+
+/**
+ * Las cinco etapas con la marca «Estás aquí» puesta donde corresponde a `pantalla`.
+ *
+ * «Mis solicitudes» (etapa 0) no marca ninguna: es la vista de la tienda sobre TODO el recorrido,
+ * no un punto de él. En espera y Taller marcan su desvío, no la etapa del Tablero.
+ */
+export function recorrido(pantalla: PantallaAyuda): EtapaDelRecorrido[] {
+  const a = AYUDA[pantalla];
+  return ETAPAS.map((e, i) => {
+    const n = i + 1;
+    const enEtapa = a.etapa === n;
+    return { ...e, n, aqui: enEtapa && !a.rama, ramaAqui: enEtapa && a.rama ? a.rama : null };
+  });
+}
+
+// ── LO QUE SE GUARDA EN EL DISPOSITIVO ────────────────────────────────────────────────────────
+
+/** El valor guardado cuando alguien tocó «Entendido». */
+export const AYUDA_CERRADA = 'cerrada';
+
+/**
+ * La clave de `localStorage` para una persona y una pantalla. Sin persona —no debería pasar en
+ * pantallas con sesión— se usa una clave común en vez de no guardar nada.
+ */
+export function claveAyuda(usuario: string | null | undefined, pantalla: PantallaAyuda): string {
+  const quien = (usuario ?? '').trim() || 'sin-sesion';
+  return `kc_mant_ayuda_v1:${quien}:${pantalla}`;
+}
+
+/**
+ * Si la ayuda arranca abierta según lo guardado. Nada guardado = primera vez = abierta. Un valor
+ * que no se reconoce también abre: ante la duda, se muestra la ayuda.
+ */
+export function ayudaAbierta(guardado: string | null | undefined): boolean {
+  return guardado !== AYUDA_CERRADA;
+}

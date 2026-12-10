@@ -5,6 +5,7 @@ import { TIENDAS_INICIAL } from '@/features/despacho/rutas/data/tiendas';
 import { fmtHoraChile, odooDateToISO } from '@/lib/fechaChile';
 import { textoParaCodigoDeBarras } from './buscarPallet';
 import { bandaDeApertura } from './bandaApertura';
+import { CLASE_CUERPO_ETIQUETA } from './impresionEtiqueta';
 import type { AperturaEtiqueta } from './aperturaEnEtiqueta';
 import type { CajaEtiqueta } from './cajaEnLaEtiqueta';
 
@@ -373,7 +374,8 @@ export function BarcodeCard({
         </div>
       )}
 
-      <div className="flex flex-col" style={{ padding: s.innerPad, minHeight: s.innerMinH }}>
+      {/* El cuerpo: lo único que la impresión estira a la hoja. Ver `impresionEtiqueta.ts`. */}
+      <div className={`flex flex-col ${CLASE_CUERPO_ETIQUETA}`} style={{ padding: s.innerPad, minHeight: s.innerMinH }}>
 
         {/* Top row */}
         <div className="flex items-start justify-between" style={{ marginBottom: compact ? 3 : 8 }}>
