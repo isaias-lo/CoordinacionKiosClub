@@ -15,11 +15,12 @@ import {
 // todo eso para mostrar tres tarjetas.
 
 /**
- * Primer mes ENTERO en el proyecto vivo. Este proyecto empieza el 29/09 (ver CLAUDE.md: el viejo
- * guarda lo anterior y no se trae), así que septiembre sería un mes de dos días que se leería
- * como un mes flojo. Octubre está completo, con actor y slot en todas las filas (medido el 10 dic).
+ * Primer día en el proyecto vivo: empieza el 29/09 (ver CLAUDE.md; lo anterior está en el proyecto
+ * viejo y no se trae). Desde ese día todas las filas tienen actor y slot (medido el 10 dic).
+ * Septiembre queda como un mes de DOS días: la pantalla lo dice (`inicioDatos`), para que no se
+ * lea como un mes flojo. Isaias pidió mostrarlo igual (10 dic).
  */
-const INICIO_DATOS = '2026-10-01';
+const INICIO_DATOS = '2026-09-29';
 const ACCIONES = ['registrar_item', 'eliminar_item', 'revertir', 'unificar', 'sumar'];
 const PAGINA = 1000;
 const PERIODOS = new Set<Periodo>(['hoy', 'semana', 'mes']);
@@ -108,7 +109,7 @@ export async function GET(request: NextRequest) {
   const lista = registros.filter(enLista).reverse();   // más reciente primero
 
   return NextResponse.json({
-    hoy, mes, meses, esMesActual, periodo, rango,
+    hoy, mes, meses, esMesActual, periodo, rango, inicioDatos: INICIO_DATOS,
     participantes, candidatos, resumen,
     historico: historicoMensual(unidades, meses, participantes, nombres),
     registros: lista.slice(offset, offset + limit),

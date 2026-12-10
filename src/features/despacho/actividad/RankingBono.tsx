@@ -14,7 +14,7 @@ import {
 
 interface Resumen { periodo: Periodo; desde: string; hasta: string; filas: FilaRanking[] }
 interface Respuesta {
-  hoy: string; mes: string; meses: string[]; esMesActual: boolean; periodo: Periodo;
+  hoy: string; mes: string; meses: string[]; esMesActual: boolean; periodo: Periodo; inicioDatos: string;
   rango: { desde: string; hasta: string };
   participantes: string[] | null;
   candidatos: { id: string; nombre: string; unidades: number }[];
@@ -174,7 +174,7 @@ export function RankingBono() {
             Mes
             <select className={SELECT} value={mes ?? datos?.mes ?? ''} onChange={e => { setMes(e.target.value); setPeriodo('mes'); }}>
               {[...(datos?.meses ?? [])].reverse().map(m => (
-                <option key={m} value={m}>{nombreMes(m)}{m === datos?.hoy.slice(0, 7) ? ' (en curso)' : ''}</option>
+                <option key={m} value={m}>{nombreMes(m)}{m === datos?.hoy.slice(0, 7) ? ' (en curso)' : m === datos?.inicioDatos.slice(0, 7) ? ` (desde el ${diaCorto(datos.inicioDatos)})` : ''}</option>
               ))}
             </select>
           </label>
@@ -306,7 +306,9 @@ export function RankingBono() {
                       {historico.map(h => (
                         <tr key={h.mes} className="border-b border-bg-2 last:border-b-0">
                           <th scope="row" className="px-3 py-2 text-left font-semibold whitespace-nowrap">
-                            {mesCorto(h.mes)}{h.mes === datos.hoy.slice(0, 7) ? <span className="font-normal text-text-3"> (en curso)</span> : null}
+                            {mesCorto(h.mes)}{h.mes === datos.hoy.slice(0, 7) ? <span className="font-normal text-text-3"> (en curso)</span>
+                              : h.mes === datos.inicioDatos.slice(0, 7) && !datos.inicioDatos.endsWith('-01')
+                                ? <span className="font-normal text-text-3"> (desde el {Number(datos.inicioDatos.slice(8))})</span> : null}
                           </th>
                           {columnas.map(c => {
                             const x = h.filas.find(y => y.actorId === c.id);
@@ -325,7 +327,7 @@ export function RankingBono() {
                     </tbody>
                   </table>
                 </div>
-                <p className="m-0 px-4 py-2 text-[12px] text-text-3 border-t border-bg-2">Hay datos desde octubre de 2026.</p>
+                <p className="m-0 px-4 py-2 text-[12px] text-text-3 border-t border-bg-2">Hay datos desde el {diaCorto(datos.inicioDatos)} 2026.</p>
               </section>
             </div>
 
