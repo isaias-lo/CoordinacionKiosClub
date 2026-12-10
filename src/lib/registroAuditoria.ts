@@ -25,7 +25,7 @@ import {
   escribirAltas, escribirMovimientos, leerMovimientos, leerPlanillaAuditoria,
 } from '@/lib/auditoriaSheet';
 import {
-  altasQueNoCalzan, cuentaEnHoja, delRegistro, diasDeLectura, planMovimientos,
+  altasQueNoCalzan, AVISOS_QUE_QUEDAN_AL_ESCRIBIR, cuentaEnHoja, delRegistro, diasDeLectura, planMovimientos,
   type AuditoriaOdoo, type CuentaConNombre, type DatosRegistro, type OpcionesRegistro, type PlanAuditoria,
 } from '@/features/picking/planilla/registroAuditoria';
 import type { CorreccionAuditor } from '@/features/picking/planilla/correccionAuditor';
@@ -147,8 +147,7 @@ export async function escribirPlan(
   const { escrituras, avisos, reemplazos } = planMovimientos(
     movimientos, plan.propuestas, cuentaEnHoja(datos.documentos, plan.altas), opciones);
   const celdasMovimientos = await escribirMovimientos(escrituras);
-  const avisosAltas = plan.avisos.filter(a =>
-    ['origen-sin-forma', 'fecha-imposible', 'sin-filas-con-formula', 'filas-ocupadas'].includes(a.tipo));
+  const avisosAltas = plan.avisos.filter(a => AVISOS_QUE_QUEDAN_AL_ESCRIBIR.includes(a.tipo));
   return {
     plan: { ...plan, escrituras, avisos: [...avisosAltas, ...avisos], reemplazos },
     celdasDocumentos, celdasMovimientos, noCalzan: [],

@@ -56,6 +56,7 @@
 import { fechaChileDe, odooDateToISO } from '@/lib/fechaChile';
 import { fechaDeOrigen } from './auditores';
 import { categoriaDeOrigin } from '@/features/despacho/shared/aperturaOdoo';
+import { movimientoDeApertura } from '@/features/despacho/shared/aperturaEnEtiqueta';
 import { correccionPara, indiceCorrecciones, type CorreccionAuditor } from './correccionAuditor';
 import { tiendaDeCadaFila, type FilaHoja } from './registroOlas';
 
@@ -134,7 +135,8 @@ export type TipoAviso =
   | 'referencia-duplicada'    // la misma referencia en dos filas de MOVIMIENTOS
   | 'cuenta-distinta'         // la cuenta de la hoja no es la de Odoo hoy
   | 'sin-picker'              // J no se pudo resolver
-  | 'sin-auditor';            // K no se pudo resolver
+  | 'sin-auditor'             // K no se pudo resolver
+  | 'sin-validar';            // en Odoo todavía no se valida: entra cuando se valide
 
 export interface Aviso {
   tipo: TipoAviso;
@@ -160,9 +162,17 @@ export type Resuelto = { nombre: string; corregido?: boolean } | { motivo: strin
  * ajustes en la tienda, no la auditoría del CD.
  */
 export function entraEnLaPlanilla(a: Pick<AuditoriaOdoo, 'ref' | 'estado' | 'origin'>): boolean {
-  return a.ref.startsWith('99REC/DT/')
-    && a.estado === 'done'
-    && /^\s*AUD[A-ZÁÉÍÓÚ]*\s/i.test(a.origin ?? '');
+  return esAuditoriaDelCD(a) && a.estado === 'done';
+}
+
+/** Una auditoría del CD —`99REC/DT/` y el origen que EMPIEZA con la palabra—, validada o no. */
+function esAuditoriaDelCD(a: Pick<AuditoriaOdoo, 'ref' | 'origin'>): boolean {
+  return a.ref.startsWith('99REC/DT/') && /^\s*AUD[A-ZÁÉÍÓÚ]*\s/i.test(a.origin ?? '');
+}
+
+/** Una auditoría del CD que todavía no se valida en Odoo. Las canceladas no: no van a entrar nunca. */
+export function porValidar(a: Pick<AuditoriaOdoo, 'ref' | 'estado' | 'origin'>): boolean {
+  return esAuditoriaDelCD(a) && a.estado !== 'done' && a.estado !== 'cancel';
 }
 
 /**
@@ -258,10 +268,12 @@ export function planAltas(
 ): { altas: Alta[]; avisos: Aviso[] } {
   const avisos: Aviso[] = [];
   const vistas = new Set<string>();
+  const sinValidar = new Map<string, AuditoriaOdoo>();
   const candidatas: Array<Omit<Alta, 'fila'>> = [];
 
   for (const a of auditorias) {
     const ref = a.ref.trim();
+    if (porValidar(a) && !enHoja.has(ref)) sinValidar.set(ref, a);
     if (!entraEnLaPlanilla(a) || enHoja.has(ref) || vistas.has(ref)) continue;
     vistas.add(ref);
 
@@ -283,6 +295,8 @@ export function planAltas(
     candidatas.push({ A, C: ref, D, E: a.cuenta.trim(), fecha });
   }
 
+  avisos.push(...avisosSinValidar([...sinValidar.values()]));
+
   candidatas.sort((x, y) => x.fecha.localeCompare(y.fecha) || numeroDe(x.C) - numeroDe(y.C));
   const altas = candidatas.map((c, i) => ({ ...c, fila: cola.ultimaFila + 1 + i }));
 
@@ -300,6 +314,67 @@ export function planAltas(
   }
   return { altas, avisos };
 }
+
+/**
+ * El aviso de las auditorías que todavía no se validan en Odoo: una línea por tienda y día.
+ *
+ * Una auditoría sin validar no entra en la planilla —ver `entraEnLaPlanilla`—, y antes no entraba
+ * en silencio. El 09/12/2026 el coordinador abrió el registro para la apertura de 66OSO y no aparecía
+ * ninguna: las 15 estaban sin validar. Texto aprobado por él ese día:
+ *
+ *     66OSO · apertura del 08/12: 2 auditorías todavía sin validar en Odoo (Hogar 2 y Chocolates 1).
+ *     Se agregan cuando se validen: vuelve a registrar.
+ *
+ * En una apertura cada auditoría se nombra por su movimiento («Hogar 2»); en un día normal, por su
+ * sección («Comida»).
+ */
+export function avisosSinValidar(pendientes: readonly AuditoriaOdoo[]): Aviso[] {
+  const grupos = new Map<string, { tienda: string; fecha: string; apertura: boolean; de: AuditoriaOdoo[] }>();
+  for (const a of pendientes) {
+    const o = origenParaHoja(a.origin);
+    const tienda = tiendaDelOrigen(o) ?? a.ref.trim();
+    const fecha = fechaDeOrigen(o) ?? '';
+    const apertura = /apertura/i.test(o);
+    const k = `${fecha}|${tienda}|${apertura}`;
+    const g = grupos.get(k) ?? { tienda, fecha, apertura, de: [] };
+    g.de.push(a);
+    grupos.set(k, g);
+  }
+  return [...grupos.values()]
+    .sort((x, y) => x.fecha.localeCompare(y.fecha) || x.tienda.localeCompare(y.tienda))
+    .map(g => {
+      const n = g.de.length;
+      const cuales = [...g.de].sort((x, y) => numeroDe(x.ref) - numeroDe(y.ref)).map(a => queMovimiento(a.origin));
+      const dia = g.fecha ? `${g.fecha.slice(8, 10)}/${g.fecha.slice(5, 7)}` : '';
+      const cuando = g.apertura && dia ? `apertura del ${dia}` : dia;
+      return {
+        tipo: 'sin-validar' as const,
+        detalle: `${g.tienda}${cuando ? ` · ${cuando}` : ''}: ${n} ${n === 1 ? 'auditoría' : 'auditorías'} todavía sin ` +
+                 `validar en Odoo (${enLista(cuales)}). ` +
+                 `${n === 1 ? 'Se agrega cuando se valide' : 'Se agregan cuando se validen'}: vuelve a registrar.`,
+      };
+    });
+}
+
+/** «Hogar 2» en una apertura; «Comida» en un día normal. */
+function queMovimiento(origin: string): string {
+  return movimientoDeApertura(origin)?.texto ?? categoriaDeOrigin(origin)
+    ?? seccionDelOrigen(origenParaHoja(origin)) ?? 'sin sección';
+}
+
+/** «A», «A y B», «A, B y C». */
+function enLista(xs: readonly string[]): string {
+  return xs.length <= 1 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}`;
+}
+
+/**
+ * Los avisos de `planAltas` que se siguen mostrando DESPUÉS de escribir. Al confirmar, J y K se
+ * recalculan sobre la hoja releída y sus avisos se reemplazan; estos no dependen de eso.
+ * `sin-validar` va acá: después de registrar sigue siendo cierto que esas faltan.
+ */
+export const AVISOS_QUE_QUEDAN_AL_ESCRIBIR: readonly TipoAviso[] = [
+  'origen-sin-forma', 'fecha-imposible', 'sin-filas-con-formula', 'filas-ocupadas', 'sin-validar',
+];
 
 /** «4395-4397, 4401» */
 function tramos(filas: number[]): string {
