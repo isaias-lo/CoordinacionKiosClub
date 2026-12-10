@@ -118,6 +118,7 @@ import { camposDeSlot } from '@/features/despacho/shared/camposDeSlot';
 import { esAgregado, etiquetaAgregado, etiquetaDeUnidad } from '@/features/despacho/shared/adquisicion';
 import { avisoNoRegistrado } from '../../shared/escribirPlanilla';
 import { AVISO_ERROR, AVISO_OK, AVISO_ESPERA } from '../../shared/colorAviso';
+import { camposParaSlot } from '../../shared/medidasParaSlot';
 
 /* ── Reverse lookup: tienda_cod → tienda name (for picking integration) ──
    [Bug 60PBL, 2026-09-10] Antes esto era un `const` calculado UNA sola vez, al cargar el módulo.
@@ -1452,7 +1453,7 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
         guia: '', valor: '', saved: true, savedItem: item, pickingSlotId: slot.id,
       }]);
       seqsBultos.push(slot.seq ?? null);
-      supabase.from('picking_pallets').update({ peso_kg: src.peso, alto: src.alto, ancho: src.ancho, largo: src.largo })
+      supabase.from('picking_pallets').update(camposParaSlot({ peso_kg: src.peso, alto: src.alto, ancho: src.ancho, largo: src.largo }))
         .eq('id', slot.id).then(({ error }) => { if (error) console.error('[duplicarBulto]', error.message); });
     }
     if (creados > 0) showToast(`✓ ${creados} bulto${creados === 1 ? '' : 's'} duplicado${creados === 1 ? '' : 's'}`, '#16A34A');
@@ -1914,7 +1915,7 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
     // El source queda sin # si falla — ahora AVISA en vez de fallar en silencio.
     else showToast(`⚠ Revertido sin # de bodega para el source (${error})`, '#D97706');
     if (tgtSlot) supabase.from('picking_pallets').update({ peso_kg: tgtPeso }).eq('id', tgtSlot).then(({ error }) => { if (error) console.error('[revert union tgt]', error.message); });
-    if (newSrcSlotId) supabase.from('picking_pallets').update({ peso_kg: sourceItem.peso, alto: sourceItem.alto, ancho: sourceItem.ancho, largo: sourceItem.largo }).eq('id', newSrcSlotId).then(({ error }) => { if (error) console.error('[revert union src]', error.message); });
+    if (newSrcSlotId) supabase.from('picking_pallets').update(camposParaSlot({ peso_kg: sourceItem.peso, alto: sourceItem.alto, ancho: sourceItem.ancho, largo: sourceItem.largo })).eq('id', newSrcSlotId).then(({ error }) => { if (error) console.error('[revert union src]', error.message); });
     setPickingSlotsFull(prev => {
       const arr = [...(prev[name] ?? [])].map(s => (s.id === tgtSlot ? { ...s, peso_kg: tgtPeso } : s));
       if (nuevoSlot) arr.push(nuevoSlot);
