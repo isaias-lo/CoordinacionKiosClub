@@ -18,6 +18,7 @@ import { aDataUrl, nuevoId } from '../navegador';
 import { haceCuanto } from '../utils/conversacion';
 import type { SolicitudMant } from '../tipos';
 import { Aviso, BotonPrincipal, Tarjeta, estiloCampo } from '../ui';
+import { BotonComoFunciona, CuadroAyuda, useAyuda } from '../Ayuda';
 
 interface FotoLocal { id: string; file: File; previewUrl: string; aviso: string }
 
@@ -38,6 +39,9 @@ export function NuevaSolicitud({ modo = 'tienda' }: { modo?: 'tienda' | 'whatsap
   const porWhatsapp = modo === 'whatsapp';
   const volver = porWhatsapp ? '/mantencion' : '/mantencion/tienda';
   const router = useRouter();
+  // La ayuda es la del supervisor («la urgencia la decide Mantención»): para Jesús cargando lo
+  // de WhatsApp no aplica, y no se muestra.
+  const ayuda = useAyuda(porWhatsapp ? null : 'nueva');
   const { contexto } = useContextoMant();
   const tiendas = useMemo(() => contexto?.tiendas ?? [], [contexto]);
   const categorias = contexto?.categorias ?? [];
@@ -154,8 +158,10 @@ export function NuevaSolicitud({ modo = 'tienda' }: { modo?: 'tienda' | 'whatsap
     // El <main> del AppShell es `overflow-hidden`: cada pantalla trae su propio scroll. Con
     // `min-h-full` el formulario quedaba cortado bajo las medidas y no se podía bajar (03/12/2026).
     <div className="h-full overflow-y-auto" style={{ background: 'var(--color-bg)' }}>
-      <PageHeader className="sticky top-0 z-10" title={porWhatsapp ? 'Ingresar por WhatsApp' : 'Nueva solicitud'} backHref={volver} />
+      <PageHeader className="sticky top-0 z-10" title={porWhatsapp ? 'Ingresar por WhatsApp' : 'Nueva solicitud'} backHref={volver}
+        actions={ayuda.abierta === false ? <BotonComoFunciona onClick={ayuda.abrir} /> : undefined} />
       <main className="mx-auto max-w-xl px-4 py-4 space-y-4" style={{ color: 'var(--color-text)' }}>
+        {ayuda.abierta && <CuadroAyuda pantalla="nueva" alEntender={ayuda.cerrar} />}
         <Tarjeta>
           <SelectorTienda id="mant-tienda" etiqueta="Tienda" tiendas={tiendas} valor={tienda} alElegir={setTienda} />
         </Tarjeta>
