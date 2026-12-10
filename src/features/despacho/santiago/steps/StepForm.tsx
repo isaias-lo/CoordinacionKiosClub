@@ -123,6 +123,7 @@ import { camposDeSlot } from '@/features/despacho/shared/camposDeSlot';
 import { esAgregado, etiquetaAgregado, etiquetaDeUnidad } from '@/features/despacho/shared/adquisicion';
 import { avisoNoRegistrado } from '../../shared/escribirPlanilla';
 import { AVISO_ERROR, AVISO_OK, AVISO_ESPERA } from '../../shared/colorAviso';
+import { camposParaSlot } from '../../shared/medidasParaSlot';
 
 /* ── Calendar localStorage ── */
 // El día que esta pantalla trabaja: hoy, o el que venga en `?dia=` (ver `diaDeTrabajo.ts`).
@@ -1808,7 +1809,7 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
     else showToast(`⚠ Revertido sin # de bodega para el source (${error})`, '#D97706');
     // Restaurar peso del slot target (se le sumó el del source) + dims del source re-creado.
     if (tgtSlot) supabase.from('picking_pallets').update({ peso_kg: tgtPeso }).eq('id', tgtSlot).then(({ error }) => { if (error) console.error('[revert union tgt]', error.message); });
-    if (newSrcSlotId) supabase.from('picking_pallets').update({ peso_kg: sourceItem.peso, alto: sourceItem.alto, ancho: sourceItem.ancho, largo: sourceItem.largo }).eq('id', newSrcSlotId).then(({ error }) => { if (error) console.error('[revert union src]', error.message); });
+    if (newSrcSlotId) supabase.from('picking_pallets').update(camposParaSlot({ peso_kg: sourceItem.peso, alto: sourceItem.alto, ancho: sourceItem.ancho, largo: sourceItem.largo })).eq('id', newSrcSlotId).then(({ error }) => { if (error) console.error('[revert union src]', error.message); });
     setPickingSlotsFull(prev => {
       const arr = [...(prev[cod] ?? [])].map(s => (s.id === tgtSlot ? { ...s, peso_kg: tgtPeso } : s));
       if (nuevoSlot) arr.push(nuevoSlot);
@@ -2284,6 +2285,10 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
         saved: true, savedItem: item, pickingSlotId: slot?.id,
       }]);
       showToast(`✓ ${etiquetaAgregado(t)} agregada`, '#16A34A');
+      // Sin esta fila el agregado no tenía dueño: el ranking de bono de Actividad cuenta los
+      // Web / retiro por quien los agregó (no se pesan). Espejo de Nacional (TiendasPage).
+      logActividad({ accion: 'registrar_item', fuente: 'rmcosta', tiendaCod: cod, tiendaNombre: currentTienda?.tienda,
+        label: ordenToLabel(item.orden), peso: 0, alto: 0, slotId: slot?.id });
       return;
     }
 
@@ -2407,7 +2412,7 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
       }]);
       seqsBultos.push(slot.seq ?? null);
       if (slot?.id) {
-        supabase.from('picking_pallets').update({ peso_kg: src.peso, alto: src.alto, ancho: src.ancho, largo: src.largo })
+        supabase.from('picking_pallets').update(camposParaSlot({ peso_kg: src.peso, alto: src.alto, ancho: src.ancho, largo: src.largo }))
           .eq('id', slot.id).then(({ error }) => { if (error) console.error('[duplicarBulto]', error.message); });
       }
     }

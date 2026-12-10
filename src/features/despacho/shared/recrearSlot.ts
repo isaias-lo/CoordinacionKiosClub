@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabase';
 import { crearSlotBodega } from './crearSlotBodega';
 import { seqRestaurable } from './deshacerSuma';
+import { camposParaSlot } from './medidasParaSlot';
 import type { PickingSlot } from '../santiago/components/PickingSlotCards';
 
 export interface RecrearSlotInput {
@@ -62,7 +63,7 @@ export async function recrearSlotConNumero(input: RecrearSlotInput): Promise<Rec
   const patch = conservoNumero
     ? { ...dims, seq: input.seqOriginal, canonical_id: input.canonicalOriginal }
     : dims;
-  const { error: errPatch } = await supabase.from('picking_pallets').update(patch).eq('id', slot.id);
+  const { error: errPatch } = await supabase.from('picking_pallets').update(camposParaSlot(patch)).eq('id', slot.id);
 
   // Si el update falló, el slot quedó con el número y las medidas que le dio create-bodega: no se
   // puede devolver un objeto que diga otra cosa que la base.
