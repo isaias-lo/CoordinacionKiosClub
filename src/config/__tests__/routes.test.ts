@@ -166,6 +166,26 @@ describe('Mantención — el supervisor de tienda tiene una sola página', () =>
   });
 });
 
+describe('Mantención — el técnico tiene una sola página (Fase 2)', () => {
+  const tecnico = ['/mantencion/tecnico', '/perfil'];
+
+  it('abre su ruta y nada más de Mantención', () => {
+    expect(isPathAllowed(tecnico, '/mantencion/tecnico')).toBe(true);
+    expect(isPathAllowed(tecnico, '/mantencion')).toBe(false);
+    expect(isPathAllowed(tecnico, '/mantencion/tienda')).toBe(false);
+  });
+
+  it('el supervisor no abre la del técnico por prefijo', () => {
+    expect(isPathAllowed(['/mantencion/tienda', '/perfil'], '/mantencion/tecnico')).toBe(false);
+  });
+
+  it('su inicio es su ruta, y queda registrada para el panel de permisos', () => {
+    expect(paginaInicial('tecnico-mantencion', tecnico, '/mantencion/tecnico')).toBe('/mantencion/tecnico');
+    expect(ALL_MODULE_PATHS).toContain('/mantencion/tecnico');
+    expect(cleanAllowedPaths(tecnico)).toEqual(tecnico);
+  });
+});
+
 describe('Mantención — el panel de Jesús', () => {
   const encargado = ['/mantencion', '/perfil'];
 
