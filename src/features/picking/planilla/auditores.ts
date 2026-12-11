@@ -155,7 +155,9 @@ export function auditoresPorCelda(
     // mientras una siga abierta.
     const ya = lista.find(a => a.cuenta === cuenta);
     if (!ya) {
-      lista.push({ nombre: nombres[cuenta] ?? cuenta, cuenta, hora: horaDe(m.validadoEn),
+      // `||` y no `??`: una cuenta que está en la tabla SIN nombre —Mario Patiño, el 11/12/2026— trae
+      // un texto vacío, que no es `null`, y el auditor salía en blanco.
+      lista.push({ nombre: nombres[cuenta] || cuenta, cuenta, hora: horaDe(m.validadoEn),
                    asignadoEn: m.asignadoEn ?? null, validadoEn: m.validadoEn ?? null });
     } else {
       ya.asignadoEn = primera(ya.asignadoEn ?? null, m.asignadoEn ?? null);

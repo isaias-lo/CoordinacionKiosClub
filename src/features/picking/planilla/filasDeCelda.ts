@@ -72,7 +72,8 @@ function auditoriaDe(m: MovimientoOdoo, nombres: Readonly<Record<string, string>
     cod,
     auditoria: {
       ref: m.ref, estado: m.estado, registros: m.registros || 0,
-      nombre: nombres[cuenta] ?? cuenta, cuenta,
+      // `||`: una cuenta en la tabla sin nombre (Mario Patiño) trae '' y salía en blanco.
+      nombre: nombres[cuenta] || cuenta, cuenta,
       hora: hora && hora !== '—' ? hora : null,
       asignadoEn: m.asignadoEn ?? null, validadoEn: m.validadoEn ?? null,
       numero: apertura?.numero ?? null, movimiento: apertura?.texto ?? cat,

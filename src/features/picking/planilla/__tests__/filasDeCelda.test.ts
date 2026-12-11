@@ -155,3 +155,11 @@ describe('diaCorto', () => {
     expect(diaCorto('10/12')).toBe('10/12');
   });
 });
+
+describe('el nombre de una cuenta que está en la tabla sin nombre', () => {
+  it('sale con la cuenta, no en blanco (Mario Patiño, 11/12)', () => {
+    const repetida = aud('99REC/DT/160081', 'Comida 2', 'Mario Patiño', { estado: 'confirmed', validadoEn: null, asignadoEn: null, registros: 0 });
+    const celdas = auditoriasPorCelda([repetida], { 'Mario Patiño': '' }, JUEVES);
+    expect(celdas.get('65POF|Comida')?.[0].nombre).toBe('Mario Patiño');
+  });
+});
