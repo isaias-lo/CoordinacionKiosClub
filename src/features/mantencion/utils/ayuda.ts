@@ -19,7 +19,7 @@
 //     ÁMBAR (ver `alertas.ts`). El mockup decía «rojo… o una muy antigua».
 //   · En espera: los motivos son cinco (`MOTIVOS_ESPERA`); el mockup omitía «Material».
 
-export const PANTALLAS_AYUDA = ['tablero', 'revisar', 'armar', 'hoy', 'espera', 'taller', 'visita', 'mis', 'nueva', 'tecnico'] as const;
+export const PANTALLAS_AYUDA = ['tablero', 'revisar', 'armar', 'hoy', 'cerrar', 'espera', 'taller', 'materiales', 'visita', 'mis', 'nueva', 'tecnico'] as const;
 export type PantallaAyuda = (typeof PANTALLAS_AYUDA)[number];
 
 export interface AyudaDePantalla {
@@ -60,6 +60,20 @@ export const AYUDA: Record<PantallaAyuda, AyudaDePantalla> = {
       'Cada ruta del día con su avance. Elige una para ver sus paradas y su mapa; con ‹ › cambias de día.',
       'El estado lo pone el técnico desde su celular: «Llegué», «Listo» o «No se pudo», con el motivo.',
       'Mientras el técnico no empiece, puedes «Borrar ruta»: sus trabajos vuelven al Tablero.',
+    ],
+  },
+  cerrar: {
+    titulo: 'Por cerrar', etapa: 5, pasos: [
+      'Lo que el técnico marcó «Listo», con la foto de la tienda al lado de la del después y lo que dice.',
+      'Si está bien, «Cerrar solicitud»: la tienda la ve Cerrada. Solo tú cierras.',
+      'Si falta algo, «Devolver al técnico» con una nota: vuelve al Tablero para otra ruta. La nota no la ve la tienda.',
+    ],
+  },
+  materiales: {
+    titulo: 'Materiales', etapa: 3, rama: 'espera', pasos: [
+      'Lo que faltó en terreno, con la tienda y el trabajo al que pertenece.',
+      'Avánzalo: Por pedir → Pedido → Llegó.',
+      'Mientras falta, el trabajo está En espera · Material. Cuando llega lo último que faltaba, vuelve solo al Tablero.',
     ],
   },
   // El técnico, en el celular (tablero 11).
@@ -128,7 +142,7 @@ export const ETAPAS: readonly Etapa[] = [
   { titulo: 'Por revisar', quien: 'Jesús', texto: 'Clasifica la urgencia, pregunta a la tienda si falta algo y une los duplicados.' },
   { titulo: 'Tablero', quien: 'Jesús', texto: 'Queda pendiente en su tienda, ordenada por lo que más requiere acción.', ramas: true },
   { titulo: 'Técnico en ruta', quien: 'Jesús arma la ruta · el técnico la sigue', texto: 'Visita la tienda y marca «Listo» con foto, o «No se pudo» con lo que faltó.' },
-  { titulo: 'Cierre', quien: 'Jesús', texto: 'Revisa el precierre y cierra. La tienda la ve «Cerrada».', fase2: true },
+  { titulo: 'Cierre', quien: 'Jesús', texto: 'En «Por cerrar» revisa la foto del después y cierra, o devuelve con una nota. La tienda la ve «Cerrada».' },
 ];
 
 export interface EtapaDelRecorrido extends Etapa {

@@ -163,6 +163,10 @@ export interface MaterialMant {
 export interface PorCerrar {
   trabajo: TrabajoMant;
   solicitud: SolicitudMant;
+  /** Las fotos del después de ESTA visita (no las de una visita anterior que se devolvió). */
+  fotosDespues: FotoMant[];
+  /** Lo que el técnico dice que usó. */
+  usados: Array<{ material: string; cantidad: number }>;
   fecha: string;
   tecnicos: string[];
 }

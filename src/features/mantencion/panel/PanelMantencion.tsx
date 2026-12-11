@@ -21,16 +21,20 @@ import { Taller } from './Taller';
 import { Visita } from './Visita';
 import { ArmarRuta } from './ArmarRuta';
 import { RutasHoy } from './RutasHoy';
+import { PorCerrar } from './PorCerrar';
+import { Materiales } from './Materiales';
 
-type Pestana = 'tablero' | 'revisar' | 'armar' | 'hoy' | 'espera' | 'taller' | 'visita' | 'ajustes';
+type Pestana = 'tablero' | 'revisar' | 'armar' | 'hoy' | 'cerrar' | 'espera' | 'taller' | 'materiales' | 'visita' | 'ajustes';
 const PESTANAS: { id: Pestana; texto: string }[] = [
   { id: 'tablero', texto: 'Tablero' },
   { id: 'revisar', texto: 'Por revisar' },
   // Fase 2 (mockup aprobado el 11/12/2026, tablero 10).
   { id: 'armar', texto: 'Armar ruta' },
   { id: 'hoy', texto: 'Rutas de hoy' },
+  { id: 'cerrar', texto: 'Por cerrar' },
   { id: 'espera', texto: 'En espera' },
   { id: 'taller', texto: 'Taller' },
+  { id: 'materiales', texto: 'Materiales' },
   { id: 'visita', texto: 'Ingresar visita' },
   { id: 'ajustes', texto: 'Ajustes' },
 ];
@@ -96,7 +100,8 @@ export function PanelMantencion() {
     const t = piezasDelTaller(solicitudes, contexto?.tiendas ?? []);
     return t.porFabricar.length + t.faltaMedida.length;
   }, [solicitudes, contexto]);
-  const numero: Partial<Record<Pestana, number>> = { revisar: cuenta.porRevisar, espera: enEspera, taller };
+  const porCerrar = useMemo(() => solicitudes.filter(s => s.estado === 'por_cerrar').length, [solicitudes]);
+  const numero: Partial<Record<Pestana, number>> = { revisar: cuenta.porRevisar, cerrar: porCerrar, espera: enEspera, taller };
 
   const sinPermiso = contexto && !contexto.veTodo;
 
@@ -172,6 +177,8 @@ export function PanelMantencion() {
           <ArmarRuta solicitudes={solicitudes} tiendas={contexto?.tiendas ?? []} fichas={fichas} alPublicar={cargar} />
         )}
         {pestana === 'hoy' && <RutasHoy solicitudes={solicitudes} />}
+        {pestana === 'cerrar' && <PorCerrar diasAviso={config.diasAvisoPrecierre} alCambiar={cargar} />}
+        {pestana === 'materiales' && <Materiales alCambiar={cargar} />}
         {datos && pestana === 'espera' && <EnEspera solicitudes={solicitudes} alCambiar={cargar} />}
         {datos && pestana === 'taller' && (
           <Taller solicitudes={solicitudes} tiendas={contexto?.tiendas ?? []} alCambiar={cargar} />
