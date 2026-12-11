@@ -122,6 +122,8 @@ export interface CeldaPlanilla {
   /** Ver `MovimientoPlanilla.tanda` y `variasTandas`. */
   tanda?: string;
   variasTandas?: boolean;
+  /** «Comida 4» en una apertura: empareja el movimiento con su auditoría (`filasDeCelda`). */
+  aperturaTexto?: string;
 }
 
 export interface FilaPlanilla {
@@ -222,7 +224,7 @@ export function armarPlanilla(
         .map(m => ({ registros: m.registros, picker: m.picker, ref: m.ref, id: m.id,
                      origen: m.origen, pickerOdoo: m.pickerOdoo, backorderDe: m.backorderDe,
                      cuenta: m.cuenta, apoyo: m.apoyo, elegido: m.elegido,
-                     tanda: m.tanda, variasTandas: m.variasTandas,
+                     tanda: m.tanda, variasTandas: m.variasTandas, aperturaTexto: m.aperturaTexto,
                      asignadoEn: m.asignadoEn, validadoEn: m.validadoEn }));
     }
     return { cod: t.cod, zona: t.zona, celdas, sinCarga: suyos.length === 0 };

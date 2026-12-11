@@ -153,6 +153,9 @@ button.pk-sg:hover .acc{color:#2B4BC8}
 /* Filas intercaladas, como la hoja impresa (desde el 08/12/2026). Estas reglas tienen la misma
    especificidad que el resalte, así que el orden manda: primero el rayado, después los fondos de
    celda —una celda sin carga se ve igual en una fila par—, y al final el resalte del mouse. */
+/* Las columnas fijas (estado y tienda) necesitan fondo propio: sin él, al correr la hoja a la
+   derecha se ve pasar el resto por debajo. Va antes del rayado, que la pinta igual en las pares. */
+.pk-hoja td.fija{background:#FFFFFF}
 .pk-hoja tbody tr.fila.par>td{background:#F5F7FA}
 .pk-hoja tbody tr.fila>td.vacia,.pk-hoja td.vacia{background:#EEF1F5}
 .pk-hoja tbody tr.fila>td.doble,.pk-hoja td.doble{background:#EFF6FF}

@@ -55,6 +55,9 @@ export interface MovimientoOdoo {
   /** Cuál tanda (`batch_id`): el nombre va por tanda cuando la cuenta tuvo varias en la tienda.
    *  Ver `nombrePorTanda.ts`. */
   tanda?: string | null;
+  /** `scheduled_date`: lo manda solo `auditorias_dia`, para saber qué día se hizo una auditoría
+   *  que todavía no se valida. Ver `auditadoDeOtrosDias`. */
+  programadoEn?: string | null;
 }
 
 /**
