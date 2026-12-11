@@ -77,3 +77,22 @@ describe('olasDiceOtra', () => {
     expect(olasDiceOtra('Geraldine Guerra', '  ', traducir)).toBeUndefined();
   });
 });
+
+describe('lo anotado por tanda (65POF, 10/12/2026)', () => {
+  const LISTA_65 = elegibles({ 'jefferson negrete': 'Javiera Gonzalez' },
+    [{ id: 9, clave: 'demian sierra', nombre: 'Demian Sierra', apoyo: false, area: 'Web', activo: true }] as never);
+
+  it('la llave de una tanda es la de la tarjeta más la tanda', () => {
+    expect(claveAnotado('2026-12-10', '65POF', 'Jefferson Negrete', 'BATCH/DT/73961'))
+      .toBe('2026-12-10|65POF__jefferson negrete|BATCH/DT/73961');
+  });
+
+  it('el índice trae el nombre de la tanda con su propia llave, sin pisar el de la tarjeta', () => {
+    const idx = indiceAnotado([
+      tarjeta('2026-12-10', '65POF__jefferson negrete', 'Javiera Gonzalez'),
+      tarjeta('2026-12-10', '65POF__jefferson negrete::P:BATCH/DT/73961', 'Demian Sierra', { tipo: 'P:BATCH/DT/73961' }),
+    ], LISTA_65);
+    expect(idx.get(claveAnotado('2026-12-10', '65POF', 'Jefferson Negrete'))?.persona).toBe('Javiera Gonzalez');
+    expect(idx.get(claveAnotado('2026-12-10', '65POF', 'Jefferson Negrete', 'BATCH/DT/73961'))?.persona).toBe('Demian Sierra');
+  });
+});

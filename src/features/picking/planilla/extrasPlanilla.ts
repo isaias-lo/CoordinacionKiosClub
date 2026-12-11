@@ -67,6 +67,10 @@ export interface ExtraPlanilla {
   apoyo?: boolean;
   /** El nombre salió de la tarjeta, con la hora y quién. Ver `nombreDePicking.ts`. */
   elegido?: EleccionDelNombre;
+  /** La tanda de Odoo: todo extra pasó por una. Ver `MovimientoPlanilla.tanda`. */
+  tanda?: string;
+  /** La cuenta tuvo otra tanda en esta tienda ese día. Ver `MovimientoPlanilla.variasTandas`. */
+  variasTandas?: boolean;
 }
 
 export interface ExtrasDelDia {
@@ -186,6 +190,7 @@ export function extrasDesdeOdoo(
       estado: m.estado,
       asignadoEn: m.asignadoEn,
       validadoEn: m.validadoEn,
+      ...(m.tanda?.trim() ? { tanda: m.tanda.trim() } : {}),
     };
     if (delDia) {
       const lista = porTienda.get(cod);

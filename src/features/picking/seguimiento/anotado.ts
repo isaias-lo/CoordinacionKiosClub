@@ -24,8 +24,14 @@
 // 66OSO, Javiera Gonzalez (Comida 2) y Demian Sierra (Aseo 2) con la cuenta de Jefferson Negrete.
 // Para ese caso manda la hoja de olas, que tiene una fila por sección: ver `olasParteLaTienda` en
 // `atribucion.ts`.
+//
+// Desde el 11/12/2026 el límite se corre a la TANDA: cuando la cuenta tuvo dos o más tandas en la
+// tienda, cada una guarda su propio nombre (`planilla/nombrePorTanda.ts`), y el índice lo trae con
+// su propia llave. En 65POF el 10/12, Demian Sierra en la tanda 73961 (Aseo 2) y Javiera Gonzalez en
+// la 73940 (Hogar 1).
 
-import { claveDeTarjeta, etiquetasPorTarjeta, quienDiceLaEtiqueta, type FilaNombreDePicking } from '../planilla/nombreDePicking';
+import { claveDeTanda, claveDeTarjeta, etiquetasPorTarjeta, quienDiceLaEtiqueta, type FilaNombreDePicking }
+  from '../planilla/nombreDePicking';
 import { normalizar } from '../planilla/parejasCelda';
 import type { Elegible } from '../ajustes/personasPicking';
 
@@ -39,12 +45,15 @@ export interface Anotado {
   por: string | null;
 }
 
-/** `fecha|TIENDA__cuenta` → lo anotado. Ver `claveAnotado`. */
+/** `fecha|TIENDA__cuenta` (y `fecha|TIENDA__cuenta|tanda`) → lo anotado. Ver `claveAnotado`. */
 export type IndiceAnotado = ReadonlyMap<string, Anotado>;
 
-/** La llave del índice: el día y la misma llave de tarjeta que usan Picking y la Planilla. */
-export function claveAnotado(fecha: string, cod: string, cuenta: string): string {
-  return `${fecha}|${claveDeTarjeta(cod, cuenta)}`;
+/**
+ * La llave del índice: el día y la misma llave de tarjeta que usan Picking y la Planilla; con
+ * `tanda`, la de esa tanda de la tarjeta.
+ */
+export function claveAnotado(fecha: string, cod: string, cuenta: string, tanda?: string | null): string {
+  return `${fecha}|${tanda ? claveDeTanda(cod, cuenta, tanda) : claveDeTarjeta(cod, cuenta)}`;
 }
 
 /**

@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
-  claveDeTarjeta, conNombresDePicking, etiquetasPorTarjeta, faltaTrazaDelNombre, horaDelCambio, notaDeTarjeta,
-  origenDelNombre, otrasTiendasPorPersona, quienDiceLaEtiqueta, textoElegido, textoOtrasTiendas,
-  validarCambioDeNombre, type TarjetaDelDia,
+  claveDeTanda, claveDeTarjeta, conNombresDePicking, etiquetasPorTarjeta, faltaTrazaDelNombre, horaDelCambio,
+  frasesDeOtrasTandas, lineaDelNombre, notaDeTarjeta, origenDelNombre, otrasTandasPorPersona, otrasTiendasPorPersona,
+  paraContarTandas, quienDiceLaEtiqueta, tandasPorTarjeta, textoElegido, textoOtrasTiendas, validarCambioDeNombre,
+  type TarjetaDelDia,
 } from '../nombreDePicking';
 import { conCorrecciones, type FilaGuardada } from '../conCorrecciones';
 import { movimientosDesdeOdoo } from '../desdeOdoo';
@@ -311,5 +312,178 @@ describe('la pista: en qué otras tiendas usó la cuenta cada persona', () => {
   });
   it('sin otras tiendas no hay pista', () => {
     expect(textoOtrasTiendas([], true, true)).toBeNull();
+  });
+});
+
+// ── POR TANDA (11/12/2026) ────────────────────────────────────────────────────────────────────
+// 65POF, 10/12/2026: con la cuenta de Jefferson Negrete, Demian Sierra hizo Aseo 2 (tanda 73961) y
+// Javiera Gonzalez, la dueña, Hogar 1 (tanda 73940).
+
+const ASEO = 'BATCH/DT/73961';
+const HOGAR = 'BATCH/DT/73940';
+const LISTA_65POF = elegibles({ 'Jefferson Negrete': 'Javiera Gonzalez' }, [persona(9, 'Demian Sierra', false, 'Web')]);
+const de65POF = (p: Partial<MovimientoPlanilla>) => mov({ cod: '65POF', cuenta: 'Jefferson Negrete', picker: 'Javiera Gonzalez', ...p });
+
+describe('etiquetasPorTarjeta: el nombre de una tanda', () => {
+  it('entra con su propia llave, sin pisar el de la tarjeta', () => {
+    const m = etiquetasPorTarjeta([
+      { state_key: '65POF__jefferson negrete', picker_label: 'Javiera Gonzalez', tipo: 'P' },
+      { state_key: '65POF__jefferson negrete::P:BATCH/DT/73961', picker_label: 'Demian Sierra', tipo: 'P:BATCH/DT/73961',
+        origen: 'planilla', updated_at: '2026-12-10T15:41:00Z', cambiado_por: 'Erick' },
+    ]);
+    expect(m.get(claveDeTarjeta('65POF', 'Jefferson Negrete'))?.etiqueta).toBe('Javiera Gonzalez');
+    expect(m.get(claveDeTanda('65POF', 'Jefferson Negrete', ASEO))?.etiqueta).toBe('Demian Sierra');
+    expect(m.get(claveDeTanda('65POF', 'Jefferson Negrete', ASEO))?.eleccion.en).toBe('planilla');
+  });
+
+  it('el batch y el peso de la misma tarjeta siguen sin ser nombres', () => {
+    const m = etiquetasPorTarjeta([
+      { state_key: '65POF__jefferson negrete::batch', picker_label: '73961', tipo: 'batch' },
+    ]);
+    expect(m.size).toBe(0);
+  });
+});
+
+describe('conNombresDePicking: el nombre va por tanda', () => {
+  const tarjetas = etiquetasPorTarjeta([
+    { state_key: '65POF__jefferson negrete::P:BATCH/DT/73961', picker_label: 'Demian Sierra', tipo: 'P:BATCH/DT/73961' },
+  ]);
+  const movs = [
+    de65POF({ ref: '99REC/DT/1', seccion: 'Aseo', registros: 126, tanda: ASEO }),
+    de65POF({ ref: '99REC/DT/2', seccion: 'Hogar', registros: 112, tanda: HOGAR }),
+  ];
+  const tandas = tandasPorTarjeta(movs.map(m => ({ ...m, parte: m.seccion })));
+
+  it('cada movimiento toma el nombre de SU tanda: elegir a Demian en Aseo no cambia Hogar', () => {
+    const [aseo, hogar] = conNombresDePicking(movs, tarjetas, LISTA_65POF, tandas);
+    expect(aseo.picker).toBe('Demian Sierra');
+    expect(hogar.picker).toBe('Javiera Gonzalez');
+    expect(hogar.elegido).toBeUndefined();
+  });
+
+  it('marca que la cuenta tuvo varias tandas en la tienda', () => {
+    const [aseo, hogar] = conNombresDePicking(movs, tarjetas, LISTA_65POF, tandas);
+    expect(aseo.variasTandas).toBe(true);
+    expect(hogar.variasTandas).toBe(true);
+  });
+
+  it('con una sola tanda no marca nada', () => {
+    const una = [movs[0]];
+    const [aseo] = conNombresDePicking(una, tarjetas, LISTA_65POF, tandasPorTarjeta(una.map(m => ({ ...m, parte: m.seccion }))));
+    expect(aseo.variasTandas).toBeUndefined();
+    expect(aseo.picker).toBe('Demian Sierra');
+  });
+
+  it('una tanda sin nombre propio toma el de la tarjeta', () => {
+    const conTarjeta = etiquetasPorTarjeta([
+      { state_key: '65POF__jefferson negrete', picker_label: 'Manuel Castillo (Apoyo)', tipo: 'P' },
+      { state_key: '65POF__jefferson negrete::P:BATCH/DT/73961', picker_label: 'Demian Sierra', tipo: 'P:BATCH/DT/73961' },
+    ]);
+    const [aseo, hogar] = conNombresDePicking(movs, conTarjeta, [...LISTA_65POF, ...LISTA], tandas);
+    expect(aseo.picker).toBe('Demian Sierra');
+    expect(hogar.picker).toBe('Manuel Castillo');
+  });
+
+  it('la corrección de un movimiento sigue mandando sobre la tanda', () => {
+    const corregido = { ...movs[0], picker: 'Benjamín Leiva', pickerOdoo: 'Javiera Gonzalez' };
+    const [aseo] = conNombresDePicking([corregido], tarjetas, LISTA_65POF, tandas);
+    expect(aseo.picker).toBe('Benjamín Leiva');
+  });
+});
+
+describe('tandasPorTarjeta', () => {
+  it('junta las tandas de cada tienda + cuenta, con lo que lleva y quién figura', () => {
+    const t = tandasPorTarjeta([
+      { cod: '65POF', cuenta: 'Jefferson Negrete', tanda: ASEO, picker: 'Demian Sierra', registros: 126, parte: 'Aseo 2' },
+      { cod: '65POF', cuenta: 'Jefferson Negrete', tanda: HOGAR, picker: 'Javiera Gonzalez', registros: 112, parte: 'Hogar 1' },
+      { cod: '65POF', cuenta: 'jefferson negrete', tanda: HOGAR, picker: 'Javiera Gonzalez', registros: 8, parte: 'Cheaf' },
+    ]);
+    expect(t.get(claveDeTarjeta('65POF', 'Jefferson Negrete'))).toEqual([
+      { tanda: ASEO, titulo: 'Aseo 2', registros: 126, personas: ['Demian Sierra'] },
+      { tanda: HOGAR, titulo: 'Hogar 1 + Cheaf', registros: 120, personas: ['Javiera Gonzalez'] },
+    ]);
+  });
+
+  it('no cuenta lo anulado, lo que no tiene tanda ni lo que no tiene cuenta', () => {
+    const t = tandasPorTarjeta([
+      { cod: '65POF', cuenta: 'Jefferson Negrete', tanda: ASEO, picker: 'Demian Sierra', registros: 1, parte: 'Aseo', estado: 'cancel' },
+      { cod: '65POF', cuenta: 'Jefferson Negrete', tanda: '', picker: 'Demian Sierra', registros: 1, parte: 'Aseo' },
+      { cod: '65POF', tanda: HOGAR, picker: '', registros: 1, parte: 'Hogar' },
+    ]);
+    expect(t.size).toBe(0);
+  });
+});
+
+describe('validarCambioDeNombre: la tanda', () => {
+  const base = { fecha: '2026-12-10', cod: '65POF', cuenta: 'Jefferson Negrete', etiqueta: 'Demian Sierra' };
+
+  it('sin tanda queda como antes', () => {
+    expect(validarCambioDeNombre(base)).toEqual({ ok: true, cambio: base });
+  });
+
+  it('con tanda y solo para ella', () => {
+    expect(validarCambioDeNombre({ ...base, tanda: ASEO, soloTanda: true }))
+      .toEqual({ ok: true, cambio: { ...base, tanda: ASEO, soloTanda: true } });
+  });
+
+  it('con tanda para toda la tarjeta', () => {
+    expect(validarCambioDeNombre({ ...base, tanda: ASEO }))
+      .toEqual({ ok: true, cambio: { ...base, tanda: ASEO } });
+  });
+
+  it('rechaza una tanda que rompería la llave', () => {
+    expect(validarCambioDeNombre({ ...base, tanda: `${ASEO}+${HOGAR}` }).ok).toBe(false);
+  });
+
+  it('solo para la tanda sin decir cuál no se puede', () => {
+    expect(validarCambioDeNombre({ ...base, soloTanda: true }).ok).toBe(false);
+  });
+});
+
+describe('la Planilla con varias tandas: lo que se muestra', () => {
+  const TANDAS = [
+    { tanda: ASEO, titulo: 'Aseo 2', registros: 126, personas: ['Demian Sierra'] },
+    { tanda: HOGAR, titulo: 'Hogar 1', registros: 112, personas: ['Javiera Gonzalez'] },
+  ];
+
+  it('la línea bajo el nombre dice la tanda cuando la cuenta tuvo otra en la tienda', () => {
+    expect(lineaDelNombre({ tanda: ASEO, variasTandas: true, cuenta: 'Jefferson Negrete',
+      elegido: { en: 'planilla', hora: '12:41', por: 'Erick' } }))
+      .toBe('tanda 73961 · elegido en la Planilla a las 12:41 · cuenta Jefferson Negrete');
+  });
+
+  it('con varias tandas la línea va aunque nadie haya elegido el nombre', () => {
+    expect(lineaDelNombre({ tanda: HOGAR, variasTandas: true, cuenta: 'Jefferson Negrete' }))
+      .toBe('tanda 73940 · cuenta Jefferson Negrete');
+  });
+
+  it('con una sola tanda la línea queda como antes', () => {
+    expect(lineaDelNombre({ tanda: ASEO, cuenta: 'Pickers 8', elegido: { en: 'picking', hora: '09:10', por: null } }))
+      .toBe('elegido en Picking a las 09:10 · cuenta Pickers 8');
+    expect(lineaDelNombre({ tanda: ASEO, cuenta: 'Pickers 8' })).toBeNull();
+  });
+
+  it('la pista dice en qué otra tanda de la tienda figura cada persona', () => {
+    const pistas = otrasTandasPorPersona(TANDAS, ASEO);
+    expect(pistas.get('javiera gonzalez')).toEqual(['Hogar 1']);
+    expect(pistas.has('demian sierra')).toBe(false);
+  });
+
+  it('el pie dice qué pasa con las otras tandas', () => {
+    expect(frasesDeOtrasTandas(TANDAS, ASEO)).toEqual(['Hogar 1 va en otra tanda y sigue con Javiera Gonzalez.']);
+  });
+
+  it('una tanda sin nombre de sección ni persona igual se nombra', () => {
+    expect(frasesDeOtrasTandas([{ tanda: HOGAR, titulo: '', registros: 0, personas: [] }], ASEO))
+      .toEqual(['La tanda 73940 no cambia.']);
+  });
+
+  it('cuenta las tandas de movimientos y extras, nombrando cada parte', () => {
+    const items = paraContarTandas(
+      [de65POF({ seccion: 'Aseo', tanda: ASEO, aperturaTexto: 'Aseo 2', registros: 126 })],
+      [{ cod: '65POF', cuenta: 'Jefferson Negrete', tanda: HOGAR, picker: 'Javiera Gonzalez', registros: 8,
+         estado: 'done', etiqueta: 'Cheaf', origin: 'Agregado Cheaf 65POF 10/12/2026' }],
+    );
+    expect(items.map(i => [i.tanda, i.parte])).toEqual([[ASEO, 'Aseo 2'], [HOGAR, 'Cheaf']]);
   });
 });

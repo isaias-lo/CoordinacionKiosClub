@@ -12,6 +12,14 @@
 // tuvieron dos o más secciones y NINGUNA dos personas, así que un dato por combinación alcanza. Y
 // `planilla_movimientos` no tiene ninguna corrección desde octubre: no queda nada a medias.
 //
+// ── SALVO QUE LA CUENTA HAYA TENIDO VARIAS TANDAS EN LA TIENDA (11/12/2026) ──────────────────
+//
+// En diciembre sí hubo dos personas con una cuenta en una tienda: 66OSO el 08/12 y 65POF el 10/12.
+// En los dos, cada persona tuvo su propia tanda, y en Odoo una tanda se le asigna entera a una
+// persona. Entonces, cuando la cuenta tuvo otra tanda en la tienda, el cuadro guarda SOLO para la
+// tanda de la celda tocada, sin preguntar nada: el alcance lo da la tanda. Con una sola tanda sigue
+// valiendo para todo lo de la cuenta en la tienda, como antes. Ver `planilla/nombrePorTanda.ts`.
+//
 // ── NADA CAMBIA SIN GUARDAR ───────────────────────────────────────────────────────────────────
 //
 // Tocar a alguien solo lo marca; Guardar escribe. Cambiar quién lo hizo mueve sus métricas, y el
@@ -23,7 +31,8 @@ import {
   claveDeNombre, esDuenoDe, filtrarPersonas, nombreEnEtiqueta, nombreLimpio, opcionesDeCuenta,
   personaDeEtiqueta, type Elegible,
 } from '../ajustes/personasPicking';
-import { textoOtrasTiendas } from '../planilla/nombreDePicking';
+import { frasesDeOtrasTandas, otrasTandasPorPersona, textoOtrasTiendas, type TandaDeTarjeta }
+  from '../planilla/nombreDePicking';
 import { PersonaNueva } from './SelectorPersona';
 
 /** La celda que se tocó. */
@@ -39,14 +48,21 @@ export interface PedidoQuien {
   registros: number;
   /** El nombre que muestra hoy la celda. */
   actual: string;
+  /** La tanda de Odoo del movimiento, si pasó por una. */
+  tanda?: string;
+  /** La cuenta tuvo otra tanda en esta tienda ese día: se guarda solo para la de esta celda. */
+  variasTandas?: boolean;
 }
 
 const SIN_LISTA: Elegible[] = [];
+const SIN_TANDAS: readonly TandaDeTarjeta[] = [];
 
-export function CuadroQuienLoHizo({ pedido, otrasTiendas, onCerrar, onGuardado }: {
+export function CuadroQuienLoHizo({ pedido, otrasTiendas, tandas = SIN_TANDAS, onCerrar, onGuardado }: {
   pedido: PedidoQuien;
   /** Por persona (`claveDeNombre`), en qué otras tiendas usó esta cuenta ese día. */
   otrasTiendas: ReadonlyMap<string, readonly string[]>;
+  /** Las tandas de esta cuenta en esta tienda ese día, con quién figura en cada una. */
+  tandas?: readonly TandaDeTarjeta[];
   onCerrar: () => void;
   /** Se guardó (aunque sea a medias): la Planilla tiene que volver a leer el día. */
   onGuardado: () => void;
@@ -63,6 +79,13 @@ export function CuadroQuienLoHizo({ pedido, otrasTiendas, onCerrar, onGuardado }
   const listo = ctx?.estado === 'listo';
   const { cod, cuenta, fecha, esHoy } = pedido;
   const claveActual = claveDeNombre(pedido.actual);
+  // Con otra tanda de la cuenta en la tienda, vale solo para la tanda de esta celda.
+  const tandaElegida = pedido.variasTandas && pedido.tanda ? pedido.tanda : null;
+  const deEstaTanda = tandaElegida ? tandas.find(t => t.tanda === tandaElegida) ?? null : null;
+  const pistasDeTanda = useMemo(
+    () => (tandaElegida ? otrasTandasPorPersona(tandas, tandaElegida) : new Map<string, string[]>()),
+    [tandas, tandaElegida]);
+  const otrasTandas = tandaElegida ? frasesDeOtrasTandas(tandas, tandaElegida) : [];
 
   const [elegida, setElegida] = useState<Elegible | null>(() => personaDeEtiqueta(pedido.actual, lista));
   const [busca, setBusca] = useState('');
@@ -103,7 +126,9 @@ export function CuadroQuienLoHizo({ pedido, otrasTiendas, onCerrar, onGuardado }
     try {
       const r = await fetch('/api/planilla-nombre', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fecha, cod, cuenta, etiqueta: nombreEnEtiqueta(elegida) }),
+        // Con tanda y una sola: la tarjeta y su tanda. Con varias: solo la tanda (`soloTanda`).
+        body: JSON.stringify({ fecha, cod, cuenta, etiqueta: nombreEnEtiqueta(elegida),
+                               ...(pedido.tanda ? { tanda: pedido.tanda, soloTanda: !!tandaElegida } : {}) }),
       });
       const j = await r.json().catch(() => null);
       if (!r.ok || !j?.ok) { setError(j?.error ?? 'No se pudo guardar. Vuelve a intentarlo.'); return; }
@@ -125,7 +150,9 @@ export function CuadroQuienLoHizo({ pedido, otrasTiendas, onCerrar, onGuardado }
 
   const opcion = (p: Elegible, dueno = false) => {
     const sel = elegida?.clave === p.clave;
-    const pista = textoOtrasTiendas(otrasTiendas.get(p.clave) ?? [], p.clave === claveActual, esHoy);
+    // Primero las otras tandas de ESTA tienda («hoy con esta cuenta en Hogar 1»), después las otras tiendas.
+    const pista = textoOtrasTiendas([...(pistasDeTanda.get(p.clave) ?? []), ...(otrasTiendas.get(p.clave) ?? [])],
+                                    p.clave === claveActual, esHoy);
     return (
       <button key={p.clave} type="button" role="option" aria-selected={sel} onClick={() => setElegida(p)}
               style={{ ...OPCION, ...(sel ? OPCION_SEL : null) }}>
@@ -156,7 +183,9 @@ export function CuadroQuienLoHizo({ pedido, otrasTiendas, onCerrar, onGuardado }
             {cod} · {pedido.titulo} · {pedido.registros} registros
           </div>
           <div style={{ fontSize: 12, color: '#475569' }}>
-            Cuenta {cuenta}{nueva ? '' : ` · vale para todo lo de esta cuenta en ${cod} ${esHoy ? 'hoy' : 'ese día'}`}
+            Cuenta {cuenta}{nueva ? ''
+              : tandaElegida ? ` · tanda ${tandaElegida}`
+              : ` · vale para todo lo de esta cuenta en ${cod} ${esHoy ? 'hoy' : 'ese día'}`}
           </div>
         </div>
 
@@ -239,10 +268,18 @@ export function CuadroQuienLoHizo({ pedido, otrasTiendas, onCerrar, onGuardado }
         )}
 
         <div style={{ borderTop: '1px solid #EEF0F3', paddingTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div style={{ fontSize: 12.5, color: '#26304F', lineHeight: 1.5 }}>
-            Al guardar cambia también la <strong>etiqueta</strong> y <strong>Bodega</strong> de {cod}. El tiempo y
-            los registros pasan a contar para quien elijas.
-          </div>
+          {tandaElegida ? (
+            <div style={{ fontSize: 12.5, color: '#26304F', lineHeight: 1.5 }}>
+              Vale para la tanda de {deEstaTanda?.titulo || pedido.titulo}: cambian su <strong>etiqueta</strong> y{' '}
+              <strong>Bodega</strong>, y sus {deEstaTanda?.registros ?? pedido.registros} registros pasan a contar
+              para {elegida?.nombre ?? 'quien elijas'}.{otrasTandas.map(f => ` ${f}`).join('')}
+            </div>
+          ) : (
+            <div style={{ fontSize: 12.5, color: '#26304F', lineHeight: 1.5 }}>
+              Al guardar cambia también la <strong>etiqueta</strong> y <strong>Bodega</strong> de {cod}. El tiempo y
+              los registros pasan a contar para quien elijas.
+            </div>
+          )}
           {error && <div role="alert" style={{ fontSize: 12.5, color: '#B91C1C' }}>{error}</div>}
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
             <button type="button" onClick={onCerrar} style={BTN_CANCELAR}>Cancelar</button>

@@ -13,11 +13,12 @@ import type { PickerGroup, PickingOperation, PalletSlot, PickerType, PrintRecord
 import type { ClaveUnidad } from '../tiposUnidad';
 import { pesoTotalValido, avisoCantidad, cajasDelTipo, type TipoCaja, type PesoTotalGuardado } from '../pesoTotal';
 import { mensajeReimpresion } from '../reimpresion';
-import { STATE_INFO, buildCanonicalId, todayISO } from '../picking-utils';
+import { STATE_INFO, buildCanonicalId, sanitizeForBarcode, todayISO } from '../picking-utils';
 import { fmtHoraChile } from '@/lib/fechaChile';
 import { categoriasDelPallet } from '../picking-secciones';
 import { Ayudita } from '../marco/Ayudita';
 import { SelectorPersona } from './SelectorPersona';
+import { NombresPorTanda, type TandaDelEncargado } from './NombresPorTanda';
 
 const TONO_ESTADO: Record<string, string> = { done: 'ok', cancel: 'bad', draft: 'mute' };
 
@@ -66,6 +67,10 @@ export interface PanelDetalleProps {
   pedirImpresion: (cual: 'todas' | 'seleccion') => void;
   onPrint: () => void;
   handlePrintSelected: () => void;
+  /** Ver `PickerGroupCard`: el nombre por tanda. */
+  tandas?: TandaDelEncargado[];
+  onTandaNameChange?: (tanda: string, nombre: string) => void;
+  nombreDelSlot?: (slot?: PalletSlot) => string;
 }
 
 export function PanelDetalle(p: PanelDetalleProps) {
@@ -116,6 +121,14 @@ export function PanelDetalle(p: PanelDetalleProps) {
           </div>
         )}
 
+        {p.tandas && p.tandas.length > 1 && p.onTandaNameChange ? (
+          // Con varias tandas de la cuenta en la tienda, una fila por tanda con su batch y su nombre:
+          // reemplaza los dos campos de siempre. Ver `NombresPorTanda`.
+          <div className="pk-col6">
+            <span className="pk-lbl2">Nombre en la etiqueta, por tanda <Ayudita tema="nombre" /></span>
+            <NombresPorTanda cuenta={group.key} tandas={p.tandas} onCambio={p.onTandaNameChange} />
+          </div>
+        ) : (
         <div className="pk-pd-campos">
           {/* Un div y no un <label>: adentro hay un botón que abre la lista, y un label que envuelve
               un botón lo activa con cualquier toque sobre el texto. */}
@@ -146,6 +159,7 @@ export function PanelDetalle(p: PanelDetalleProps) {
             )}
           </label>
         </div>
+        )}
         {!p.displayName && (
           <span className="pk-sub" style={{ marginTop: -8 }}>Si no escribes un nombre, la etiqueta lleva «{group.key}».</span>
         )}
@@ -283,9 +297,9 @@ export function PanelDetalle(p: PanelDetalleProps) {
                       aria-pressed={sel} aria-label={`Etiqueta ${slotTipo}-${pNum}${sel ? ', seleccionada' : ''}`}
                       className={`pk-prev${sel ? ' sel' : ''}`}>
                       <BarcodeCard
-                        value={`${group.storeCod};${p.barcodePickerName};${p.refs};${slotTipo}${pNum};${p.cats}`}
+                        value={`${group.storeCod};${p.nombreDelSlot ? sanitizeForBarcode(p.nombreDelSlot(slot)) : p.barcodePickerName};${p.refs};${slotTipo}${pNum};${p.cats}`}
                         palletNum={pNum} total={tipoTotal}
-                        storeCod={group.storeCod} pickerLabel={p.pickerLabel}
+                        storeCod={group.storeCod} pickerLabel={p.nombreDelSlot?.(slot) ?? p.pickerLabel}
                         responsibleKey={group.key} allCategories={categoriasDelPallet(slot, p.allCategories)}
                         totalPickers={p.totalPickers} tipo={slotTipo}
                         slotId={slot?.id}
