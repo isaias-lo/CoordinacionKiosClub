@@ -19,11 +19,16 @@ import { Ajustes } from './Ajustes';
 import { EnEspera } from './EnEspera';
 import { Taller } from './Taller';
 import { Visita } from './Visita';
+import { ArmarRuta } from './ArmarRuta';
+import { RutasHoy } from './RutasHoy';
 
-type Pestana = 'tablero' | 'revisar' | 'espera' | 'taller' | 'visita' | 'ajustes';
+type Pestana = 'tablero' | 'revisar' | 'armar' | 'hoy' | 'espera' | 'taller' | 'visita' | 'ajustes';
 const PESTANAS: { id: Pestana; texto: string }[] = [
   { id: 'tablero', texto: 'Tablero' },
   { id: 'revisar', texto: 'Por revisar' },
+  // Fase 2 (mockup aprobado el 11/12/2026, tablero 10).
+  { id: 'armar', texto: 'Armar ruta' },
+  { id: 'hoy', texto: 'Rutas de hoy' },
   { id: 'espera', texto: 'En espera' },
   { id: 'taller', texto: 'Taller' },
   { id: 'visita', texto: 'Ingresar visita' },
@@ -163,6 +168,10 @@ export function PanelMantencion() {
         {datos && pestana === 'revisar' && (
           <PorRevisar solicitudes={solicitudes} pares={pares} alCambiar={cargar} />
         )}
+        {datos && pestana === 'armar' && (
+          <ArmarRuta solicitudes={solicitudes} tiendas={contexto?.tiendas ?? []} fichas={fichas} alPublicar={cargar} />
+        )}
+        {pestana === 'hoy' && <RutasHoy solicitudes={solicitudes} />}
         {datos && pestana === 'espera' && <EnEspera solicitudes={solicitudes} alCambiar={cargar} />}
         {datos && pestana === 'taller' && (
           <Taller solicitudes={solicitudes} tiendas={contexto?.tiendas ?? []} alCambiar={cargar} />

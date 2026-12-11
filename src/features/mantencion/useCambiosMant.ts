@@ -20,9 +20,13 @@ import { supabase } from '@/lib/supabase';
  *  · Un cambio trae varios eventos seguidos (la solicitud, sus fotos, su bitácora). Se espera un
  *    momento y se recarga una sola vez.
  */
-export function useCambiosMant(alCambiar: () => void): void {
+const TABLAS_SOLICITUDES = ['mant_solicitudes', 'mant_comentarios', 'mant_fotos', 'mant_piezas'] as const;
+
+/** `tablas`: por defecto, las de las solicitudes. «Rutas de hoy» escucha las de rutas (Fase 2). */
+export function useCambiosMant(alCambiar: () => void, tablas: readonly string[] = TABLAS_SOLICITUDES): void {
   const ref = useRef(alCambiar);
   ref.current = alCambiar;
+  const claveTablas = tablas.join(',');
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -31,7 +35,7 @@ export function useCambiosMant(alCambiar: () => void): void {
       timer = setTimeout(() => ref.current(), 800);
     };
     const canal = supabase.channel(`mantencion-${Math.random().toString(36).slice(2, 8)}`);
-    for (const table of ['mant_solicitudes', 'mant_comentarios', 'mant_fotos', 'mant_piezas']) {
+    for (const table of claveTablas.split(',')) {
       canal.on('postgres_changes', { event: '*', schema: 'public', table }, avisar);
     }
     canal.subscribe();
@@ -43,5 +47,5 @@ export function useCambiosMant(alCambiar: () => void): void {
       void supabase.removeChannel(canal);
       if (timer) clearTimeout(timer);
     };
-  }, []);
+  }, [claveTablas]);
 }
