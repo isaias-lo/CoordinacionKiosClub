@@ -145,6 +145,8 @@ export interface DatosRutas {
   hasta: string;
   /** Solo para el técnico: las solicitudes de sus trabajos. */
   solicitudes?: SolicitudMant[];
+  /** Solo para Mantención: la descripción de cada trabajo, por id de solicitud. */
+  descripciones?: Record<string, string>;
 }
 
 export async function traerRutas(rango: { desde?: string; hasta?: string } = {}): Promise<DatosRutas> {

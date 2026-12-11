@@ -19,7 +19,7 @@
 //     ÁMBAR (ver `alertas.ts`). El mockup decía «rojo… o una muy antigua».
 //   · En espera: los motivos son cinco (`MOTIVOS_ESPERA`); el mockup omitía «Material».
 
-export const PANTALLAS_AYUDA = ['tablero', 'revisar', 'espera', 'taller', 'visita', 'mis', 'nueva'] as const;
+export const PANTALLAS_AYUDA = ['tablero', 'revisar', 'armar', 'hoy', 'espera', 'taller', 'visita', 'mis', 'nueva'] as const;
 export type PantallaAyuda = (typeof PANTALLAS_AYUDA)[number];
 
 export interface AyudaDePantalla {
@@ -45,6 +45,21 @@ export const AYUDA: Record<PantallaAyuda, AyudaDePantalla> = {
       'Todo lo nuevo llega acá. Elige la urgencia: Leve, Media o Urgente. Al clasificarla, pasa al Tablero.',
       '¿Falta información? «Preguntar a la tienda»: le aparece arriba de su pantalla y su respuesta llega a esta tarjeta.',
       'Si dos parecen la misma (misma tienda y categoría), «Unir con la original» o «No es duplicado».',
+    ],
+  },
+  // Fase 2: textos del mockup aprobado el 11/12/2026 (tablero 10).
+  armar: {
+    titulo: 'Armar ruta', etapa: 4, pasos: [
+      'A la izquierda, las tiendas con trabajo en el orden del Tablero. «Agregar» (o tocar su punto gris en el mapa) la suma como parada.',
+      'Elige quién va (uno o varios, si salen juntos) y qué día. Ordena con las flechas o con «Ordenar por cercanía». En cada parada puedes desmarcar trabajos que no van.',
+      '«Publicar ruta»: lo marcado pasa a Programada y la tienda ve la fecha. Lo desmarcado sigue en el Tablero.',
+    ],
+  },
+  hoy: {
+    titulo: 'Rutas de hoy', etapa: 4, pasos: [
+      'Cada ruta del día con su avance. Elige una para ver sus paradas y su mapa; con ‹ › cambias de día.',
+      'El estado lo pone el técnico desde su celular: «Llegué», «Listo» o «No se pudo», con el motivo.',
+      'Mientras el técnico no empiece, puedes «Borrar ruta»: sus trabajos vuelven al Tablero.',
     ],
   },
   espera: {

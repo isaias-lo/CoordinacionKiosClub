@@ -17,7 +17,8 @@ import type { SolicitudMant } from '@/features/mantencion/tipos';
 /**
  * /api/mantencion/rutas (Fase 2, mockup aprobado el 11/12/2026)
  *
- *   GET  ?desde=&hasta=   Mantención: todas las rutas del rango. Técnico: solo las suyas, y además
+ *   GET  ?desde=&hasta=   Mantención: todas las rutas del rango, con la descripción de cada trabajo
+ *                         (el panel solo trae las 300 solicitudes más recientes). Técnico: solo las suyas, y además
  *                         las solicitudes de sus trabajos (descripción, fotos, notas de Jesús),
  *                         porque el técnico no puede leer `/solicitudes` (no tiene tiendas).
  *   POST                  Mantención publica una ruta. Ver `rutas.ts` para las reglas.
@@ -35,14 +36,24 @@ export async function GET(request: NextRequest) {
   try {
     const sb = supabaseServer();
     const rutas = await cargarRutas(sb, { desde, hasta, tecnicoId: todo ? undefined : persona.id });
-    if (todo) return NextResponse.json({ rutas, desde, hasta });
-
     const ids = [...new Set(rutas.flatMap(r => r.paradas.flatMap(x => x.trabajos.map(t => t.solicitudId))))];
+    if (todo) return NextResponse.json({ rutas, desde, hasta, descripciones: await descripcionesDe(sb, ids) });
+
     return NextResponse.json({ rutas, desde, hasta, solicitudes: await solicitudesCompletas(sb, ids) });
   } catch (err) {
     console.error('[mantencion/rutas GET]', err);
     return NextResponse.json({ error: 'No se pudieron cargar las rutas' }, { status: 500 });
   }
+}
+
+async function descripcionesDe(sb: ReturnType<typeof supabaseServer>, ids: string[]): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  for (const tanda of enTandas(ids)) {
+    const { data, error } = await sb.from('mant_solicitudes').select('id, descripcion').in('id', tanda);
+    if (error) throw new Error(`mant_solicitudes: ${error.message}`);
+    for (const f of (data ?? []) as Array<{ id: string; descripcion: string }>) out[f.id] = f.descripcion;
+  }
+  return out;
 }
 
 async function solicitudesCompletas(sb: ReturnType<typeof supabaseServer>, ids: string[]): Promise<SolicitudMant[]> {
