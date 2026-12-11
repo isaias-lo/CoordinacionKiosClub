@@ -25,7 +25,7 @@ import { posiblesDuplicados, type ParDuplicado } from './duplicados';
 import { ordenarPorPrioridad } from './prioridad';
 import { alertasDeTienda, nivelDeTienda, type Alerta, type NivelAlerta } from './alertas';
 import { esAbierta } from './conversacion';
-import { fechaChileDe } from '@/lib/fechaChile';
+import { fechaChileDe, fmtFechaChile } from '@/lib/fechaChile';
 import type { MotivoEspera, SolicitudMant, TiendaMant } from '../tipos';
 
 export interface ConfigMant {
@@ -99,6 +99,16 @@ export function diasDesde(iso: string, ahora: Date = new Date()): number {
   const h = fechaChileDe(ahora);
   if (!d || !h) return 0;
   return Math.max(0, Math.round((Date.parse(`${h}T00:00:00Z`) - Date.parse(`${d}T00:00:00Z`)) / 86_400_000));
+}
+
+/**
+ * «Esperando desde» de una solicitud en espera: la fecha y cuántos días van. La usan la tabla del
+ * computador y las tarjetas del celular, para que digan lo mismo. Sin fecha, una raya.
+ */
+export function textoEsperandoDesde(desde: string | null | undefined, ahora: Date = new Date()): string {
+  if (!desde || !fechaChileDe(desde)) return '—';
+  const dias = diasDesde(desde, ahora);
+  return `${fmtFechaChile(desde)} · ${dias} ${dias === 1 ? 'día' : 'días'}`;
 }
 
 export interface FichaTienda {
