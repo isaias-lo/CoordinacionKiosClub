@@ -83,8 +83,8 @@ describe('recorrido', () => {
     expect(recorrido('visita').find(e => e.aqui)?.n).toBe(1);
   });
 
-  it('las etapas del técnico y el cierre van marcadas como Fase 2', () => {
-    expect(recorrido('tablero').filter(e => e.fase2).map(e => e.titulo)).toEqual(['Técnico en ruta', 'Cierre']);
+  it('solo el cierre sigue marcado como Fase 2: el técnico en ruta ya existe (11/12/2026)', () => {
+    expect(recorrido('tablero').filter(e => e.fase2).map(e => e.titulo)).toEqual(['Cierre']);
   });
 });
 

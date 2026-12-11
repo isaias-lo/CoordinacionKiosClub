@@ -89,10 +89,13 @@ export const MODULE_GROUPS: ModuleGroup[] = [
     //     ingreso por WhatsApp (`/mantencion/nueva`) entra por la regla de prefijo.
     //   · `/mantencion/tienda` — el supervisor de tienda. Al estar REGISTRADA, tener `/mantencion` no
     //     la abre (ver `isPathAllowed`), y `/mantencion/tienda/nueva` entra por prefijo.
+    //   · `/mantencion/tecnico` — el técnico en ruta (Fase 2, 11/12/2026). Registrada por lo mismo:
+    //     el supervisor y el encargado no la abren por prefijo; el técnico no abre el panel.
     id: 'mantencion', label: 'Mantención', color: '#0F766E',
     routes: [
       { path: '/mantencion',        label: 'Panel Mantención'      },
       { path: '/mantencion/tienda', label: 'Solicitudes de tienda' },
+      { path: '/mantencion/tecnico', label: 'Técnico: mi ruta' },
     ],
   },
   {
@@ -147,6 +150,7 @@ export const HOME_OPTIONS: { value: string; label: string }[] = [
   { value: '/conteo-flota',    label: 'Conteo de Flota'  },
   { value: '/mantencion',        label: 'Mantención · Panel'  },
   { value: '/mantencion/tienda', label: 'Mantención · Tienda' },
+  { value: '/mantencion/tecnico', label: 'Mantención · Técnico' },
   { value: '/perfil',          label: 'Perfil'           },
 ];
 
