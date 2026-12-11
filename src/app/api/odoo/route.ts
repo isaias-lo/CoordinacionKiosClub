@@ -12,6 +12,8 @@ import {
 import { buscadorDeNombres, personaDeCuenta } from '@/features/picking/seguimiento/nombreDeCuenta';
 import { horaDeAsignacion } from '@/features/picking/planilla/horasPlanilla';
 import { fechaParaOrigen } from '@/features/picking/planilla/auditores';
+import { correccionPara, indiceCorrecciones, type CorreccionAuditor } from '@/features/picking/planilla/correccionAuditor';
+import { paraResumen, resumenDeAuditorias } from '@/features/picking/seguimiento/resumenAuditoria';
 import { faltaTrazaDelNombre, type FilaNombreDePicking } from '@/features/picking/planilla/nombreDePicking';
 import { indiceAnotado, olasDiceOtra } from '@/features/picking/seguimiento/anotado';
 import { elegibles, type PersonaPicking } from '@/features/picking/ajustes/personasPicking';
@@ -945,6 +947,87 @@ export async function POST(req: NextRequest) {
         }
       }
       return NextResponse.json({ ok: true, auditorias });
+    }
+
+    /* ── auditoria_stats ──
+       Las auditorías VALIDADAS de un período, por persona, para el chip «Auditoría» de Estadísticas
+       (mockup del 11/12/2026, sección 8). Con los criterios con que se registran en la planilla de
+       auditoría —referencia 99REC/DT/, validada, origen que empieza con AUD— y el nombre corregido en
+       «¿Quién auditó?». La cuenta vive en `seguimiento/resumenAuditoria.ts`. */
+    if (action === 'auditoria_stats') {
+      // El período viaja en `dateFrom` y `dateTo`, como en `picking_stats_range`.
+      const desde = String(body.dateFrom ?? '');
+      const hasta = String(body.dateTo ?? '');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(desde) || !/^\d{4}-\d{2}-\d{2}$/.test(hasta) || hasta < desde
+          || (Date.parse(hasta) - Date.parse(desde)) / 86_400_000 > 62) {
+        return NextResponse.json({ ok: false, error: 'Período inválido' }, { status: 400 });
+      }
+      const url = SRV_URL_PROCESSED, db = SRV_DB, apiKey = SRV_API_KEY, uid = _cachedUid;
+      if (!uid || !url || !db || !apiKey) {
+        return NextResponse.json({ ok: false, error: 'Odoo no está disponible' }, { status: 503 });
+      }
+      const TOPE = 3000;
+      const filas = (await odooRpc(url, {
+        service: 'object', method: 'execute_kw',
+        args: [db, uid, apiKey, 'stock.picking', 'search_read', [[
+          ['state', '=', 'done'], ['name', '=like', '99REC/DT/%'], ['origin', '=ilike', 'AUD%'],
+          ['date_done', '>=', diaChileParaOdoo(desde).desde], ['date_done', '<', diaChileParaOdoo(hasta).hasta],
+        ]], { fields: ['name', 'origin', 'user_id', 'batch_id', 'user_assigned_date', 'date_done', 'move_line_ids',
+                       'location_dest_id', 'partner_id'], limit: TOPE }],
+      })) as Array<{
+        name: string; origin: string | false; user_id: [number, string] | false; batch_id: [number, string] | false;
+        user_assigned_date: string | false; date_done: string | false; move_line_ids: number[];
+        location_dest_id: [number, string] | false; partner_id: [number, string] | false;
+      }>;
+
+      // Desde cuándo: la asignación de Odoo o la creación de su tanda (`horaDeAsignacion`).
+      const tandasSinHora = [...new Set(filas
+        .filter(f => typeof f.user_assigned_date !== 'string' && Array.isArray(f.batch_id))
+        .map(f => (f.batch_id as [number, string])[0]))];
+      const creacionDeSuTanda = new Map<number, string>();
+      if (tandasSinHora.length) {
+        try {
+          const tandas = (await odooRpc(url, {
+            service: 'object', method: 'execute_kw',
+            args: [db, uid, apiKey, 'stock.picking.batch', 'read', [tandasSinHora], { fields: ['create_date'] }],
+          })) as Array<{ id: number; create_date: string | false }>;
+          for (const t of tandas) if (typeof t.create_date === 'string') creacionDeSuTanda.set(t.id, t.create_date);
+        } catch { /* sin la hora de la tanda, esas auditorías cuentan sin tiempo */ }
+      }
+
+      // Los nombres: el de la cuenta, o el corregido en «¿Quién auditó?». Las correcciones se piden
+      // desde siete días antes: la auditoría de una apertura se hace días después de sus movimientos,
+      // y la corrección se guarda con el día de los movimientos.
+      const canonicos: Record<string, string> = {};
+      let correcciones: CorreccionAuditor[] = [];
+      try {
+        const sb = supabaseServer();
+        const antes = new Date(Date.parse(`${desde}T12:00:00Z`) - 7 * 86_400_000).toISOString().slice(0, 10);
+        const [n, c] = await Promise.all([
+          sb.from('picker_canonical_names').select('key, display_name'),
+          sb.from('auditoria_correcciones').select('fecha, cod, seccion, cuenta, persona').gte('fecha', antes).lte('fecha', hasta),
+        ]);
+        for (const r of n.data ?? []) if (r.key && r.display_name) canonicos[String(r.key)] = String(r.display_name);
+        correcciones = (c.data ?? []) as CorreccionAuditor[];
+      } catch (e) {
+        // Sin la base, los nombres salen por cuenta: peor, pero no vacío.
+        console.error('[auditoria_stats] nombres y correcciones', e);
+      }
+      const buscar = buscadorDeNombres(canonicos);
+      const indice = indiceCorrecciones(correcciones);
+      const items = filas
+        .filter(f => typeof f.origin === 'string' && esAuditoria(f.origin))
+        .map(f => paraResumen({
+          ref: f.name,
+          origin: f.origin as string,
+          cuenta: Array.isArray(f.user_id) ? f.user_id[1] : '',
+          asignadoEn: horaDeAsignacion(f.user_assigned_date, Array.isArray(f.batch_id) ? creacionDeSuTanda.get(f.batch_id[0]) : null),
+          validadoEn: typeof f.date_done === 'string' ? f.date_done : null,
+          lineas: Array.isArray(f.move_line_ids) ? f.move_line_ids.length : 0,
+          toLocation: Array.isArray(f.location_dest_id) ? String(f.location_dest_id[1] ?? '') : '',
+          partner: Array.isArray(f.partner_id) ? String(f.partner_id[1] ?? '') : '',
+        }, cuenta => personaDeCuenta(buscar, cuenta), k => correccionPara(indice, k.dia, k.cod, k.seccion, k.cuenta)));
+      return NextResponse.json({ ok: true, resumen: resumenDeAuditorias(items), truncado: filas.length >= TOPE });
     }
 
     /* ── movimientos_apertura ──

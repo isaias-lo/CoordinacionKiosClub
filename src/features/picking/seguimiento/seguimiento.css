@@ -98,6 +98,10 @@
 .pk-esp button.seco[aria-pressed="true"]{color:#3B5BDB;background:rgba(59,91,219,.10)}
 .pk-esp button.chocolates[aria-pressed="true"]{color:#B45309;background:rgba(180,83,9,.10)}
 .pk-esp button.congelados[aria-pressed="true"]{color:#0E7490;background:rgba(14,116,144,.10)}
+/* «Auditoría» va aparte de las especialidades (VistaAuditoria.tsx): una línea la separa. */
+.pk-esp button.auditoria i{background:#6D28D9}
+.pk-esp button.auditoria[aria-pressed="true"]{color:#6D28D9;background:rgba(109,40,217,.10)}
+.pk-esp .sep{width:1px;align-self:stretch;background:#CBD5E1;margin:0 4px}
 .pk-esp button .c{font-family:'IBM Plex Mono',monospace;font-size:11px;opacity:.75}
 
 /* La etiqueta de la fila: encendida la que se está mirando, apagadas las otras. */
