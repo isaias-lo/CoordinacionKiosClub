@@ -8,6 +8,7 @@ import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { PedidoDeEstadisticas, PickerStatRow } from '../picking-types';
 import { PedidosDePersona } from './PedidosDePersona';
+import { VistaAuditoria } from './VistaAuditoria';
 import { textoDelPeriodo } from './desgloseDePedidos';
 import {
   rangoDe, periodoDe, totales, unidadesPorOp, miles, textoMinutos, textoSegundos, textoRango, type Periodo,
@@ -131,6 +132,8 @@ export function VistaEstadisticas({
   /** Qué especialidad se está mirando. `todas` junta el trabajo de cada persona en una fila,
    *  que es lo que se veía siempre. */
   const [esp, setEsp] = useState<Especialidad | 'todas'>('todas');
+  // «Auditoría» va aparte de las especialidades: no es picking. Ver `VistaAuditoria`.
+  const [verAuditoria, setVerAuditoria] = useState(false);
   /** La persona cuyos pedidos se están mirando. `null` = no hay desglose abierto. */
   const [viendo, setViendo] = useState<{ nombre: string; apoyo: boolean } | null>(null);
   // El desglose va en un portal al `body`, como los cuadros de la Planilla: dentro de la tabla,
@@ -330,20 +333,32 @@ export function VistaEstadisticas({
             filas son el MISMO cálculo corrido sobre los movimientos de esa especialidad, con
             sus horas y su ritmo. Por eso Flores aparece en «Congelados» con 52 u/h y en «Seco»
             con 726, y no con su promedio mezclado. Ver `especialidad.ts`. */}
-        {porEspecialidad && rowsTodas.length > 0 && (
-          <div className="pk-esp" role="group" aria-label="Especialidad">
-            <button type="button" aria-pressed={esp === 'todas'} onClick={() => setEsp('todas')}>
-              Todas <span className="c">{rowsTodas.length}</span>
-            </button>
-            {ESPECIALIDADES.map(e => (
-              <button key={e} className={e} aria-pressed={esp === e} onClick={() => setEsp(e)}
-                disabled={!(porEspecialidad[e]?.length)}>
-                <i aria-hidden="true" /> {NOMBRE_ESPECIALIDAD[e]}{' '}
-                <span className="c">{porEspecialidad[e]?.length ?? 0}</span>
+        <div className="pk-esp" role="group" aria-label="Especialidad">
+          {porEspecialidad && rowsTodas.length > 0 && (
+            <>
+              <button type="button" aria-pressed={!verAuditoria && esp === 'todas'}
+                onClick={() => { setVerAuditoria(false); setEsp('todas'); }}>
+                Todas <span className="c">{rowsTodas.length}</span>
               </button>
-            ))}
-          </div>
-        )}
+              {ESPECIALIDADES.map(e => (
+                <button key={e} className={e} aria-pressed={!verAuditoria && esp === e}
+                  onClick={() => { setVerAuditoria(false); setEsp(e); }}
+                  disabled={!(porEspecialidad[e]?.length)}>
+                  <i aria-hidden="true" /> {NOMBRE_ESPECIALIDAD[e]}{' '}
+                  <span className="c">{porEspecialidad[e]?.length ?? 0}</span>
+                </button>
+              ))}
+              <span className="sep" aria-hidden="true" />
+            </>
+          )}
+          {/* «Auditoría» va aparte: una auditoría no es picking, y no suma en las especialidades ni
+              en el bono. Tiene su propia cuenta (mockup del 11/12/2026, sección 8). */}
+          <button type="button" className="auditoria" aria-pressed={verAuditoria}
+            onClick={() => setVerAuditoria(v => !v)}>
+            <i aria-hidden="true" /> Auditoría
+          </button>
+        </div>
+        {!verAuditoria && (
         <div className="pk-kpis seis">
           <div className="pk-kpi"><span className="l">Operaciones</span><span className="v">{miles(t.ops)}</span></div>
           <div className="pk-kpi"><span className="l">SKU distintos</span><span className="v">{miles(t.sku)}</span></div>
@@ -358,8 +373,10 @@ export function VistaEstadisticas({
           <div className="pk-kpi metrica"><span className="l">SKU por hora</span>
             <span className="v">{t.lph > 0 ? <>{miles(t.lph)} <small>SKU/h</small></> : '—'}</span></div>
         </div>
+        )}
       </div>
 
+      {verAuditoria ? <VistaAuditoria desde={desde} hasta={hasta} /> : (
       <div className="pk-content">
         {truncado && (
           // El período alcanzó el tope de operaciones que Odoo devuelve, así que los números
@@ -523,6 +540,7 @@ export function VistaEstadisticas({
           </>
         )}
       </div>
+      )}
       {montado && viendo && pedirPedidos && createPortal(
         <PedidosDePersona persona={viendo.nombre} apoyo={viendo.apoyo} periodo={textoDelPeriodo(desde, hasta)}
                           pedir={pedirPedidos} onCerrar={() => setViendo(null)} />,
