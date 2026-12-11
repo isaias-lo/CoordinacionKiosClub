@@ -3,7 +3,10 @@
 // `no-store` en todo: una lista cacheada se ve idéntica a una al día, y en Mantención eso es una
 // pregunta que la tienda no ve o una solicitud que «no llegó» (ver el mismo caso en backlogV2.ts).
 
-import type { ComentarioMant, ContextoMant, SolicitudMant } from './tipos';
+import type {
+  ComentarioMant, ContextoMant, MaterialMant, PorCerrar, RutaMant, SolicitudMant, TecnicoMant,
+} from './tipos';
+import type { AccionTecnico, Cierre, EstadoMaterial, PublicarRuta } from './utils/rutas';
 import type { CuerpoSolicitud } from './colaMantencion';
 import type { ConfigMant, ParDescartado } from './utils/tablero';
 import type { AccionSolicitud } from './utils/acciones';
@@ -128,4 +131,80 @@ export async function cambiarCategoria(id: number, activa: boolean): Promise<voi
   await leer<{ ok: true }>(await fetch('/api/mantencion/categorias', {
     method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, activa }),
   }));
+}
+
+// ── Fase 2: rutas, técnicos, cierres y materiales ──────────────────────────────────────────────
+
+const json = (method: string, cuerpo: unknown): RequestInit => ({
+  method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo),
+});
+
+export interface DatosRutas {
+  rutas: RutaMant[];
+  desde: string;
+  hasta: string;
+  /** Solo para el técnico: las solicitudes de sus trabajos. */
+  solicitudes?: SolicitudMant[];
+}
+
+export async function traerRutas(rango: { desde?: string; hasta?: string } = {}): Promise<DatosRutas> {
+  const q = new URLSearchParams();
+  if (rango.desde) q.set('desde', rango.desde);
+  if (rango.hasta) q.set('hasta', rango.hasta);
+  return leer<DatosRutas>(await fetch(`/api/mantencion/rutas?${q.toString()}`, { cache: 'no-store' }));
+}
+
+export async function traerTecnicos(): Promise<TecnicoMant[]> {
+  return (await leer<{ tecnicos: TecnicoMant[] }>(await fetch('/api/mantencion/tecnicos', { cache: 'no-store' }))).tecnicos;
+}
+
+export async function publicarRuta(ruta: PublicarRuta): Promise<{ id: string }> {
+  return leer<{ id: string }>(await fetch('/api/mantencion/rutas', json('POST', ruta)));
+}
+
+export async function borrarRuta(id: string): Promise<void> {
+  await leer<{ ok: true }>(await fetch(`/api/mantencion/rutas/${encodeURIComponent(id)}`, { method: 'DELETE' }));
+}
+
+/**
+ * Lo que marca el técnico. Igual que `crearSolicitud`, distingue «no llegó» (va a la cola y sale
+ * sola al volver la señal) de «llegó y el servidor dijo que no» (hay que mostrar el motivo).
+ */
+export async function marcarEnRuta(accion: AccionTecnico):
+  Promise<{ ok: true } | { ok: false; red: boolean; error: string }> {
+  let res: Response;
+  try {
+    res = await fetch('/api/mantencion/rutas/accion', json('POST', accion));
+  } catch {
+    return { ok: false, red: true, error: 'Sin conexión' };
+  }
+  try {
+    await leer<{ ok: true }>(res);
+    return { ok: true };
+  } catch (e) {
+    const status = e instanceof ErrorApi ? e.status : 0;
+    const definitivo = status >= 400 && status < 500 && ![401, 408, 425, 429].includes(status);
+    return { ok: false, red: !definitivo, error: e instanceof Error ? e.message : 'Error' };
+  }
+}
+
+export async function traerPorCerrar(): Promise<PorCerrar[]> {
+  return (await leer<{ porCerrar: PorCerrar[] }>(await fetch('/api/mantencion/cierres', { cache: 'no-store' }))).porCerrar;
+}
+
+export async function cerrarTrabajo(cierre: Cierre): Promise<void> {
+  await leer<{ ok: true }>(await fetch('/api/mantencion/cierres', json('POST', cierre)));
+}
+
+export interface DatosMateriales {
+  materiales: MaterialMant[];
+  solicitudes: Array<{ id: string; codigoTienda: string; nombreTienda: string; descripcion: string }>;
+}
+
+export async function traerMateriales(): Promise<DatosMateriales> {
+  return leer<DatosMateriales>(await fetch('/api/mantencion/materiales', { cache: 'no-store' }));
+}
+
+export async function cambiarMaterial(id: number, estado: EstadoMaterial): Promise<void> {
+  await leer<{ ok: true }>(await fetch('/api/mantencion/materiales', json('PATCH', { id, estado })));
 }
