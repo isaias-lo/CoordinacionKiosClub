@@ -73,14 +73,14 @@ export function indiceCorrecciones(correcciones: readonly CorreccionAuditor[]): 
  * `diaDe` dice el día de cada tienda (para una apertura no es el de hoy). Una corrección que nombra
  * al mismo dueño de la cuenta no marca nada: es lo mismo que no haberla hecho.
  */
-export function conAuditoresCorregidos(
-  auditores: ReadonlyMap<string, AuditorCelda[]>,
+export function conAuditoresCorregidos<A extends AuditorCelda>(
+  auditores: ReadonlyMap<string, A[]>,
   correcciones: readonly CorreccionAuditor[],
   diaDe: (cod: string) => string,
-): Map<string, AuditorCelda[]> {
+): Map<string, A[]> {
   const indice = indiceCorrecciones(correcciones);
   if (indice.size === 0) return new Map(auditores);
-  const out = new Map<string, AuditorCelda[]>();
+  const out = new Map<string, A[]>();
   for (const [k, lista] of auditores) {
     const corte = k.lastIndexOf('|');
     const cod = k.slice(0, corte), seccion = k.slice(corte + 1);

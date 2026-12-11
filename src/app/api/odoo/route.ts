@@ -880,6 +880,7 @@ export async function POST(req: NextRequest) {
         user_id: [number, string] | false; date_done: string | false;
         location_dest_id: [number, string] | false; partner_id: [number, string] | false;
         batch_id: [number, string] | false; user_assigned_date: string | false; move_line_ids: number[];
+        scheduled_date: string | false;
       };
       const porDia: Array<{ fecha: string; filas: FilaAuditoria[] }> = [];
       for (const fecha of fechas) {
@@ -898,7 +899,7 @@ export async function POST(req: NextRequest) {
             '&', ['date_done', '>=', desde], ['date_done', '<', hasta],
             ...(enOrigen ? [['origin', 'ilike', enOrigen]] : []),
           ]], { fields: ['name', 'origin', 'state', 'user_id', 'date_done', 'location_dest_id', 'partner_id',
-                         'batch_id', 'user_assigned_date', 'move_line_ids'], limit: 400 }],
+                         'batch_id', 'user_assigned_date', 'move_line_ids', 'scheduled_date'], limit: 400 }],
         })) as FilaAuditoria[];
         porDia.push({ fecha, filas });
       }
@@ -938,6 +939,8 @@ export async function POST(req: NextRequest) {
             asignadoEn: horaDeAsignacion(f.user_assigned_date,
               Array.isArray(f.batch_id) ? creacionDeSuTanda.get(f.batch_id[0]) : null),
             validadoEn: typeof f.date_done === 'string' ? f.date_done : null,
+            // Qué día se hizo una que todavía no se valida: la franja «Auditado hoy, de otros días».
+            programadoEn: typeof f.scheduled_date === 'string' ? f.scheduled_date : null,
             toLocation: Array.isArray(f.location_dest_id) ? String(f.location_dest_id[1] ?? '') : '',
             partner: Array.isArray(f.partner_id) ? String(f.partner_id[1] ?? '') : '',
             dia: fecha,

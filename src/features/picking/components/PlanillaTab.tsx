@@ -35,6 +35,8 @@ import { extrasDesdeOdoo, extrasConCorrecciones, DESTINOS_NO_TIENDA,
 import { movimientosDesdeOdoo, type MovimientoOdoo } from '../planilla/desdeOdoo';
 import { auditoresPorCelda, claveCelda, seAuditoSolo, type AuditorCelda }
   from '../planilla/auditores';
+import { auditadas, auditadoDeOtrosDias, auditoriasPorCelda, conAuditadoCorregido, diaCorto, diaSiDistinto, filasDeCelda,
+         type AuditadoDeOtroDia, type AuditoriaFila } from '../planilla/filasDeCelda';
 import { COLOR_ZONA, ZONAS, zonaPlanilla, type ZonaPlanilla } from '../planilla/zonaPlanilla';
 import { contarPorZona, describirFiltro, filtrarMovimientos, filtrarPlanilla, sinFiltro,
          type FiltroPlanilla } from '../planilla/filtrarPlanilla';
@@ -401,6 +403,18 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
   const auditores = useMemo(
     () => conAuditoresCorregidos(auditoresOdoo, correccionesAud, cod => diaPorTienda.get(cod) ?? fecha),
     [auditoresOdoo, correccionesAud, diaPorTienda, fecha]);
+  // Cada auditoría por separado, con lo corregido encima: en la tabla va en la fila de SU movimiento
+  // (`filasDeCelda`, sección 8 del mockup). `auditores`, juntado por cuenta, sigue siendo el de la
+  // hoja impresa, los contadores y «¿Quién auditó?».
+  const auditoriasCelda = useMemo(
+    () => conAuditoresCorregidos(auditoriasPorCelda(auditorias, nombres, diaPorTienda), correccionesAud,
+                                 cod => diaPorTienda.get(cod) ?? fecha),
+    [auditorias, nombres, diaPorTienda, correccionesAud, fecha]);
+  // Lo auditado el día de la hoja sobre movimientos de otro día: la franja del final.
+  const auditadoOtroDia = useMemo(
+    () => conAuditadoCorregido(auditadoDeOtrosDias(auditorias, nombres, fecha, diaPorTienda), correccionesAud),
+    [auditorias, nombres, fecha, diaPorTienda, correccionesAud]);
+  const diaDe = useCallback((cod: string) => diaPorTienda.get(cod) ?? fecha, [diaPorTienda, fecha]);
 
   const abrirAuditor = useCallback((cod: string, seccion: SeccionPlanilla, a: AuditorCelda) => {
     const dia = diaPorTienda.get(cod) ?? fecha;
@@ -890,10 +904,12 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
             </div>
           )
           : vista === 'planilla'
-            ? <TablaPlanilla planilla={planilla} auditores={auditores} onCorregir={abrirCorreccion} ahora={ahora}
+            ? <TablaPlanilla planilla={planilla} auditorias={auditoriasCelda} diaDe={diaDe}
+                            onCorregir={abrirCorreccion} ahora={ahora}
                             onCorregirAuditor={abrirAuditor}
                             extras={extras.porTienda} fueraDelDia={extras.fueraDelDia}
-                            onCorregirExtra={abrirCorreccionExtra} />
+                            onCorregirExtra={abrirCorreccionExtra}
+                            auditadoOtroDia={auditadoOtroDia} onIrADia={setFecha} />
             : <TablaDetalle movimientos={delDia} onCorregir={abrirCorreccion} />}
       </div>
 
@@ -1063,12 +1079,16 @@ function BarraAvance({ a }: { a: AvanceAsignacion }) {
 }
 
 /** La matriz: una fila por tienda; una celda con varios movimientos los apila. */
-function TablaPlanilla({ planilla, auditores, onCorregir, onCorregirAuditor, ahora, extras, fueraDelDia, onCorregirExtra }: {
+function TablaPlanilla({ planilla, auditorias, diaDe, onCorregir, onCorregirAuditor, ahora, extras, fueraDelDia,
+                         onCorregirExtra, auditadoOtroDia, onIrADia }: {
   planilla: Planilla;
   /** Abre «¿Quién auditó?» para una auditoría de la celda. */
   onCorregirAuditor: (cod: string, seccion: SeccionPlanilla, a: AuditorCelda) => void;
-  /** `cod|seccion` → quién auditó esa celda. Ver `planilla/auditores.ts`. */
-  auditores: ReadonlyMap<string, AuditorCelda[]>;
+  /** `cod|seccion` → cada auditoría de esa celda, una por una: va en la fila de su movimiento.
+   *  Ver `planilla/filasDeCelda.ts`. */
+  auditorias: ReadonlyMap<string, AuditoriaFila[]>;
+  /** El día de los movimientos de una tienda: el de la hoja, o el de su apertura. */
+  diaDe: (cod: string) => string;
   onCorregir: (celda: CeldaPlanilla, cod: string, seccion: SeccionPlanilla) => void;
   /** El reloj compartido. `null` hasta el primer efecto: ver el comentario en `PlanillaTab`. */
   ahora: Date | null;
@@ -1077,42 +1097,61 @@ function TablaPlanilla({ planilla, auditores, onCorregir, onCorregirAuditor, aho
   /** Trabajo del día para tiendas que hoy no despachan. */
   fueraDelDia: ExtraPlanilla[];
   onCorregirExtra: (x: ExtraPlanilla) => void;
+  /** Lo auditado el día de la hoja sobre movimientos de otro día: la franja del final. */
+  auditadoOtroDia: readonly AuditadoDeOtroDia[];
+  /** Ir a la hoja de otro día («Ver la hoja del jue 10/12»). */
+  onIrADia: (dia: string) => void;
 }) {
   const totalExtras = planilla.filas.reduce(
     (s, f) => s + (extras.get(f.cod) ?? []).reduce((t, x) => t + x.registros, 0), 0);
+  // Cada sección de cada tienda, en filas: un movimiento con SU auditoría al lado. Mockup aprobado
+  // el 11/12/2026 (sección 8). Hasta acá eran dos listas sueltas por celda, y en una apertura de
+  // ocho movimientos no se sabía qué auditoría era de cuál. Ver `filasDeCelda.ts`.
+  const filasPorTienda = useMemo(
+    () => planilla.filas.map(f => SECCIONES.map(s => filasDeCelda(f.celdas[s], auditorias.get(claveCelda(f.cod, s)) ?? []))),
+    [planilla, auditorias]);
+  const auditadasPorSeccion = useMemo(
+    () => SECCIONES.map((_, j) => filasPorTienda.reduce((t, xs) => {
+      const a = auditadas(xs[j]);
+      return { auditadas: t.auditadas + a.auditadas, movimientos: t.movimientos + a.movimientos };
+    }, { auditadas: 0, movimientos: 0 })),
+    [filasPorTienda]);
   return (
-    // `pk-hoja` trae el resalte de la fila al pasar el mouse (marco.css). Los fondos de celda van
-    // por clase y no en línea: un estilo en línea le gana a cualquier selector, así que en línea
-    // tapaban el resalte justo en las celdas grises.
-    <div className="pk-hoja" style={{ background: '#fff', border: '1px solid #E2E8F0', borderRadius: 11,
+    // `pk-hoja` trae el resalte de la fila al pasar el mouse y el rayado de las filas (marco.css).
+    // Los fondos de celda van por clase y no en línea: un estilo en línea le gana a cualquier
+    // selector, así que en línea tapaban el resalte justo en las celdas grises.
+    <div className="pk-hoja" style={{ background: '#fff', border: '1px solid #94A3B8', borderRadius: 11,
                   flex: 1, minHeight: 0, overflow: 'auto' }}>
       {/* ── UNA COLUMNA POR SECCIÓN, NO DOS ───────────────────────────────────────────────
           Antes había «Comida» y «Usuario Comida» como columnas separadas, y el número quedaba
           lejos del nombre: para saber quién hizo los 136 había que cruzar la vista. Ahora el
           par va junto en una celda, con el número en tipografía tabular para que las unidades
           se comparen entre filas aunque el nombre de al lado sea más largo o más corto.
-          Son cuatro columnas menos, que es el ancho que necesitaba el contador. */}
+
+          ── COMO UNA HOJA DE CÁLCULO (sección 8 del mockup, 11/12/2026) ───────────────────
+          Todas las celdas con borde, las cuatro secciones separadas por una línea más marcada,
+          el encabezado fijo al bajar y el estado y la tienda fijos al correrse a la derecha.
+          Antes la separación era blanca y las celdas se confundían. */}
       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, minWidth: 1180 }}>
         <thead>
           {/* Dos filas de encabezado, igual que la hoja impresa: cada sección abre su par
-              «Usuario / Auditor». El auditor AL LADO y no debajo — apilado, el nombre que cobra
-              y el que revisa se leen como dos pickers de la misma celda, que es justo la
-              confusión que esto viene a sacar. */}
-          <tr style={{ background: '#F8FAFC' }}>
-            <th style={TH_NUM} rowSpan={2} title="✓ lista · ● en curso · ○ sin empezar">Est.</th>
-            <th style={TH} rowSpan={2}>Tienda</th>
+              «Pickeó / Auditó». El auditor AL LADO y no debajo — apilado, el nombre que cobra
+              y el que revisa se leen como dos pickers de la misma celda. */}
+          <tr>
+            <th style={{ ...H_TH, ...FIJA_EST, zIndex: 3, textAlign: 'center', padding: '7px 4px' }} rowSpan={2}
+                title="✓ lista · ● en curso · ○ sin empezar">Est.</th>
+            <th style={{ ...H_TH, ...FIJA_TIENDA, zIndex: 3 }} rowSpan={2}>Tienda</th>
             {SECCIONES.map(s => (
-              <th key={s} colSpan={2}
-                  style={{ ...TH, textAlign: 'center', borderLeft: '1px solid #E2E8F0' }}>
+              <th key={s} colSpan={2} style={{ ...H_TH, textAlign: 'center', borderLeft: SEPARADOR }}>
                 {s === 'Chocolates' ? 'Choc.' : s}
               </th>
             ))}
           </tr>
-          <tr style={{ background: '#F8FAFC' }}>
+          <tr>
             {SECCIONES.map(s => (
               <Fragment key={s}>
-                <th style={{ ...TH, fontSize: 10, color: '#94A3B8', borderLeft: '1px solid #E2E8F0' }}>Usuario</th>
-                <th style={{ ...TH, fontSize: 10, color: '#94A3B8' }}>Auditor</th>
+                <th style={{ ...H_TH_SUB, borderLeft: SEPARADOR }}>Pickeó</th>
+                <th style={H_TH_SUB}>Auditó</th>
               </Fragment>
             ))}
           </tr>
@@ -1120,62 +1159,103 @@ function TablaPlanilla({ planilla, auditores, onCorregir, onCorregirAuditor, aho
         <tbody>
           {planilla.filas.map((f, i) => {
             const c = COLOR_ZONA[f.zona];
+            const porSeccion = filasPorTienda[i];
+            const alto = Math.max(1, ...porSeccion.map(x => x.length));
+            // Filas intercaladas por TIENDA, como la hoja impresa: todas las sub-filas de una
+            // tienda llevan el mismo fondo.
+            const clase = i % 2 ? 'fila par' : 'fila';
+            const deLaTienda = porSeccion.reduce((t, xs) => {
+              const a = auditadas(xs);
+              return { auditadas: t.auditadas + a.auditadas, movimientos: t.movimientos + a.movimientos };
+            }, { auditadas: 0, movimientos: 0 });
             return (
               <Fragment key={f.cod}>
-              <tr className={i % 2 ? 'fila par' : 'fila'} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                <td style={TD_NUM}><CeldaEstado e={estadoDeTienda(f)} n={i + 1} /></td>
-                <td style={{ padding: '4px 10px', verticalAlign: 'top' }}>
-                  <span style={{
-                    display: 'inline-block', padding: '2px 8px', borderRadius: 5,
-                    background: c.bg, color: c.text, border: `1px solid ${c.border}`,
-                    fontFamily: 'ui-monospace, monospace', fontSize: 13, fontWeight: 700,
-                    opacity: f.sinCarga ? 0.45 : 1,
-                  }}>{f.cod}</span>
-                </td>
-                {SECCIONES.map(s => {
-                  const celda = f.celdas[s];
-                  // Hasta el 08/12/2026 la banda alternaba por SECCIÓN. Ahora las filas van
-                  // intercaladas, como la hoja impresa (fila 5 del mockup, aprobada el 02/12), y las
-                  // dos a la vez daban tres fondos posibles por celda. Las cuatro secciones las sigue
-                  // separando la línea fina de la izquierda (`TD_SEC`).
-                  const clase = celda.length === 0 ? 'vacia' : undefined;
-                  const quienes = auditores.get(claveCelda(f.cod, s)) ?? [];
-                  return (
-                    <Fragment key={s}>
-                    <td className={clase} style={{ ...TD_SEC, borderLeft: '1px solid #F1F5F9' }}>
-                      {celda.length === 0
-                        ? <span style={{ fontSize: 11, color: '#64748B' }}>sin carga</span>
-                        : celda.map((x, k) => (
-                            <CeldaPicker key={k} celda={x} cod={f.cod} seccion={s}
+              {Array.from({ length: alto }, (_, k) => (
+                <tr key={k} className={clase}>
+                  {k === 0 && (
+                    <>
+                      <td rowSpan={alto} className="fija" style={{ ...H_TD_NUM, ...FIJA_EST }}>
+                        <CeldaEstado e={estadoDeTienda(f)} n={i + 1} />
+                      </td>
+                      <td rowSpan={alto} className="fija" style={{ ...H_TD, ...FIJA_TIENDA }}>
+                        <span style={{
+                          display: 'inline-block', padding: '2px 8px', borderRadius: 5,
+                          background: c.bg, color: c.text, border: `1px solid ${c.border}`,
+                          fontFamily: 'ui-monospace, monospace', fontSize: 13, fontWeight: 700,
+                          opacity: f.sinCarga ? 0.45 : 1,
+                        }}>{f.cod}</span>
+                        {alto > 1 && (
+                          <div style={{ fontSize: 10.5, color: '#64748B', marginTop: 4, lineHeight: 1.35 }}>
+                            {deLaTienda.movimientos} movimientos<br />{deLaTienda.auditadas} auditados
+                          </div>
+                        )}
+                      </td>
+                    </>
+                  )}
+                  {SECCIONES.map((s, j) => {
+                    const filas = porSeccion[j];
+                    // Sin carga: una sola celda alta por columna, no una por sub-fila.
+                    if (filas.length === 0) {
+                      return k === 0 ? (
+                        <Fragment key={s}>
+                          <td rowSpan={alto} className="vacia" style={{ ...H_TD, borderLeft: SEPARADOR }}>
+                            <span style={{ fontSize: 11, color: '#64748B' }}>sin carga</span>
+                          </td>
+                          <td rowSpan={alto} className="vacia" style={H_TD}><span style={{ color: '#CBD5E1' }}>·</span></td>
+                        </Fragment>
+                      ) : null;
+                    }
+                    const fila = filas[k];
+                    if (!fila) {
+                      return (
+                        <Fragment key={s}>
+                          <td className="vacia" style={{ ...H_TD, borderLeft: SEPARADOR }} />
+                          <td className="vacia" style={H_TD} />
+                        </Fragment>
+                      );
+                    }
+                    return (
+                      <Fragment key={s}>
+                        <td style={{ ...H_TD, borderLeft: SEPARADOR }}>
+                          {fila.movimiento && (
+                            <CeldaPicker celda={fila.movimiento} cod={f.cod} seccion={s}
                                          onCorregir={onCorregir} ahora={ahora} />
-                          ))}
-                    </td>
-                    <td className={clase} style={TD_SEC}>
-                      <CeldaAuditor quienes={quienes} ahora={ahora}
-                        cuentasDelPicker={celda.map(x => x.cuenta ?? '').filter(Boolean)}
-                        onCorregir={a => onCorregirAuditor(f.cod, s, a)} />
-                    </td>
-                    </Fragment>
-                  );
-                })}
-              </tr>
+                          )}
+                        </td>
+                        <td style={H_TD}>
+                          <CeldaAuditor quienes={fila.auditorias} ahora={ahora} fechaHoja={diaDe(f.cod)}
+                            cuentasDelPicker={fila.movimiento?.cuenta ? [fila.movimiento.cuenta] : []}
+                            onCorregir={a => onCorregirAuditor(f.cod, s, a)} />
+                        </td>
+                      </Fragment>
+                    );
+                  })}
+                </tr>
+              ))}
               {(extras.get(f.cod)?.length ?? 0) > 0 && (
                 <FranjaExtras extras={extras.get(f.cod) ?? []} onCorregir={onCorregirExtra} ahora={ahora} />
               )}
               </Fragment>
             );
           })}
-          <tr style={{ background: '#F8FAFC', borderTop: '2px solid #CBD5E1' }}>
-            <td />
-            <td style={{ ...TH, padding: '7px 10px' }}>Total</td>
-            {/* Dos celdas por sección, como el encabezado: el total va bajo «Usuario». */}
-            {SECCIONES.map(s => (
+          <tr>
+            <td className="fija" style={{ ...H_TD_NUM, ...FIJA_EST, ...FONDO_TOTAL }} />
+            <td className="fija" style={{ ...H_TD, ...FIJA_TIENDA, ...FONDO_TOTAL, fontWeight: 800,
+                                          paddingTop: 7, paddingBottom: 7 }}>Total</td>
+            {/* Dos celdas por sección, como el encabezado: los registros bajo «Pickeó», y bajo
+                «Auditó» cuántos movimientos tienen su auditoría validada. */}
+            {SECCIONES.map((s, j) => (
               <Fragment key={s}>
-                <td style={{ ...TD_SEC, fontWeight: 800, fontFamily: 'ui-monospace, monospace',
-                             fontVariantNumeric: 'tabular-nums', paddingTop: 7, paddingBottom: 7 }}>
+                <td style={{ ...H_TD, ...FONDO_TOTAL, borderLeft: SEPARADOR, fontWeight: 800,
+                             fontFamily: 'ui-monospace, monospace', fontVariantNumeric: 'tabular-nums',
+                             paddingTop: 7, paddingBottom: 7 }}>
                   {planilla.totales[s]}
                 </td>
-                <td />
+                <td style={{ ...H_TD, ...FONDO_TOTAL, fontSize: 11.5, fontWeight: 600, color: '#475569',
+                             paddingTop: 8 }}>
+                  {auditadasPorSeccion[j].movimientos > 0
+                    ? `auditadas ${auditadasPorSeccion[j].auditadas} de ${auditadasPorSeccion[j].movimientos}` : ''}
+                </td>
               </Fragment>
             ))}
           </tr>
@@ -1195,6 +1275,86 @@ function TablaPlanilla({ planilla, auditores, onCorregir, onCorregirAuditor, aho
       {fueraDelDia.length > 0 && (
         <BloqueFueraDelDia extras={fueraDelDia} onCorregir={onCorregirExtra} />
       )}
+      {auditadoOtroDia.length > 0 && (
+        <BloqueAuditadoOtroDia grupos={auditadoOtroDia} ahora={ahora} onIrADia={onIrADia} />
+      )}
+    </div>
+  );
+}
+
+/**
+ * Lo auditado el día de la hoja sobre movimientos de OTRO día (mockup del 11/12/2026, sección 8).
+ * Una auditoría va en la hoja del día de su origen (#889); la de una apertura auditada al día
+ * siguiente queda en la hoja de ayer, y hoy, cuando se hizo, no se veía en ningún lado: 65POF, el
+ * viernes 11/12. Va al final, como el trabajo de las tiendas que hoy no despachan, con un botón a la
+ * hoja de su día. Ver `auditadoDeOtrosDias`.
+ */
+function BloqueAuditadoOtroDia({ grupos, ahora, onIrADia }: {
+  grupos: readonly AuditadoDeOtroDia[];
+  ahora: Date | null;
+  onIrADia: (dia: string) => void;
+}) {
+  return (
+    <div style={{ borderTop: '2px solid #DDD6FE', padding: '12px 10px 6px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+      {grupos.map(g => {
+        const validadas = g.auditorias.filter(a => a.estado === 'done').length;
+        const sinValidar = g.auditorias.length - validadas;
+        return (
+          <section key={`${g.cod}|${g.dia}`} aria-label={`Auditado hoy en ${g.cod}, movimientos del ${diaCorto(g.dia)}`}
+                   style={{ border: '1px solid #DDD6FE', borderRadius: 10, overflow: 'hidden' }}>
+            <div style={{ padding: '8px 12px', background: '#F5F3FF', borderBottom: '1px solid #DDD6FE',
+                          display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 13, fontWeight: 800, color: '#0F172A' }}>Auditado hoy, de otros días</span>
+              <span style={{ fontSize: 12, color: '#5B21B6' }}>
+                {g.cod} · movimientos del {diaCorto(g.dia)} · {g.auditorias.length} {g.auditorias.length === 1 ? 'auditoría' : 'auditorías'}
+                {' · '}{validadas} {validadas === 1 ? 'validada' : 'validadas'}{sinValidar > 0 ? `, ${sinValidar} sin validar` : ''}
+              </span>
+              <button type="button" onClick={() => onIrADia(g.dia)}
+                      style={{ marginLeft: 'auto', minHeight: 32, padding: '0 10px', font: 'inherit', fontSize: 12.5,
+                               fontWeight: 700, border: '1.5px solid #7C3AED', borderRadius: 8, background: '#FFFFFF',
+                               color: '#5B21B6', cursor: 'pointer' }}>
+                Ver la hoja del {diaCorto(g.dia)} →
+              </button>
+            </div>
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ borderCollapse: 'collapse', width: '100%', fontSize: 12.5 }}>
+                <thead>
+                  <tr>
+                    {['Movimiento', 'Auditó', 'Asignada–terminada', 'Tiempo', 'Líneas'].map(h => (
+                      <th key={h} scope="col" style={{ ...H_TH_FRANJA, textAlign: h === 'Líneas' ? 'right' : 'left' }}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {g.auditorias.map(a => {
+                    const linea = ahora ? lineaDeReloj(a.asignadoEn, a.validadoEn, ahora) : null;
+                    const sinValidarEsta = a.estado !== 'done' && !linea;
+                    return (
+                      <tr key={a.ref}>
+                        <td style={{ ...H_TD, fontFamily: 'ui-monospace, monospace' }}>{a.movimiento}</td>
+                        <td style={{ ...H_TD, color: '#6D28D9' }}>
+                          {a.nombre}
+                          {a.corregido && <span style={{ marginLeft: 6, fontSize: 9.5, fontWeight: 700, color: '#3730A3' }}>CORREGIDO</span>}
+                        </td>
+                        <td style={H_TD}>
+                          {sinValidarEsta
+                            ? <span style={{ fontSize: 11.5, fontWeight: 600, color: '#B45309' }}>● asignada · sin validar</span>
+                            : linea
+                              ? <span><b style={{ color: linea.estado === 'listo' ? '#15803D' : '#B45309' }}>
+                                  {linea.estado === 'listo' ? '✓' : '●'}</b> {linea.rango}</span>
+                              : (a.hora ?? '—')}
+                        </td>
+                        <td style={{ ...H_TD, fontFamily: 'ui-monospace, monospace' }}>{linea?.duracion ?? '—'}</td>
+                        <td style={{ ...H_TD, fontFamily: 'ui-monospace, monospace', textAlign: 'right' }}>{a.registros}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        );
+      })}
     </div>
   );
 }
@@ -1342,13 +1502,15 @@ function BloqueFueraDelDia({ extras, onCorregir }: {
  * El cartel ámbar cuando el auditor es la misma cuenta que pickeó NO es un error del sistema:
  * pasa poco y puede pasar. Solo conviene que se vea.
  */
-function CeldaAuditor({ quienes, cuentasDelPicker, onCorregir, ahora }: {
+function CeldaAuditor({ quienes, cuentasDelPicker, onCorregir, ahora, fechaHoja }: {
   quienes: readonly AuditorCelda[];
   cuentasDelPicker: readonly string[];
   /** El reloj compartido, para la línea de la auditoría. `null` = todavía no montó. */
   ahora: Date | null;
   /** «¿Quién auditó?»: el nombre se toca igual que el del picker. */
   onCorregir: (a: AuditorCelda) => void;
+  /** El día de los movimientos de la fila: si la auditoría se hizo otro día, se dice cuál. */
+  fechaHoja?: string;
 }) {
   if (quienes.length === 0) return <span style={{ color: '#CBD5E1' }}>·</span>;
   return (
@@ -1358,8 +1520,14 @@ function CeldaAuditor({ quienes, cuentasDelPicker, onCorregir, ahora }: {
         // Desde cuándo y hasta cuándo, igual que el picker: la hora de inicio es la creación de
         // su tanda (`auditores.ts`). Sin ella queda como antes, la cuenta y la hora de validación.
         const linea = ahora ? lineaDeReloj(a.asignadoEn, a.validadoEn, ahora) : null;
+        // Una auditoría sola (`filasDeCelda`) trae además su estado y sus líneas. La que sigue
+        // asignada sin tanda no tiene desde cuándo medir: se dice que falta validarla.
+        const sola = 'registros' in a ? (a as AuditoriaFila) : null;
+        const sinValidar = !!sola && sola.estado !== 'done' && !linea;
+        const detalle = [fechaHoja ? diaSiDistinto(a.validadoEn ?? a.asignadoEn ?? null, fechaHoja) : null,
+                         sola?.registros ? `${sola.registros} lín` : null, a.cuenta].filter(Boolean).join(' · ');
         return (
-          <div key={a.cuenta} style={{ display: 'grid', gap: 1 }}>
+          <div key={`${a.cuenta}|${sola?.ref ?? ''}`} style={{ display: 'grid', gap: 1 }}>
             {/* La cuenta va debajo del reloj: es lo que dice Odoo, y cuando el nombre está
                 corregido es lo único que muestra de quién era la cuenta. */}
             <button type="button" className="pk-pick" onClick={() => onCorregir(a)}
@@ -1379,8 +1547,9 @@ function CeldaAuditor({ quienes, cuentasDelPicker, onCorregir, ahora }: {
               )}
             </button>
             {linea && <LineaDelReloj linea={linea} />}
+            {sinValidar && <span style={{ fontSize: 11, fontWeight: 600, color: '#B45309' }}>● asignada · sin validar</span>}
             <span style={{ color: '#94A3B8', fontSize: 11, fontVariantNumeric: 'tabular-nums' }}>
-              {a.cuenta}{!linea && a.hora ? ` · ${a.hora}` : ''}
+              {detalle}{!linea && a.hora ? ` · ${a.hora}` : ''}
             </span>
             {solo && (
               <span style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: '0.04em',
@@ -1677,18 +1846,33 @@ const TH       = { position: 'sticky', top: 0, zIndex: 1, background: '#F8FAFC',
                    letterSpacing: '.06em', color: '#475569', textAlign: 'left',
                    boxShadow: 'inset 0 -2px 0 #E2E8F0' } as const;
 const TH_DER   = { ...TH, textAlign: 'right', padding: '7px 6px' } as const;
-const TH_NUM   = { ...TH, textAlign: 'center', padding: '7px 4px', color: '#64748B' } as const;
 // 4 px de relleno y no 6: son 4 px menos por tienda y con 29 filas se nota al scrollear. El alto
 // de la celda lo sigue fijando el botón del picker, que tiene su propio borde.
 const TD       = { padding: '4px 10px', color: '#334155', verticalAlign: 'top' } as const;
 const TD_DER   = { padding: '4px 6px', textAlign: 'right', color: '#0F172A', verticalAlign: 'top',
                    fontWeight: 700, fontVariantNumeric: 'tabular-nums' } as const;
-const TD_NUM   = { padding: '4px 4px', textAlign: 'center', color: '#94A3B8', fontSize: 10.5,
-                   verticalAlign: 'top' } as const;
-// La celda de una sección: lleva el número Y el nombre. La línea fina a la izquierda es lo que
-// separa las cuatro secciones ahora que cada una es una sola columna.
-const TD_SEC   = { padding: '4px 10px', color: '#334155', verticalAlign: 'top',
-                   borderLeft: '1px solid #F1F5F9' } as const;
+// La Planilla como hoja de cálculo (sección 8 del mockup, 11/12/2026): todas las celdas con borde y
+// las secciones separadas por una línea más marcada —hasta ahí era una línea casi blanca, #F1F5F9—.
+// Cada celda de una sección lleva el número Y el nombre, con los mismos 4 px de relleno de `TD`.
+// Son propios de esa tabla: la vista Detalle sigue con los de arriba.
+const LINEA       = '1px solid #CBD5E1';
+const SEPARADOR   = '2px solid #64748B';
+const ANCHO_EST   = 44;
+const H_TH        = { position: 'sticky', top: 0, zIndex: 2, background: '#E2E8F0', height: 30, boxSizing: 'border-box',
+                      padding: '7px 10px', fontSize: 10.5, fontWeight: 800, textTransform: 'uppercase',
+                      letterSpacing: '.06em', color: '#334155', textAlign: 'left', border: LINEA } as const;
+// La segunda fila del encabezado se pega DEBAJO de la primera, no encima: por eso su `top`.
+const H_TH_SUB    = { ...H_TH, top: 30, height: 26, padding: '5px 10px', background: '#F1F5F9', fontSize: 10,
+                      color: '#64748B' } as const;
+const H_TD        = { padding: '4px 10px', color: '#334155', verticalAlign: 'top', border: LINEA } as const;
+const H_TD_NUM    = { ...H_TD, padding: '4px 4px', textAlign: 'center', color: '#94A3B8', fontSize: 10.5 } as const;
+// El estado y la tienda quedan a la vista al correr la hoja a la derecha, como una columna
+// inmovilizada. Su fondo va por la clase `fija` (marco.css), para que el rayado y el resalte sigan.
+const FIJA_EST    = { position: 'sticky', left: 0, zIndex: 1, width: ANCHO_EST, minWidth: ANCHO_EST } as const;
+const FIJA_TIENDA = { position: 'sticky', left: ANCHO_EST, zIndex: 1 } as const;
+const FONDO_TOTAL = { background: '#F1F5F9', borderTop: SEPARADOR } as const;
+const H_TH_FRANJA = { padding: '5px 10px', fontSize: 10, fontWeight: 800, textTransform: 'uppercase',
+                      letterSpacing: '.07em', color: '#475569', background: '#F1F5F9', border: LINEA } as const;
 const ESTILO_SIN_ASIGNAR = { color: '#B45309', fontStyle: 'italic', fontWeight: 600 } as const;
 // Azul y no el naranja de «sin asignar»: el naranja es la alarma de trabajo que nadie tomó, y un
 // resto de un movimiento ya validado no es eso.
