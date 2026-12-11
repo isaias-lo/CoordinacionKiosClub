@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { verifyPersona } from '@/lib/apiAuth';
 import { copiarAHojaDespues } from '@/lib/mantencionHoja';
 import { supabaseServer } from '@/lib/supabaseServer';
-import { anotarEventos, enTandas } from '@/lib/mantencionServer';
+import { BUCKET_MANT, SEGUNDOS_URL_FIRMADA, anotarEventos, enTandas } from '@/lib/mantencionServer';
 import { comentariosDe, fotosDe, piezasDe } from '@/lib/mantencionCarga';
 import { trabajoConRuta, ubicacionesDe } from '@/lib/mantencionRutas';
 import { veTodo } from '@/features/mantencion/utils/permisoMantencion';
@@ -12,7 +12,7 @@ import {
   type FilaParada, type FilaRuta, type FilaTrabajo,
 } from '@/features/mantencion/utils/filasRuta';
 import { COLUMNAS_SOLICITUD, solicitudDeFila, type FilaSolicitud } from '@/features/mantencion/utils/filas';
-import type { PorCerrar } from '@/features/mantencion/tipos';
+import type { FotoMant, PorCerrar } from '@/features/mantencion/tipos';
 
 /**
  * /api/mantencion/cierres (Fase 2, tablero 10 «Por cerrar»)
@@ -68,12 +68,36 @@ export async function GET(request: NextRequest) {
       fotos: fotos.get(f.id) ?? [], comentarios: comentarios.get(f.id) ?? [], piezas: piezas.get(f.id) ?? [],
     })]));
 
+    // Las fotos del después y los materiales usados, por trabajo: una solicitud que se devolvió y se
+    // volvió a hacer tiene fotos de las dos visitas, y Jesús revisa la última.
+    const fotosDespues = new Map<number, FotoMant[]>();
+    const usados = new Map<number, Array<{ material: string; cantidad: number }>>();
+    for (const tanda of enTandas(trabajos.map(t => t.id))) {
+      const [{ data: f, error: fErr }, { data: m, error: mErr }] = await Promise.all([
+        sb.from('mant_fotos').select('id, trabajo_id, ruta').in('trabajo_id', tanda).order('id'),
+        sb.from('mant_materiales').select('trabajo_id, material, cantidad').eq('tipo', 'usado').in('trabajo_id', tanda).order('id'),
+      ]);
+      if (fErr || mErr) throw new Error(`fotos/materiales del cierre: ${fErr?.message ?? mErr?.message}`);
+      const filasF = (f ?? []) as Array<{ id: number; trabajo_id: number; ruta: string }>;
+      const { data: firmadas } = filasF.length
+        ? await sb.storage.from(BUCKET_MANT).createSignedUrls(filasF.map(x => x.ruta), SEGUNDOS_URL_FIRMADA)
+        : { data: [] };
+      const url = new Map((firmadas ?? []).map(x => [x.path, x.error ? null : x.signedUrl]));
+      for (const x of filasF) fotosDespues.set(x.trabajo_id, [...(fotosDespues.get(x.trabajo_id) ?? []), { id: x.id, tipo: 'despues', url: url.get(x.ruta) ?? null }]);
+      for (const x of (m ?? []) as Array<{ trabajo_id: number; material: string; cantidad: number }>) {
+        usados.set(x.trabajo_id, [...(usados.get(x.trabajo_id) ?? []), { material: x.material, cantidad: x.cantidad }]);
+      }
+    }
+
     const porCerrar: PorCerrar[] = [];
     for (const t of trabajos) {
       const solicitud = solicitudes.get(t.solicitud_id);
       const ruta = rutas.get(paradas.get(t.parada_id)?.ruta_id ?? '');
       if (!solicitud || !ruta) continue;
-      porCerrar.push({ trabajo: trabajoDeFila(t), solicitud, fecha: ruta.fecha, tecnicos: ruta.tecnico_nombres });
+      porCerrar.push({
+        trabajo: trabajoDeFila(t), solicitud, fecha: ruta.fecha, tecnicos: ruta.tecnico_nombres,
+        fotosDespues: fotosDespues.get(t.id) ?? [], usados: usados.get(t.id) ?? [],
+      });
     }
     return NextResponse.json({ porCerrar });
   } catch (err) {

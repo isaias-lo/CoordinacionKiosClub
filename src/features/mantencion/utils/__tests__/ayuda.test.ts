@@ -69,6 +69,14 @@ describe('recorrido', () => {
     expect(r.find(e => e.n === 3)?.ramaAqui).toBe('espera');
   });
 
+  it('Materiales marca el desvío de En espera: lo que falta deja la solicitud en espera', () => {
+    expect(recorrido('materiales').find(e => e.n === 3)?.ramaAqui).toBe('espera');
+  });
+
+  it('Por cerrar es el cierre (la etapa 5)', () => {
+    expect(recorrido('cerrar').find(e => e.aqui)?.n).toBe(5);
+  });
+
   it('Taller marca su desvío', () => {
     expect(recorrido('taller').find(e => e.n === 3)?.ramaAqui).toBe('taller');
   });
@@ -83,8 +91,8 @@ describe('recorrido', () => {
     expect(recorrido('visita').find(e => e.aqui)?.n).toBe(1);
   });
 
-  it('solo el cierre sigue marcado como Fase 2: el técnico en ruta ya existe (11/12/2026)', () => {
-    expect(recorrido('tablero').filter(e => e.fase2).map(e => e.titulo)).toEqual(['Cierre']);
+  it('ya no queda ninguna etapa marcada como Fase 2: técnico y cierre existen (11/12/2026)', () => {
+    expect(recorrido('tablero').filter(e => e.fase2).map(e => e.titulo)).toEqual([]);
   });
 });
 
