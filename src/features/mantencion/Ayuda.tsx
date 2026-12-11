@@ -48,16 +48,22 @@ export function useAyuda(pantalla: PantallaAyuda | null) {
   return { abierta, abrir, cerrar };
 }
 
-/** El botón del encabezado oscuro, para volver a ver la ayuda después de «Entendido». */
-export function BotonComoFunciona({ onClick }: { onClick: () => void }) {
+/**
+ * El botón del encabezado oscuro, para volver a ver la ayuda después de «Entendido».
+ *
+ * `compacto`: en el celular queda solo el «?» redondo. Es para el panel de Jesús, cuyo encabezado
+ * ya lleva otro botón y partía el subtítulo en dos líneas (tablero 12, 10/12/2026). En las
+ * pantallas de la tienda el texto sigue visible: ahí es lo que hace que se encuentre.
+ */
+export function BotonComoFunciona({ onClick, compacto }: { onClick: () => void; compacto?: boolean }) {
   return (
-    <button type="button" onClick={onClick}
-      className="flex min-h-[40px] shrink-0 items-center gap-2 rounded-full px-3 text-sm font-semibold"
+    <button type="button" onClick={onClick} aria-label={compacto ? '¿Cómo funciona?' : undefined}
+      className={`flex min-h-[40px] shrink-0 items-center gap-2 rounded-full text-sm font-semibold ${compacto ? 'min-w-[40px] justify-center px-0 sm:px-3' : 'px-3'}`}
       style={{ background: 'rgba(255,255,255,0.10)', color: '#fff', border: '1px solid rgba(255,255,255,0.35)' }}>
       <span aria-hidden="true"
         className="inline-flex h-[18px] w-[18px] items-center justify-center rounded-full text-xs font-bold"
         style={{ background: '#fff', color: '#17212B' }}>?</span>
-      ¿Cómo funciona?
+      <span className={compacto ? 'hidden sm:inline' : undefined}>¿Cómo funciona?</span>
     </button>
   );
 }

@@ -105,7 +105,7 @@ export function PanelMantencion() {
         subtitle="Panel del encargado"
         actions={(
           <div className="flex items-center gap-2">
-            {ayuda.abierta === false && <BotonComoFunciona onClick={ayuda.abrir} />}
+            {ayuda.abierta === false && <BotonComoFunciona onClick={ayuda.abrir} compacto />}
             <Link href="/mantencion/nueva" aria-label="Ingresar por WhatsApp"
               className="flex min-h-[40px] items-center gap-2 rounded-xl px-3 text-sm font-semibold"
               style={{ background: 'rgba(255,255,255,0.10)', color: '#fff' }}>
@@ -126,21 +126,27 @@ export function PanelMantencion() {
           </Aviso>
         )}
 
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          <Contador titulo="Abiertas" valor={cuenta.abiertas} nota="en todas las tiendas" />
-          <Contador titulo="Tiendas en alerta" valor={cuenta.tiendasEnAlerta} nota="pasan algún umbral" alerta={cuenta.tiendasEnAlerta > 0} />
-          <Contador titulo="Urgentes" valor={cuenta.urgentes} nota="clasificadas urgentes" alerta={cuenta.urgentes > 0} />
-          <Contador titulo="Por revisar" valor={cuenta.porRevisar} nota="sin clasificar o duplicadas" />
+        {/* En el celular, una fila de 4 números chicos: en tarjetas grandes ocupaban media pantalla antes
+            de llegar al trabajo (revisión del 10/12/2026, tablero 12). Desde `md`, como siempre. */}
+        <div className="grid grid-cols-4 gap-1.5 md:gap-3">
+          <Contador titulo="Abiertas" corto="Abiertas" valor={cuenta.abiertas} nota="en todas las tiendas" />
+          <Contador titulo="Tiendas en alerta" corto="En alerta" valor={cuenta.tiendasEnAlerta} nota="pasan algún umbral" alerta={cuenta.tiendasEnAlerta > 0} />
+          <Contador titulo="Urgentes" corto="Urgentes" valor={cuenta.urgentes} nota="clasificadas urgentes" alerta={cuenta.urgentes > 0} />
+          <Contador titulo="Por revisar" corto="Por revisar" valor={cuenta.porRevisar} nota="sin clasificar o duplicadas" />
         </div>
 
-        <div role="tablist" aria-label="Secciones" className="flex gap-1 overflow-x-auto border-b" style={{ borderColor: 'var(--color-border)' }}>
+        {/* En el celular, botones que bajan de línea: como pestañas se cortaban y «Ingresar visita» y
+            «Ajustes» quedaban fuera de la pantalla (revisión del 10/12/2026). Desde `sm`, pestañas. */}
+        <div role="tablist" aria-label="Secciones"
+          className="flex flex-wrap gap-1.5 sm:flex-nowrap sm:gap-1 sm:overflow-x-auto sm:border-b"
+          style={{ borderColor: 'var(--color-border)' }}>
           {PESTANAS.map(p => (
             <button key={p.id} role="tab" type="button" aria-selected={pestana === p.id}
               onClick={() => ir({ tab: p.id, tienda: null })}
-              className="-mb-px min-h-[44px] shrink-0 border-b-2 px-4 text-sm font-semibold"
-              style={pestana === p.id
-                ? { borderColor: 'var(--color-primary)', color: 'var(--color-text)' }
-                : { borderColor: 'transparent', color: 'var(--color-text-sub)' }}>
+              className={`min-h-[38px] shrink-0 rounded-full border px-3 text-sm font-semibold
+                sm:-mb-px sm:min-h-[44px] sm:rounded-none sm:border-0 sm:border-b-2 sm:bg-transparent sm:px-4 ${pestana === p.id
+                  ? 'border-[color:var(--color-text)] bg-[color:var(--color-text)] text-[color:var(--color-bg)] sm:border-[color:var(--color-primary)] sm:text-[color:var(--color-text)]'
+                  : 'border-[color:var(--color-border)] bg-[color:var(--color-card)] text-[color:var(--color-text)] sm:border-transparent sm:text-[color:var(--color-text-sub)]'}`}>
               {p.texto}{numero[p.id] ? ` (${numero[p.id]})` : ''}
             </button>
           ))}
@@ -174,12 +180,17 @@ export function PanelMantencion() {
   );
 }
 
-function Contador({ titulo, valor, nota, alerta }: { titulo: string; valor: number; nota: string; alerta?: boolean }) {
+function Contador(
+  { titulo, corto, valor, nota, alerta }:
+  { titulo: string; corto: string; valor: number; nota: string; alerta?: boolean },
+) {
   return (
-    <Tarjeta>
-      <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--color-text-sub)' }}>{titulo}</p>
-      <p className="mt-1 text-3xl font-bold tabular-nums" style={{ color: alerta ? 'var(--est-error)' : 'var(--color-text)' }}>{valor}</p>
-      <p className="text-xs" style={{ color: 'var(--color-text-sub)' }}>{nota}</p>
-    </Tarjeta>
+    <div className="rounded-xl px-1 py-1.5 text-center md:p-4 md:text-left"
+      style={{ background: 'var(--color-card)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}>
+      <p className="hidden text-xs font-semibold uppercase tracking-wide md:block" style={{ color: 'var(--color-text-sub)' }}>{titulo}</p>
+      <p className="text-xl font-bold leading-tight tabular-nums md:mt-1 md:text-3xl" style={{ color: alerta ? 'var(--est-error)' : 'var(--color-text)' }}>{valor}</p>
+      <p className="text-[11px] leading-tight md:hidden" style={{ color: 'var(--color-text-sub)' }}>{corto}</p>
+      <p className="hidden text-xs md:block" style={{ color: 'var(--color-text-sub)' }}>{nota}</p>
+    </div>
   );
 }

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   CONFIG_POR_DEFECTO, contadoresDelTablero, diasDesde, duplicadosPendientes, esSinProgramar,
   esTrabajoAbierto, estaEnEspera, fichasDelTablero, sinClasificar, solicitudesEnEspera, textoAlerta,
+  textoEsperandoDesde,
 } from '../tablero';
 import type { SolicitudMant, TiendaMant } from '../../tipos';
 
@@ -71,6 +72,26 @@ describe('diasDesde', () => {
     expect(diasDesde('2026-11-21T04:00:00Z', ahora)).toBe(0);
     expect(diasDesde('2026-11-21T02:00:00Z', ahora)).toBe(1);
     expect(diasDesde('2026-11-09T15:00:00Z', ahora)).toBe(12);
+  });
+});
+
+describe('textoEsperandoDesde', () => {
+  it('fecha de Chile y días que van', () => {
+    expect(textoEsperandoDesde('2026-11-09T15:00:00Z', ahora)).toBe('09-11-2026 · 12 días');
+  });
+
+  it('un día va en singular', () => {
+    expect(textoEsperandoDesde('2026-11-21T02:00:00Z', ahora)).toMatch(/· 1 día$/);
+  });
+
+  it('puesta hoy: cero días', () => {
+    expect(textoEsperandoDesde('2026-11-21T04:00:00Z', ahora)).toMatch(/· 0 días$/);
+  });
+
+  it('sin fecha, o con una fecha que no se lee, es una raya', () => {
+    expect(textoEsperandoDesde(null, ahora)).toBe('—');
+    expect(textoEsperandoDesde(undefined, ahora)).toBe('—');
+    expect(textoEsperandoDesde('basura', ahora)).toBe('—');
   });
 });
 
