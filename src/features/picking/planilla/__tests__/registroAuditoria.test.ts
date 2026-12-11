@@ -435,6 +435,19 @@ describe('aviso «sin validar todavía» (texto aprobado el 09/12/2026)', () => 
     expect(porValidar(aud({ ref: '43CUR/INT/00012', estado: 'assigned' }))).toBe(false);
   });
 
+  it('el resto que Odoo crea al validar con diferencias no se espera: nace sin responsable (65POF, 11/12)', () => {
+    const resto = aud({ ref: '99REC/DT/160151', estado: 'confirmed', cuenta: '',
+      origin: 'AUDITORIA Abastecimiento Apertura Comida 6 - 65POF 10/12/2026' });
+    expect(porValidar(resto)).toBe(false);
+    expect(planAltas([resto], new Set(), cola(), '2026-12-11').avisos).toEqual([]);
+  });
+
+  it('una repetida con responsable sí se nombra: sigue abierta en Odoo hasta que se cancele', () => {
+    const repetida = aud({ ref: '99REC/DT/160081', estado: 'confirmed', cuenta: 'Mario Patiño',
+      origin: 'AUDITORIA Abastecimiento Apertura Comida 2 - 65POF 10/12/2026' });
+    expect(porValidar(repetida)).toBe(true);
+  });
+
   it('si ya está en la hoja no se avisa', () => {
     expect(planAltas([hogar2], new Set(['99REC/DT/159374']), cola(), '2026-12-09').avisos).toEqual([]);
   });

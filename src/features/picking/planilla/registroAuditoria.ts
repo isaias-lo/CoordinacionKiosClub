@@ -170,9 +170,16 @@ function esAuditoriaDelCD(a: Pick<AuditoriaOdoo, 'ref' | 'origin'>): boolean {
   return a.ref.startsWith('99REC/DT/') && /^\s*AUD[A-ZÁÉÍÓÚ]*\s/i.test(a.origin ?? '');
 }
 
-/** Una auditoría del CD que todavía no se valida en Odoo. Las canceladas no: no van a entrar nunca. */
-export function porValidar(a: Pick<AuditoriaOdoo, 'ref' | 'estado' | 'origin'>): boolean {
-  return esAuditoriaDelCD(a) && a.estado !== 'done' && a.estado !== 'cancel';
+/**
+ * Una auditoría del CD que todavía no se valida en Odoo. Las canceladas no: no van a entrar nunca.
+ *
+ * Tampoco el RESTO que Odoo crea al validar una auditoría con diferencias: nace sin responsable, con
+ * el mismo origen y sin líneas, y nadie tiene que hacerlo. El 11/12/2026, en 65POF, el aviso pedía
+ * esperar «Comida 6» y «Aseo 2», que ya estaban validadas: eran los restos 160151 y 160165 de la
+ * 160096 y la 160070, y en Odoo no se veían porque no están en ninguna tanda.
+ */
+export function porValidar(a: Pick<AuditoriaOdoo, 'ref' | 'estado' | 'origin' | 'cuenta'>): boolean {
+  return esAuditoriaDelCD(a) && a.estado !== 'done' && a.estado !== 'cancel' && !!a.cuenta?.trim();
 }
 
 /**
