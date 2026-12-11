@@ -832,6 +832,9 @@ export async function POST(req: NextRequest) {
             // Si pasó por una tanda. Los Agregados, Extra y Solicitudes se muestran solo con tanda,
             // como en Estadísticas y el bono. Ver `extrasPlanilla.ts`.
             enTanda: p.batch !== '',
+            // Y cuál: el nombre va por tanda cuando la cuenta tuvo varias en la tienda. Ver
+            // `planilla/nombrePorTanda.ts`.
+            tanda: p.batch || null,
             // El día que se pidió, no el `scheduled_date` crudo: es la clave con la que
             // `movimientosDesdeOdoo` decide si ese movimiento le corresponde a esa tienda.
             dia: fecha,
@@ -1243,7 +1246,8 @@ export async function POST(req: NextRequest) {
           for (let desde = 0; ; desde += 1000) {
             const r = await sb.from('picking_session_state').select(campos)
               .gte('date', correr(dateFrom, -7)).lte('date', dateTo)
-              .or(`tipo.eq.${TIPO_NOMBRE},tipo.is.null`)
+              // También los nombres por tanda (`P:<tanda>`): ningún otro tipo empieza con «P».
+              .or(`tipo.eq.${TIPO_NOMBRE},tipo.is.null,tipo.like.${TIPO_NOMBRE}*`)
               .order('date').order('state_key').range(desde, desde + 999);
             if (r.error) return { error: r.error.message, filas };
             const parte = (r.data ?? []) as unknown as Array<FilaNombreDePicking & { date: string }>;
@@ -1293,6 +1297,7 @@ export async function POST(req: NextRequest) {
             toLocation: Array.isArray(p.location_dest_id) ? p.location_dest_id[1] : '',
             partner: Array.isArray(p.partner_id) ? p.partner_id[1] : '',
             especialidad: base.especialidad,
+            tanda: base.tanda,
           });
           return atribuir(op, idx, duenoActual, anotados).map(a => {
             const persona = traducir(a.persona);

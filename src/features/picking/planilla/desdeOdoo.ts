@@ -30,6 +30,7 @@ import { buscadorDeNombres, personaDeCuenta } from '@/features/picking/seguimien
 import type { MovimientoPlanilla } from './armarPlanilla';
 import { indiceRegistros, resolverOrigen } from './backorders';
 import { seccionDePlanilla } from './seccionDePlanilla';
+import { movimientoDeApertura } from '@/features/despacho/shared/aperturaEnEtiqueta';
 
 /** Un movimiento tal como lo devuelve la acción `planilla_dia`. */
 export interface MovimientoOdoo {
@@ -51,6 +52,9 @@ export interface MovimientoOdoo {
   /** Si pasó por una tanda (`batch_id`). Lo que no, no es trabajo de picking medible: ver
    *  `extrasPlanilla.ts`. Opcional solo para no tocar los tests que no lo usan. */
   enTanda?: boolean;
+  /** Cuál tanda (`batch_id`): el nombre va por tanda cuando la cuenta tuvo varias en la tienda.
+   *  Ver `nombrePorTanda.ts`. */
+  tanda?: string | null;
 }
 
 /**
@@ -126,6 +130,8 @@ export function movimientosDesdeOdoo(
       // `?? undefined` y no el `null` que devuelve `resolverOrigen`: el campo es opcional, y un
       // `null` explícito pasaría los chequeos de `!= null` de la pantalla como si fuera un dato.
       backorderDe: resolverOrigen(m.backorderDe, indice) ?? undefined,
+      tanda: m.tanda?.trim() || undefined,
+      aperturaTexto: movimientoDeApertura(m.origin)?.texto,
     });
   }
   return out;

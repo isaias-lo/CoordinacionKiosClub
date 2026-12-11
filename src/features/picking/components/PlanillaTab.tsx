@@ -45,8 +45,8 @@ import { ESTADOS_TIENDA, SIMBOLO_ESTADO, contarAuditorias, contarEstados, estado
 import { csvVistaPlanilla, csvVistaDetalle } from '../planilla/csvPlanilla';
 import { htmlDetalle, htmlPlanilla, textoFechaLarga } from '../planilla/hojaImpresa';
 import type { Aviso, Escritura } from '../planilla/registroOlas';
-import { conNombresDePicking, etiquetasPorTarjeta, otrasTiendasPorPersona, textoElegido,
-         type FilaNombreDePicking } from '../planilla/nombreDePicking';
+import { claveDeTarjeta, conNombresDePicking, etiquetasPorTarjeta, lineaDelNombre, otrasTiendasPorPersona,
+         paraContarTandas, tandasPorTarjeta, type FilaNombreDePicking } from '../planilla/nombreDePicking';
 import { CuadroQuienLoHizo, type PedidoQuien } from './CuadroQuienLoHizo';
 import { usePersonasDisponibles } from '../ajustes/PersonasContext';
 import type { Elegible } from '../ajustes/personasPicking';
@@ -213,7 +213,8 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
           }),
           // Con su propio `catch`: si los nombres de Picking no llegan, la hoja igual tiene que
           // salir, con los dueños de cada cuenta como hasta ahora.
-          fetch(`/api/picking-session-state?date=${fecha}&tipo=P`).catch(() => null),
+          // Los nombres de las tarjetas y los de cada tanda (`planilla/nombrePorTanda.ts`).
+          fetch(`/api/picking-session-state?date=${fecha}&nombres=1`).catch(() => null),
         ]);
         const jOdoo = await rOdoo.json();
         if (!vivo) return;
@@ -351,30 +352,44 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
 
   const etiquetas = useMemo(() => etiquetasPorTarjeta(nombresPicking), [nombresPicking]);
 
-  const movimientos: MovimientoPlanilla[] = useMemo(() => {
+  // Lo de Odoo con las correcciones de la Planilla, todavía sin el nombre de Picking.
+  const movimientosBase: MovimientoPlanilla[] = useMemo(() => {
     if (!crudos) return [];
     const vivos = movimientosDesdeOdoo(crudos, nombres, diaPorTienda);
     // `conCorrecciones` necesita la referencia de Odoo para cruzar: las que no la tienen no se
     // pueden corregir y pasan tal cual.
     const conRef = vivos.filter((m): m is MovimientoPlanilla & { ref: string } => !!m.ref);
     const sinRef = vivos.filter(m => !m.ref);
-    // El nombre de Picking va DESPUÉS de las correcciones y las respeta: ver `nombreDePicking.ts`.
-    return conNombresDePicking([...conCorrecciones(conRef, guardados), ...sinRef], etiquetas, listaPersonas);
-  }, [crudos, nombres, diaPorTienda, guardados, etiquetas, listaPersonas]);
+    return [...conCorrecciones(conRef, guardados), ...sinRef];
+  }, [crudos, nombres, diaPorTienda, guardados]);
 
   // Agregados, Extra y Solicitudes: se ven acá y NO van a la hoja de olas, que se arma solo con
   // `movimientos`. Una tienda es una del catálogo; si el catálogo no cargó, todo menos los destinos
   // que se sabe que no son tiendas. Ver `extrasPlanilla.ts`.
-  const extras: ExtrasDelDia = useMemo(() => {
+  const extrasBase: ExtrasDelDia = useMemo(() => {
     if (!crudos) return { porTienda: new Map(), fueraDelDia: [] };
     const catalogo = new Set(Object.keys(fichas));
     const esTienda = (cod: string) => (catalogo.size > 0 ? catalogo.has(cod) : !DESTINOS_NO_TIENDA.has(cod));
-    const e = extrasConCorrecciones(extrasDesdeOdoo(crudos, nombres, diaPorTienda, fecha, esTienda), guardados);
-    return {
-      porTienda: new Map([...e.porTienda].map(([cod, xs]) => [cod, conNombresDePicking(xs, etiquetas, listaPersonas)])),
-      fueraDelDia: conNombresDePicking(e.fueraDelDia, etiquetas, listaPersonas),
-    };
-  }, [crudos, nombres, diaPorTienda, fecha, fichas, guardados, etiquetas, listaPersonas]);
+    return extrasConCorrecciones(extrasDesdeOdoo(crudos, nombres, diaPorTienda, fecha, esTienda), guardados);
+  }, [crudos, nombres, diaPorTienda, fecha, fichas, guardados]);
+
+  // Las tandas de cada tienda + cuenta del día, de los movimientos Y de los extras. Una cuenta con
+  // más de una en la tienda lleva el nombre por tanda: ver `planilla/nombrePorTanda.ts`.
+  const tandasDelDia = useMemo(
+    () => tandasPorTarjeta(paraContarTandas(movimientosBase,
+      [...[...extrasBase.porTienda.values()].flat(), ...extrasBase.fueraDelDia])),
+    [movimientosBase, extrasBase]);
+
+  // El nombre de Picking va DESPUÉS de las correcciones y las respeta: ver `nombreDePicking.ts`.
+  const movimientos: MovimientoPlanilla[] = useMemo(
+    () => conNombresDePicking(movimientosBase, etiquetas, listaPersonas, tandasDelDia),
+    [movimientosBase, etiquetas, listaPersonas, tandasDelDia]);
+
+  const extras: ExtrasDelDia = useMemo(() => ({
+    porTienda: new Map([...extrasBase.porTienda].map(([cod, xs]) =>
+      [cod, conNombresDePicking(xs, etiquetas, listaPersonas, tandasDelDia)])),
+    fueraDelDia: conNombresDePicking(extrasBase.fueraDelDia, etiquetas, listaPersonas, tandasDelDia),
+  }), [extrasBase, etiquetas, listaPersonas, tandasDelDia]);
 
   // Quién auditó cada celda. Se empareja por tienda, sección y FECHA DEL ORIGEN: una auditoría
   // se cierra cuando se cierra, y la del 17 puede quedar registrada el 18. Ver `auditores.ts`.
@@ -479,13 +494,14 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
     (celda: CeldaPlanilla, cod: string, seccion: SeccionPlanilla) => {
       if (!celda.cuenta) return;
       setEligiendo({ fecha, esHoy, cod, cuenta: celda.cuenta, titulo: seccion,
-                     registros: celda.registros, actual: celda.picker ?? '' });
+                     registros: celda.registros, actual: celda.picker ?? '',
+                     tanda: celda.tanda, variasTandas: celda.variasTandas });
     }, [fecha, esHoy]);
 
   const abrirCorreccionExtra = useCallback((x: ExtraPlanilla) => {
     if (!x.cuenta) return;
     setEligiendo({ fecha, esHoy, cod: x.cod, cuenta: x.cuenta, titulo: x.etiqueta,
-                   registros: x.registros, actual: x.picker });
+                   registros: x.registros, actual: x.picker, tanda: x.tanda, variasTandas: x.variasTandas });
   }, [fecha, esHoy]);
 
   const cerrarQuien = useCallback(() => setEligiendo(null), []);
@@ -496,6 +512,16 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
     () => (eligiendo ? otrasTiendasPorPersona(movimientos, eligiendo.cuenta, eligiendo.cod)
                      : new Map<string, string[]>()),
     [eligiendo, movimientos]);
+
+  // Las tandas de esa cuenta en esa tienda, con quién figura en cada una YA con el nombre de Picking:
+  // el cuadro dice a qué tanda vale y con quién sigue la otra («Hogar 1 va en otra tanda y sigue con
+  // Javiera Gonzalez»).
+  const tandasDelCuadro = useMemo(
+    () => (eligiendo?.variasTandas
+      ? tandasPorTarjeta(paraContarTandas(movimientos, [...[...extras.porTienda.values()].flat(), ...extras.fueraDelDia]))
+          .get(claveDeTarjeta(eligiendo.cod, eligiendo.cuenta)) ?? []
+      : []),
+    [eligiendo, movimientos, extras]);
 
   // La vista previa y la escritura son la misma llamada con `confirmar` distinto, para que lo
   // que se muestra sea literalmente lo que se va a escribir.
@@ -937,6 +963,7 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
         <CuadroQuienLoHizo
           pedido={eligiendo}
           otrasTiendas={otrasTiendas}
+          tandas={tandasDelCuadro}
           onCerrar={cerrarQuien}
           onGuardado={() => void cargar()}
         />,
@@ -1221,6 +1248,7 @@ function ItemExtra({ x, onCorregir, ahora }: {
 /** El nombre, como botón para corregirlo. Igual que `CeldaPicker`, pero para un extra. */
 function BotonPickerExtra({ x, onCorregir }: { x: ExtraPlanilla; onCorregir: (x: ExtraPlanilla) => void }) {
   const corregido = x.origen === 'corregido';
+  const lineaNombre = lineaDelNombre(x);
   // Sin cuenta no hay tarjeta: igual que en `CeldaPicker`, va como texto.
   if (!x.cuenta) return <span style={x.picker ? undefined : ESTILO_SIN_ASIGNAR}>{x.picker || '— sin asignar'}</span>;
   return (
@@ -1241,10 +1269,10 @@ function BotonPickerExtra({ x, onCorregir }: { x: ExtraPlanilla; onCorregir: (x:
       {corregido && x.pickerOdoo && (
         <span style={{ fontSize: 10.5, color: '#B45309' }}>Odoo decía: {x.pickerOdoo}</span>
       )}
-      {x.elegido && (
+      {lineaNombre && (
         <span style={{ fontSize: 10.5, color: '#64748B' }}
-              title={x.elegido.por ? `Lo eligió ${x.elegido.por}` : undefined}>
-          {textoElegido(x.elegido)} · cuenta {x.cuenta}
+              title={x.elegido?.por ? `Lo eligió ${x.elegido.por}` : undefined}>
+          {lineaNombre}
         </span>
       )}
     </span>
@@ -1445,6 +1473,7 @@ function CeldaPicker({ celda, cod, seccion, onCorregir, ahora }: {
   const texto = celda.picker || (bo ? `↳ ${textoBackorder(bo)}` : '— sin asignar');
   const estiloTexto = celda.picker ? undefined : bo ? ESTILO_RESTO : ESTILO_SIN_ASIGNAR;
   const linea = ahora ? lineaDeReloj(celda.asignadoEn, celda.validadoEn, ahora) : null;
+  const lineaNombre = lineaDelNombre(celda);
 
   // El número y el nombre en la MISMA línea, alineados por su base. El número va en tipografía
   // tabular y con ancho mínimo para que las unidades de todas las filas queden en columna
@@ -1506,12 +1535,13 @@ function CeldaPicker({ celda, cod, seccion, onCorregir, ahora }: {
         // El nombre original queda A LA VISTA: la hoja no reemplaza en silencio lo que dijo Odoo.
         <div style={{ fontSize: 10.5, color: '#B45309' }}>Odoo decía: {celda.pickerOdoo}</div>
       )}
-      {celda.elegido && (
+      {lineaNombre && (
         // Igual que «Odoo decía»: el nombre no es el del dueño de la cuenta, y se dice de dónde y
-        // cuándo salió. Quién lo eligió va al pasar el mouse: es dato de consulta, no de lectura.
+        // cuándo salió —y de qué tanda, si la cuenta tuvo otra en la tienda—. Quién lo eligió va al
+        // pasar el mouse: es dato de consulta, no de lectura.
         <div style={{ fontSize: 10.5, color: '#64748B' }}
-             title={celda.elegido.por ? `Lo eligió ${celda.elegido.por}` : undefined}>
-          {textoElegido(celda.elegido)}{celda.cuenta ? ` · cuenta ${celda.cuenta}` : ''}
+             title={celda.elegido?.por ? `Lo eligió ${celda.elegido.por}` : undefined}>
+          {lineaNombre}
         </div>
       )}
       {linea && <LineaDelReloj linea={linea} />}

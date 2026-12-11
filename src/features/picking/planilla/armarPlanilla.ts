@@ -84,6 +84,12 @@ export interface MovimientoPlanilla {
   /** El nombre salió de la tarjeta de esta tienda y cuenta —elegido en Picking o en la Planilla—, con
    *  la hora y quién. Ver `nombreDePicking.ts`. */
   elegido?: EleccionDelNombre;
+  /** La tanda de Odoo (`batch_id`), si pasó por una. */
+  tanda?: string;
+  /** En una apertura, el movimiento como lo dice el origen: «Aseo 2». Nombra su tanda en el cuadro. */
+  aperturaTexto?: string;
+  /** La cuenta tuvo otra tanda en esta tienda ese día: el nombre va por tanda (`nombrePorTanda.ts`). */
+  variasTandas?: boolean;
 }
 
 export interface CeldaPlanilla {
@@ -113,6 +119,9 @@ export interface CeldaPlanilla {
   validadoEn?: string | null;
   apoyo?: boolean;
   elegido?: EleccionDelNombre;
+  /** Ver `MovimientoPlanilla.tanda` y `variasTandas`. */
+  tanda?: string;
+  variasTandas?: boolean;
 }
 
 export interface FilaPlanilla {
@@ -213,6 +222,7 @@ export function armarPlanilla(
         .map(m => ({ registros: m.registros, picker: m.picker, ref: m.ref, id: m.id,
                      origen: m.origen, pickerOdoo: m.pickerOdoo, backorderDe: m.backorderDe,
                      cuenta: m.cuenta, apoyo: m.apoyo, elegido: m.elegido,
+                     tanda: m.tanda, variasTandas: m.variasTandas,
                      asignadoEn: m.asignadoEn, validadoEn: m.validadoEn }));
     }
     return { cod: t.cod, zona: t.zona, celdas, sinCarga: suyos.length === 0 };

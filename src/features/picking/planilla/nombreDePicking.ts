@@ -41,11 +41,21 @@
 // salió («Cambiado en la Planilla a las 12:41»), la fila guarda quién lo cambió y desde dónde
 // (`cambiado_por`, `origen`: sql/2026-12-02_nombre_quien_y_donde.sql). Mientras esas columnas no
 // existan, todo sigue funcionando sin la traza: ver `faltaTrazaDelNombre`.
+//
+// ── Y POR TANDA (11/12/2026) ──────────────────────────────────────────────────────────────────
+//
+// Cuando la cuenta tuvo dos o más tandas en la tienda, cada tanda guarda su propio nombre (tipo
+// `P:<tanda>`), y ese manda sobre el de la tarjeta: 65POF, 10/12, Demian Sierra en Aseo 2 y Javiera
+// Gonzalez en Hogar 1 con la misma cuenta. Ver `nombrePorTanda.ts`. `etiquetasPorTarjeta` devuelve
+// las dos clases de fila en el mismo mapa, cada una con su llave: `claveDeTarjeta` y `claveDeTanda`.
 
 import { claveDeCuenta } from '../seguimiento/nombreDeCuenta';
 import { claveDeNombre, claveSinMarcas, nombreLimpio, personaDeEtiqueta, type Elegible } from '../ajustes/personasPicking';
 import { parseClaveSesion, TIPO_NOMBRE } from '@/lib/sessionStateKeys';
 import { fmtHoraChile } from '@/lib/fechaChile';
+import { numeroDeTanda, parteDeMovimiento, tandaDelTipo, tandaValida, tituloDeTanda } from './nombrePorTanda';
+import type { MovimientoPlanilla } from './armarPlanilla';
+import type { ExtraPlanilla } from './extrasPlanilla';
 
 /** Una fila de `picking_session_state`, como la devuelve `/api/picking-session-state`. */
 export interface FilaNombreDePicking {
@@ -85,11 +95,17 @@ export function claveDeTarjeta(cod: string, cuenta: string): string {
   return `${cod.trim().toUpperCase()}__${claveDeCuenta(cuenta)}`;
 }
 
+/** La llave del nombre de UNA tanda de esa tarjeta. Ver `nombrePorTanda.ts`. */
+export function claveDeTanda(cod: string, cuenta: string, tanda: string): string {
+  return `${claveDeTarjeta(cod, cuenta)}|${tanda.trim()}`;
+}
+
 /**
  * El nombre escrito en cada tarjeta del día, con dónde, cuándo y quién lo eligió.
  *
  * Solo el `tipo` del nombre: la misma tabla guarda el batch, el peso total y el progreso de Odoo,
- * y ninguno de esos es un nombre.
+ * y ninguno de esos es un nombre. El nombre de una tanda (`P:<tanda>`) entra con su propia llave,
+ * `claveDeTanda`; el de la tarjeta, con `claveDeTarjeta`.
  *
  * Una fila sin `origen` se cuenta como de Picking: hasta el paso 3c era el único que escribía el
  * nombre, así que todas las anteriores lo son.
@@ -98,11 +114,14 @@ export function etiquetasPorTarjeta(filas: readonly FilaNombreDePicking[]): Map<
   const out = new Map<string, TarjetaDelDia>();
   for (const f of filas) {
     const { stateKey, tipo } = parseClaveSesion(f);
-    if (tipo !== TIPO_NOMBRE) continue;
+    const tanda = tandaDelTipo(tipo);
+    if (tipo !== TIPO_NOMBRE && !tanda) continue;
     const etiqueta = (f.picker_label ?? '').trim();
     const corte = stateKey.indexOf('__');
     if (!etiqueta || corte <= 0) continue;
-    out.set(claveDeTarjeta(stateKey.slice(0, corte), stateKey.slice(corte + 2)), {
+    const cod = stateKey.slice(0, corte);
+    const cuenta = stateKey.slice(corte + 2);
+    out.set(tanda ? claveDeTanda(cod, cuenta, tanda) : claveDeTarjeta(cod, cuenta), {
       etiqueta,
       eleccion: {
         en: origenDelNombre(f.origen) ?? 'picking',
@@ -150,6 +169,11 @@ export interface ConNombre {
   apoyo?: boolean;
   /** El nombre salió de la tarjeta (elegido en Picking o en la Planilla), no del dueño. */
   elegido?: EleccionDelNombre;
+  /** La tanda de Odoo del movimiento (`batch_id`), si pasó por una. */
+  tanda?: string;
+  /** La cuenta tuvo otra tanda en esta tienda ese día, así que el nombre va por tanda. Lo pone
+   *  `conNombresDePicking`. */
+  variasTandas?: boolean;
 }
 
 /**
@@ -161,15 +185,26 @@ export interface ConNombre {
  *
  * `apoyo` sale de la lista para cualquier nombre —también para uno corregido—, así la marca no
  * depende de por dónde llegó el nombre.
+ *
+ * El nombre de la TANDA del movimiento manda sobre el de la tarjeta, haya una tanda o varias: es la
+ * misma regla que usan la etiqueta y Estadísticas (`nombrePorTanda.ts`). `tandasDelDia` —las de
+ * cada tarjeta, de `tandasPorTarjeta`— solo sirve para marcar `variasTandas`.
  */
 export function conNombresDePicking<T extends ConNombre>(
   movs: readonly T[],
   tarjetas: ReadonlyMap<string, TarjetaDelDia>,
   lista: readonly Elegible[],
+  tandasDelDia?: ReadonlyMap<string, readonly TandaDeTarjeta[]>,
 ): T[] {
-  return movs.map(m => {
+  return movs.map(mov => {
+    const varias = !!mov.tanda && !!mov.cuenta
+      && (tandasDelDia?.get(claveDeTarjeta(mov.cod, mov.cuenta))?.length ?? 0) > 1;
+    const m: T = varias ? { ...mov, variasTandas: true } : mov;
     const corregido = m.pickerOdoo !== undefined;
-    const tarjeta = !corregido && m.cuenta ? tarjetas.get(claveDeTarjeta(m.cod, m.cuenta)) : undefined;
+    const tarjeta = !corregido && m.cuenta
+      ? (m.tanda ? tarjetas.get(claveDeTanda(m.cod, m.cuenta, m.tanda)) : undefined)
+        ?? tarjetas.get(claveDeTarjeta(m.cod, m.cuenta))
+      : undefined;
     const quien = tarjeta ? quienDiceLaEtiqueta(tarjeta.etiqueta, lista) : null;
     // Si la etiqueta dice lo mismo que ya se muestra —el dueño escribió su propio nombre—, no hay
     // nada que marcar: «elegido en Picking» al lado del dueño solo agregaría ruido.
@@ -243,6 +278,10 @@ export interface CambioDeNombre {
   cuenta: string;
   /** Lo que va a decir la etiqueta: «Manuel Castillo (Apoyo)». */
   etiqueta: string;
+  /** La tanda del movimiento que se tocó, si tiene. Ver `nombrePorTanda.ts`. */
+  tanda?: string;
+  /** La cuenta tuvo otra tanda en la tienda ese día: vale SOLO para esta tanda. */
+  soloTanda?: boolean;
 }
 
 const LARGO_MAXIMO = 80;
@@ -260,7 +299,12 @@ export function validarCambioDeNombre(x: unknown): { ok: true; cambio: CambioDeN
   if (etiqueta.length > LARGO_MAXIMO) return { ok: false, motivo: 'El nombre es demasiado largo.' };
   // «(Apoyo)» solo no dice quién: lo mismo que `quienDiceLaEtiqueta` rechaza al leer.
   if (!claveSinMarcas(etiqueta)) return { ok: false, motivo: 'Hay que elegir quién lo hizo.' };
-  return { ok: true, cambio: { fecha, cod, cuenta, etiqueta } };
+  const conTanda = o.tanda != null && String(o.tanda).trim() !== '';
+  const tanda = conTanda ? tandaValida(o.tanda) : null;
+  if (conTanda && !tanda) return { ok: false, motivo: 'La tanda no es válida.' };
+  const soloTanda = o.soloTanda === true;
+  if (soloTanda && !tanda) return { ok: false, motivo: 'Falta la tanda.' };
+  return { ok: true, cambio: { fecha, cod, cuenta, etiqueta, ...(tanda ? { tanda } : {}), ...(soloTanda ? { soloTanda } : {}) } };
 }
 
 /**
@@ -287,6 +331,118 @@ export function otrasTiendasPorPersona(
     porPersona.set(clave, s);
   }
   return new Map([...porPersona].map(([k, s]) => [k, [...s].sort((a, b) => a.localeCompare(b))]));
+}
+
+// ── LAS TANDAS DE CADA TARJETA DEL DÍA ───────────────────────────────────────────────────────
+
+/** Una tanda de una tarjeta del día: lo que lleva, cuánto y quién figura. */
+export interface TandaDeTarjeta {
+  tanda: string;
+  /** Lo que lleva: «Aseo 2», «Comida + Hogar». */
+  titulo: string;
+  registros: number;
+  /** Quiénes figuran en sus movimientos, sin repetir. */
+  personas: string[];
+}
+
+/** Lo mínimo de un movimiento o un extra de la Planilla para ubicar su tanda. */
+export interface ConTanda {
+  cod: string;
+  cuenta?: string;
+  tanda?: string;
+  picker: string;
+  registros: number;
+  estado?: string;
+  /** Lo que es: «Aseo 2» en una apertura, si no la sección, o la etiqueta de un extra. */
+  parte: string;
+}
+
+/**
+ * Las tandas de cada tarjeta (tienda + cuenta) del día, en el orden en que aparecen. Una tarjeta
+ * con más de una es la que lleva el nombre por tanda. Un movimiento anulado no cuenta: no es
+ * trabajo de nadie.
+ */
+export function tandasPorTarjeta(movs: Iterable<ConTanda>): Map<string, TandaDeTarjeta[]> {
+  type Acumulado = { partes: string[]; registros: number; personas: string[] };
+  const out = new Map<string, Map<string, Acumulado>>();
+  for (const m of movs) {
+    const tanda = (m.tanda ?? '').trim();
+    if (!tanda || !m.cuenta || m.estado === 'cancel') continue;
+    const clave = claveDeTarjeta(m.cod, m.cuenta);
+    const deLaTarjeta = out.get(clave) ?? new Map<string, Acumulado>();
+    out.set(clave, deLaTarjeta);
+    const t = deLaTarjeta.get(tanda) ?? { partes: [], registros: 0, personas: [] };
+    deLaTarjeta.set(tanda, t);
+    if (m.parte) t.partes.push(m.parte);
+    t.registros += m.registros || 0;
+    const persona = m.picker.trim();
+    if (persona && !t.personas.some(p => claveDeNombre(p) === claveDeNombre(persona))) t.personas.push(persona);
+  }
+  return new Map([...out].map(([clave, tandas]) => [clave, [...tandas].map(([tanda, t]) => ({
+    tanda, titulo: tituloDeTanda(t.partes), registros: t.registros, personas: t.personas,
+  }))]));
+}
+
+/**
+ * Los movimientos y los extras del día, como los cuenta `tandasPorTarjeta`. Una apertura se nombra
+ * como dice el origen («Aseo 2»), un movimiento normal por su sección, y un extra por su etiqueta
+ * («Cheaf»).
+ */
+export function paraContarTandas(
+  movs: ReadonlyArray<Pick<MovimientoPlanilla, 'cod' | 'cuenta' | 'tanda' | 'picker' | 'registros' | 'estado' | 'seccion' | 'aperturaTexto'>>,
+  extras: Iterable<Pick<ExtraPlanilla, 'cod' | 'cuenta' | 'tanda' | 'picker' | 'registros' | 'estado' | 'etiqueta' | 'origin'>>,
+): ConTanda[] {
+  return [
+    ...movs.map(m => ({ cod: m.cod, cuenta: m.cuenta, tanda: m.tanda, picker: m.picker, registros: m.registros,
+                        estado: m.estado, parte: m.aperturaTexto ?? m.seccion })),
+    ...[...extras].map(x => ({ cod: x.cod, cuenta: x.cuenta, tanda: x.tanda, picker: x.picker, registros: x.registros,
+                               estado: x.estado, parte: parteDeMovimiento(x.origin, x.etiqueta) })),
+  ];
+}
+
+/**
+ * La línea bajo el nombre de una celda: «tanda 73961 · elegido en la Planilla a las 12:41 · cuenta
+ * Jefferson Negrete». La tanda va solo si la cuenta tuvo otra en la tienda ese día: ahí es lo que
+ * dice por qué dos celdas de la misma cuenta pueden tener nombres distintos. Sin tanda que mostrar
+ * ni nombre elegido no hay línea, como antes.
+ */
+export function lineaDelNombre(
+  c: { elegido?: EleccionDelNombre; tanda?: string; variasTandas?: boolean; cuenta?: string },
+): string | null {
+  const tanda = c.variasTandas && c.tanda ? `tanda ${numeroDeTanda(c.tanda)}` : null;
+  if (!tanda && !c.elegido) return null;
+  return [tanda, c.elegido ? textoElegido(c.elegido) : null, c.cuenta ? `cuenta ${c.cuenta}` : null]
+    .filter(Boolean).join(' · ');
+}
+
+/**
+ * En qué OTRAS tandas de esta tienda figura cada persona, para la pista del cuadro: «hoy con esta
+ * cuenta en Hogar 1». La llave es `claveDeNombre` de la persona.
+ */
+export function otrasTandasPorPersona(tandas: readonly TandaDeTarjeta[], actual: string): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const t of tandas) {
+    if (t.tanda === actual) continue;
+    for (const p of t.personas) {
+      const k = claveDeNombre(p);
+      if (!k) continue;
+      const xs = out.get(k) ?? [];
+      if (!xs.includes(t.titulo)) xs.push(t.titulo);
+      out.set(k, xs);
+    }
+  }
+  return out;
+}
+
+/** Lo que pasa con las otras tandas al guardar: «Hogar 1 va en otra tanda y sigue con Javiera Gonzalez.» */
+export function frasesDeOtrasTandas(tandas: readonly TandaDeTarjeta[], actual: string): string[] {
+  return tandas.filter(t => t.tanda !== actual).map(t => {
+    const quien = t.personas.length === 0 ? null
+      : t.personas.length === 1 ? t.personas[0]
+      : `${t.personas.slice(0, -1).join(', ')} y ${t.personas[t.personas.length - 1]}`;
+    const sigue = quien ? `sigue con ${quien}` : 'no cambia';
+    return t.titulo ? `${t.titulo} va en otra tanda y ${sigue}.` : `La tanda ${numeroDeTanda(t.tanda)} ${sigue}.`;
+  });
 }
 
 /** «hoy con esta cuenta también en 59EGN y 76PAN». `null` si no estuvo en ninguna otra. */

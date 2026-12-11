@@ -23,7 +23,9 @@
 //                     Va primero desde el 04/12/2026: es lo que alguien dijo que pasó, y lo único
 //                     que hay HOY, antes de registrar. Ver `anotado.ts`. Salvo cuando el registro
 //                     REPARTE la tienda entre personas distintas: ahí manda su fila de la sección
-//                     (ver `olasParteLaTienda`).
+//                     (ver `olasParteLaTienda`). Desde el 11/12/2026 se busca primero lo anotado
+//                     para la TANDA del movimiento (`planilla/nombrePorTanda.ts`), y ese sí manda
+//                     aunque la hoja reparta: dice justo de qué movimiento se habla.
 //   1. registro       la fila del día con la misma cuenta, tienda y sección
 //   2. misma cuenta   no calzó la tienda o la sección —un Agregado no tiene fila—, pero ese día
 //                     una sola persona usó esa cuenta
@@ -165,17 +167,25 @@ export interface OpParaAtribuir {
   /** El código de la tienda, de `resolveStoreCode`. Vacío si no se pudo resolver. */
   cod?: string;
   seccion?: SeccionRegistro | null;
+  /** La tanda de Odoo (`batch_id`), si pasó por una: lo anotado para ella manda. */
+  tanda?: string | null;
 }
 
 /**
  * Lo anotado para el movimiento: el día programado y, si no, el de validación —el mismo respaldo
- * que usa el registro—. Sin tienda resuelta no hay tarjeta que buscar.
+ * que usa el registro—. En cada día, primero lo anotado para SU tanda y después para la tarjeta.
+ * Sin tienda resuelta no hay tarjeta que buscar.
  */
-function buscarAnotado(op: OpParaAtribuir, anotados?: IndiceAnotado): Anotado | undefined {
+function buscarAnotado(op: OpParaAtribuir, anotados?: IndiceAnotado): { nota: Anotado; deTanda: boolean } | undefined {
   if (!anotados || !op.cod) return undefined;
-  return anotados.get(claveAnotado(op.dia, op.cod, op.cuenta))
-    ?? (op.diaValidado && op.diaValidado !== op.dia
-      ? anotados.get(claveAnotado(op.diaValidado, op.cod, op.cuenta)) : undefined);
+  const dias = op.diaValidado && op.diaValidado !== op.dia ? [op.dia, op.diaValidado] : [op.dia];
+  for (const dia of dias) {
+    const deTanda = op.tanda ? anotados.get(claveAnotado(dia, op.cod, op.cuenta, op.tanda)) : undefined;
+    if (deTanda) return { nota: deTanda, deTanda: true };
+    const deTarjeta = anotados.get(claveAnotado(dia, op.cod, op.cuenta));
+    if (deTarjeta) return { nota: deTarjeta, deTanda: false };
+  }
+  return undefined;
 }
 
 /**
@@ -262,14 +272,16 @@ export function atribuir(
 
   // Lo anotado manda. La fila de olas se devuelve igual, para que quien llama pueda decir si dice
   // otra persona: alguien pudo corregirla a mano en la hoja, y eso hay que poder verlo.
-  const nota = buscarAnotado(op, anotados);
-  if (nota) {
+  const encontrada = buscarAnotado(op, anotados);
+  if (encontrada) {
+    const { nota, deTanda } = encontrada;
     const olas = directo?.length === 1 && directo[0].via === 'registro' ? directo[0].persona : undefined;
     // SALVO que la hoja reparta la tienda entre dos personas: la tarjeta no puede decir eso, y con
     // ella sola Estadísticas le cargaba a Javiera el Aseo 2 que hizo Demian (66OSO, 08/12/2026).
     // Si la hoja dice UNA persona para toda la tienda no reparte nada, y sigue mandando la tarjeta:
-    // es la que pudo corregirse después de registrar.
-    if (olas && diaOlas && normalizar(olas) !== normalizar(nota.persona) && olasParteLaTienda(op, diaOlas, idx)) {
+    // es la que pudo corregirse después de registrar. Lo anotado para la TANDA no tiene ese límite:
+    // dice quién hizo justo este movimiento.
+    if (!deTanda && olas && diaOlas && normalizar(olas) !== normalizar(nota.persona) && olasParteLaTienda(op, diaOlas, idx)) {
       return [{ persona: olas, peso: 1, via: 'registro' }];
     }
     return [{
@@ -331,6 +343,8 @@ export interface MovimientoAtribuible {
   toLocation?: string;
   partner?: string;
   especialidad?: Especialidad;
+  /** La tanda (`batch_id[1]`), si pasó por una. */
+  tanda?: string | null;
 }
 
 const diaDe = (v?: string | false | null) =>
@@ -351,6 +365,7 @@ export function opParaAtribuir(m: MovimientoAtribuible): OpParaAtribuir {
     diaValidado: diaDe(m.validado),
     cod: resolveStoreCode({ toLocation: m.toLocation, origin: m.origin, partner: m.partner }),
     seccion: m.especialidad === 'congelados' ? 'Congelados' : seccionDePlanilla(m.origin),
+    ...(m.tanda ? { tanda: m.tanda } : {}),
   };
 }
 

@@ -4,6 +4,7 @@ import { verifyActor, verifyAuth } from '@/lib/apiAuth';
 import { fechaChile } from '@/lib/fechaChile';
 import { TIPO_NOMBRE } from '@/lib/sessionStateKeys';
 import { faltaTrazaDelNombre, origenDelNombre } from '@/features/picking/planilla/nombreDePicking';
+import { esTipoDeNombre } from '@/features/picking/planilla/nombrePorTanda';
 
 // ── LA TRAZA DEL NOMBRE: QUIÉN Y DESDE DÓNDE ──────────────────────────────────────────────────
 //
@@ -21,9 +22,13 @@ export async function GET(request: NextRequest) {
   if (!await verifyAuth(request)) return UNAUTH();
   const date = request.nextUrl.searchParams.get('date') ?? fechaChile();
   const tipo = request.nextUrl.searchParams.get('tipo'); // opcional: filtrar server-side por tipo
+  // `nombres=1`: los nombres de las tarjetas Y los de cada tanda (`P` y `P:<tanda>`). Ningún otro
+  // `tipo` de la tabla empieza con «P» mayúscula: batch, peso-total-*, odoo-progress, tienda-terminada.
+  const nombres = request.nextUrl.searchParams.get('nombres') === '1';
   const leer = (campos: string) => {
     let query = supabaseServer().from('picking_session_state').select(campos).eq('date', date);
-    if (tipo) query = query.eq('tipo', tipo);
+    if (nombres) query = query.like('tipo', `${TIPO_NOMBRE}%`);
+    else if (tipo) query = query.eq('tipo', tipo);
     return query;
   };
   let { data, error } = await leer(`${CAMPOS}, updated_at, origen, cambiado_por`);
@@ -49,7 +54,7 @@ export async function POST(request: NextRequest) {
   // escribía por acá. Los demás usos de la tabla no son nombres y quedan sin origen.
   const traza = {
     cambiado_por: actor.name,
-    origen: origenDelNombre(body.origen) ?? (body.tipo === TIPO_NOMBRE ? 'picking' : null),
+    origen: origenDelNombre(body.origen) ?? (esTipoDeNombre(body.tipo) ? 'picking' : null),
   };
   const guardar = (f: typeof fila & Partial<typeof traza>) => supabaseServer()
     .from('picking_session_state')
