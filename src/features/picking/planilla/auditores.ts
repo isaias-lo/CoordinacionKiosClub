@@ -34,9 +34,14 @@
 //
 // ── LO QUE NO ALCANZA A MOSTRAR ───────────────────────────────────────────────────────────────
 //
-// Una auditoría validada DESPUÉS de medianoche no aparece en la planilla de su día: la consulta
-// trae lo del día, y esa quedó en el siguiente. Es el caso del 62PLD de arriba. No se inventa un
-// relleno: la celda sale sin auditor, igual que las siete de cada diez que no se auditan.
+// Una auditoría validada DESPUÉS de medianoche no aparecía en la planilla de su día: la consulta
+// traía lo del día, y esa quedó en el siguiente. Es el caso del 62PLD de arriba.
+//
+// Desde el 11/12/2026 la consulta pide TAMBIÉN las auditorías cuyo origen dice ese día
+// (`fechaParaOrigen`). Lo motivó 65POF: su apertura se pickeó el jueves 10/12 y sus 16 auditorías
+// se hicieron el viernes 11/12. La hoja del jueves no las pedía, porque se hicieron otro día, y la
+// del viernes las descartaba, porque el origen dice 10/12: no aparecían en ninguna. No se inventa
+// nada: el origen dice de qué día y de qué celda es cada una. Lo que no se audita sigue sin auditor.
 
 import { esAuditoria } from '@/features/despacho/shared/aperturaOdoo';
 import { categoriaDeOrigin } from '@/features/despacho/shared/aperturaOdoo';
@@ -91,6 +96,20 @@ export function fechaDeOrigen(origin: string | null | undefined): string | null 
   const n = Number(mes);
   if (n < 1 || n > 12 || Number(d) < 1 || Number(d) > 31) return null;
   return `${a}-${mes}-${d}`;
+}
+
+/**
+ * La fecha como la escriben los orígenes —«10/12/2026»— para pedirle a Odoo las auditorías de los
+ * movimientos de ese día, se hayan hecho cuando se hayan hecho. `null` si la fecha no es válida.
+ * Es la contracara de `fechaDeOrigen`.
+ */
+export function fechaParaOrigen(fecha: string): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(fecha ?? '').trim());
+  if (!m) return null;
+  const [, a, mes, d] = m;
+  const n = Number(mes);
+  if (n < 1 || n > 12 || Number(d) < 1 || Number(d) > 31) return null;
+  return `${d}/${mes}/${a}`;
 }
 
 /**

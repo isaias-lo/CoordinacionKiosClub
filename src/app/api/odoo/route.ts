@@ -11,6 +11,7 @@ import {
 } from '@/features/picking/seguimiento/atribucion';
 import { buscadorDeNombres, personaDeCuenta } from '@/features/picking/seguimiento/nombreDeCuenta';
 import { horaDeAsignacion } from '@/features/picking/planilla/horasPlanilla';
+import { fechaParaOrigen } from '@/features/picking/planilla/auditores';
 import { faltaTrazaDelNombre, type FilaNombreDePicking } from '@/features/picking/planilla/nombreDePicking';
 import { indiceAnotado, olasDiceOtra } from '@/features/picking/seguimiento/anotado';
 import { elegibles, type PersonaPicking } from '@/features/picking/ajustes/personasPicking';
@@ -857,7 +858,12 @@ export async function POST(req: NextRequest) {
        El dominio pide `ilike 'AUDI'` en vez de la palabra entera: el 19/11/2026 apareció una
        escrita «AUDIOTORIA», con la T y la O cambiadas de lugar. `esAuditoria` afina después, en
        `planilla/auditores.ts`. Son pocas filas —unas 50 por día—, así que la consulta es
-       barata. */
+       barata.
+
+       Desde el 11/12/2026 pide también las auditorías cuyo ORIGEN dice ese día, aunque se hayan
+       hecho después (65POF: apertura del jueves 10/12, auditada el viernes 11/12), y manda la hora
+       de asignación y las líneas, para que la celda del auditor dibuje su reloj como la del picker.
+       Ver «LO QUE NO ALCANZA A MOSTRAR» en `planilla/auditores.ts`. */
     if (action === 'auditorias_dia') {
       const pedidas: unknown = body.fechas;
       const fechas = Array.isArray(pedidas)
@@ -869,33 +875,68 @@ export async function POST(req: NextRequest) {
       const url = SRV_URL_PROCESSED, db = SRV_DB, apiKey = SRV_API_KEY, uid = _cachedUid;
       if (!uid || !url || !db || !apiKey) return NextResponse.json({ ok: true, auditorias: [] });
 
-      const auditorias: Array<Record<string, unknown>> = [];
+      type FilaAuditoria = {
+        name: string; origin: string | false; state: string;
+        user_id: [number, string] | false; date_done: string | false;
+        location_dest_id: [number, string] | false; partner_id: [number, string] | false;
+        batch_id: [number, string] | false; user_assigned_date: string | false; move_line_ids: number[];
+      };
+      const porDia: Array<{ fecha: string; filas: FilaAuditoria[] }> = [];
       for (const fecha of fechas) {
         const { desde, hasta } = diaChileParaOdoo(fecha);
+        // Las programadas o validadas ese día, O las de los movimientos de ese día: el origen lleva
+        // la fecha del trabajo («… 65POF 10/12/2026»), se audite cuando se audite.
+        const enOrigen = fechaParaOrigen(fecha);
         const filas = (await odooRpc(url, {
           service: 'object', method: 'execute_kw',
           args: [db, uid, apiKey, 'stock.picking', 'search_read', [[
             ['state', 'not in', ['draft', 'cancel']],
             ['origin', 'ilike', 'AUDI'],
+            ...(enOrigen ? ['|'] : []),
             '|',
             '&', ['scheduled_date', '>=', desde], ['scheduled_date', '<', hasta],
             '&', ['date_done', '>=', desde], ['date_done', '<', hasta],
-          ]], { fields: ['name', 'origin', 'state', 'user_id', 'date_done',
-                         'location_dest_id', 'partner_id'], limit: 400 }],
-        })) as Array<{
-          name: string; origin: string | false; state: string;
-          user_id: [number, string] | false; date_done: string | false;
-          location_dest_id: [number, string] | false; partner_id: [number, string] | false;
-        }>;
+            ...(enOrigen ? [['origin', 'ilike', enOrigen]] : []),
+          ]], { fields: ['name', 'origin', 'state', 'user_id', 'date_done', 'location_dest_id', 'partner_id',
+                         'batch_id', 'user_assigned_date', 'move_line_ids'], limit: 400 }],
+        })) as FilaAuditoria[];
+        porDia.push({ fecha, filas });
+      }
 
+      // La hora de asignación: la de Odoo o, si no la tiene, la creación de su tanda —el pase al
+      // auditor—, igual que los movimientos de la planilla (`horaDeAsignacion`). Sin ella la celda
+      // del auditor no tiene desde cuándo medir. Si la lectura falla, queda sin reloj, como antes.
+      const tandasSinHora = [...new Set(porDia.flatMap(d => d.filas)
+        .filter(f => typeof f.user_assigned_date !== 'string' && Array.isArray(f.batch_id))
+        .map(f => (f.batch_id as [number, string])[0]))];
+      const creacionDeSuTanda = new Map<number, string>();
+      if (tandasSinHora.length) {
+        try {
+          const tandas = (await odooRpc(url, {
+            service: 'object', method: 'execute_kw',
+            args: [db, uid, apiKey, 'stock.picking.batch', 'read', [tandasSinHora], { fields: ['create_date'] }],
+          })) as Array<{ id: number; create_date: string | false }>;
+          for (const t of tandas) if (typeof t.create_date === 'string') creacionDeSuTanda.set(t.id, t.create_date);
+        } catch { /* sin la hora de la tanda, la auditoría queda sin reloj */ }
+      }
+
+      // Una auditoría puede llegar en dos de los días pedidos —la de una apertura, por su origen y
+      // por el día en que se hizo—: va una sola vez.
+      const vistas = new Set<string>();
+      const auditorias: Array<Record<string, unknown>> = [];
+      for (const { fecha, filas } of porDia) {
         for (const f of filas) {
+          if (vistas.has(f.name)) continue;
+          vistas.add(f.name);
           auditorias.push({
             ref: f.name,
             origin: typeof f.origin === 'string' ? f.origin : '',
             estado: f.state,
-            registros: 0,
+            // Lo que Odoo muestra como «registros»: `move_line_ids`. Ver `MovimientoPlanilla.registros`.
+            registros: Array.isArray(f.move_line_ids) ? f.move_line_ids.length : 0,
             responsable: Array.isArray(f.user_id) ? f.user_id[1] : '',
-            asignadoEn: null,
+            asignadoEn: horaDeAsignacion(f.user_assigned_date,
+              Array.isArray(f.batch_id) ? creacionDeSuTanda.get(f.batch_id[0]) : null),
             validadoEn: typeof f.date_done === 'string' ? f.date_done : null,
             toLocation: Array.isArray(f.location_dest_id) ? String(f.location_dest_id[1] ?? '') : '',
             partner: Array.isArray(f.partner_id) ? String(f.partner_id[1] ?? '') : '',

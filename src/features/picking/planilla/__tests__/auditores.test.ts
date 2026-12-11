@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { auditoresPorCelda, claveCelda, fechaDeOrigen, seAuditoSolo } from '../auditores';
+import { auditoresPorCelda, claveCelda, fechaDeOrigen, fechaParaOrigen, seAuditoSolo } from '../auditores';
 import type { MovimientoOdoo } from '../desdeOdoo';
 
 const HOY = '2026-11-19';
@@ -44,6 +44,23 @@ describe('fechaDeOrigen', () => {
 
   it('un mes imposible no pasa', () => {
     expect(fechaDeOrigen('Abastecimiento Comida 53VAL 19/13/2026')).toBeNull();
+  });
+});
+
+describe('fechaParaOrigen: la fecha como la escribe el origen', () => {
+  it('65POF: las auditorías del viernes dicen «10/12/2026», el día de la apertura', () => {
+    expect(fechaParaOrigen('2026-12-10')).toBe('10/12/2026');
+  });
+
+  it('es la contracara de fechaDeOrigen', () => {
+    expect(fechaDeOrigen(`AUDITORIA Abastecimiento Apertura Comida 1 - 65POF ${fechaParaOrigen('2026-12-10')}`))
+      .toBe('2026-12-10');
+  });
+
+  it('una fecha mal formada no pide nada', () => {
+    expect(fechaParaOrigen('10/12/2026')).toBeNull();
+    expect(fechaParaOrigen('2026-13-01')).toBeNull();
+    expect(fechaParaOrigen('')).toBeNull();
   });
 });
 
