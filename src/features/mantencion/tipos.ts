@@ -1,6 +1,8 @@
 // Las formas que viajan entre la API de Mantención y las pantallas. Las columnas de la base están
 // en sql/2026-11-19_mantencion_fase1.sql; acá van en camelCase, como el resto de la app.
 
+import type { EstadoMaterial, MotivoNoSePudo } from './utils/rutas';
+
 export const ESTADOS_SOLICITUD = [
   'pendiente', 'programada', 'en_ejecucion', 'por_cerrar', 'cerrada', 'no_resuelta', 'descartada',
 ] as const;
@@ -91,6 +93,9 @@ export interface TiendaMant {
   nombre: string;
   /** Etiqueta de Mantención: RM, Costa, Ruta Sur, Ruta Norte o «Sin zona». */
   zona: string;
+  /** Dónde está, para el mapa de las rutas. Los lugares de Mantención (el CD) no traen. */
+  lat?: number | null;
+  lon?: number | null;
 }
 
 /** Lo que cada pantalla necesita saber de quién la abre. */
@@ -98,4 +103,66 @@ export interface ContextoMant {
   tiendas: TiendaMant[];
   categorias: string[];
   veTodo: boolean;
+}
+
+// ── Fase 2: rutas, técnicos y materiales (sql/2026-12-11_mantencion_fase2.sql) ─────────────────
+
+export type ResultadoTrabajo = 'listo' | 'no_se_pudo';
+
+/** Una solicitud en una visita. Una solicitud que vuelve a otra ruta tiene otro trabajo. */
+export interface TrabajoMant {
+  id: number;
+  solicitudId: string;
+  resultado: ResultadoTrabajo | null;
+  motivo: MotivoNoSePudo | null;
+  texto: string | null;
+  resultadoEn: string | null;
+  resultadoPorNombre: string | null;
+  cierre: 'cerrada' | 'devuelta' | null;
+  cierreNota: string | null;
+  cierreEn: string | null;
+}
+
+export interface ParadaMant {
+  id: number;
+  orden: number;
+  codigoTienda: string;
+  nombreTienda: string;
+  direccion: string | null;
+  lat: number | null;
+  lon: number | null;
+  llegadaEn: string | null;
+  trabajos: TrabajoMant[];
+}
+
+/** Uno o varios técnicos: si van juntos o separados lo decide Jesús en cada ruta. */
+export interface RutaMant {
+  id: string;
+  fecha: string;
+  tecnicos: TecnicoMant[];
+  creadaPorNombre: string | null;
+  createdAt: string;
+  paradas: ParadaMant[];
+}
+
+export interface TecnicoMant { id: string; nombre: string }
+
+export interface MaterialMant {
+  id: number;
+  solicitudId: string;
+  trabajoId: number | null;
+  tipo: 'falta' | 'usado';
+  material: string;
+  cantidad: number;
+  estado: EstadoMaterial | null;
+  reportadoPorNombre: string | null;
+  createdAt: string;
+}
+
+/** Un trabajo que el técnico dio por listo y espera el cierre de Jesús («Por cerrar»). */
+export interface PorCerrar {
+  trabajo: TrabajoMant;
+  solicitud: SolicitudMant;
+  fecha: string;
+  tecnicos: string[];
 }

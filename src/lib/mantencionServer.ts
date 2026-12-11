@@ -68,7 +68,7 @@ async function soloTiendasDe(sb: SupabaseClient, persona: Persona): Promise<Tien
     codigos = (data ?? []).map(r => r.codigo_tienda as string);
     if (codigos.length === 0) return [];
   }
-  let q = sb.from('tiendas').select('codigo, nombre, sector_comuna, lat').order('codigo');
+  let q = sb.from('tiendas').select('codigo, nombre, sector_comuna, lat, lon').order('codigo');
   q = codigos ? q.in('codigo', codigos) : q.eq('activo', true);
   const { data, error } = await q;
   if (error) throw new Error(`tiendas: ${error.message}`);
@@ -76,6 +76,9 @@ async function soloTiendasDe(sb: SupabaseClient, persona: Persona): Promise<Tien
     codigo: t.codigo as string,
     nombre: (t.nombre as string | null)?.trim() || (t.codigo as string),
     zona: etiquetaZonaDeTienda(t.sector_comuna as string | null, t.lat as number | null),
+    // Para el mapa de «Armar ruta» (Fase 2). Una tienda sin coordenadas no se puede rutear.
+    lat: (t.lat as number | null) ?? null,
+    lon: (t.lon as number | null) ?? null,
   }));
 }
 
