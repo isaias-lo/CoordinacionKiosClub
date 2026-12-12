@@ -6,7 +6,8 @@
 // ── CUÁNDO SE COPIA ───────────────────────────────────────────────────────────────────────────
 //
 // Después de cada cambio que la hoja muestra (crear, clasificar, espera, descartar, unir, una pieza
-// medida o fabricada), con `after()`: la respuesta al celular no espera a Google. Y a pedido, con
+// medida o fabricada; y desde la Fase 2, publicar o borrar una ruta, lo que marca el técnico, el
+// cierre y los materiales), con `after()`: la respuesta al celular no espera a Google. Y a pedido, con
 // «Reescribir la hoja» en Ajustes, que además sirve de carga inicial.
 //
 // Cada vez se sincroniza TODO, no solo la solicitud que cambió: la base manda, y lo que no llegó
@@ -16,7 +17,7 @@
 // ── PERMISO ───────────────────────────────────────────────────────────────────────────────────
 //
 // La cuenta de servicio es `fileOrganizer` de la planilla (unidad compartida), medido el 09/12/2026
-// con la API de Drive: puede escribir y crear la pestaña «Taller».
+// con la API de Drive: puede escribir y crear pestañas («Taller»; desde el 11/12, «Rutas» y «Materiales»).
 
 import { after } from 'next/server';
 import { google, type sheets_v4 } from 'googleapis';
@@ -27,8 +28,14 @@ import type { ZonaRuteo } from '@/lib/sectores';
 import { etiquetaZona, etiquetaZonaDeTienda } from '@/features/mantencion/utils/zonaTienda';
 import { COLUMNAS_PIEZA, COLUMNAS_SOLICITUD, type FilaPieza, type FilaSolicitud } from '@/features/mantencion/utils/filas';
 import {
-  COLUMNAS_SOLICITUDES, COLUMNAS_TALLER, HOJA_SOLICITUDES, HOJA_TALLER, ID_HOJA_MANTENCION, faltaEnGrilla, letraColumna, planHoja,
-  rangosDeEscrituras, registroPieza, registroSolicitud, titulosQueFaltan,
+  COLUMNAS_MATERIAL, COLUMNAS_PARADA, COLUMNAS_RUTA, COLUMNAS_TRABAJO,
+  type FilaMaterial, type FilaParada, type FilaRuta, type FilaTrabajo,
+} from '@/features/mantencion/utils/filasRuta';
+import { urlRutaGoogle } from '@/features/mantencion/utils/rutas';
+import {
+  COLUMNAS_MATERIALES, COLUMNAS_RUTAS, COLUMNAS_SOLICITUDES, COLUMNAS_TALLER, COLUMNAS_VISITAS, HOJA_MATERIALES, HOJA_RUTAS,
+  HOJA_SOLICITUDES, HOJA_TALLER, HOJA_VISITAS, ID_HOJA_MANTENCION, estadoRutaHoja, faltaEnGrilla, letraColumna, planHoja,
+  rangosDeEscrituras, registroMaterial, registroParada, registroPieza, registroSolicitud, registroVisita, titulosQueFaltan,
   type Grilla, type Registro, type ResultadoHoja, type ResultadoPestana, type Tienda,
 } from '@/features/mantencion/utils/hojaRegistro';
 
@@ -67,7 +74,7 @@ async function todas<T>(
  */
 async function catalogo(sb: SupabaseClient): Promise<Map<string, Tienda>> {
   const [tiendas, lugares] = await Promise.all([
-    sb.from('tiendas').select('codigo, nombre, sector_comuna, lat'),
+    sb.from('tiendas').select('codigo, nombre, sector_comuna, lat, lon'),
     sb.from('mant_lugares').select('codigo, nombre, zona'),
   ]);
   if (tiendas.error) throw new Error(`tiendas: ${tiendas.error.message}`);
@@ -77,6 +84,8 @@ async function catalogo(sb: SupabaseClient): Promise<Map<string, Tienda>> {
     m.set(t.codigo as string, {
       nombre: (t.nombre as string | null)?.trim() || (t.codigo as string),
       zona: etiquetaZonaDeTienda(t.sector_comuna as string | null, t.lat as number | null),
+      lat: (t.lat as number | null) ?? null,
+      lon: (t.lon as number | null) ?? null,
     });
   }
   for (const l of lugares.data ?? []) {
@@ -173,7 +182,7 @@ async function sincronizarPestana(
   return { agregadas: plan.agregadas, actualizadas: plan.actualizadas, titulosNuevos };
 }
 
-/** Deja las pestañas «Solicitudes» y «Taller» iguales a la base. */
+/** Deja «Solicitudes», «Taller», «Rutas», «Visitas» y «Materiales» iguales a la base. «Lista de compra» se calcula sola. */
 export async function sincronizarHojaMantencion(sb: SupabaseClient = supabaseServer()): Promise<ResultadoHoja> {
   const [solicitudes, piezas, tiendas] = await Promise.all([
     todas<FilaSolicitud>((d, h) => sb.from('mant_solicitudes').select(COLUMNAS_SOLICITUD)
@@ -182,13 +191,20 @@ export async function sincronizarHojaMantencion(sb: SupabaseClient = supabaseSer
       .order('id', { ascending: true }).range(d, h), 'mant_piezas'),
     catalogo(sb),
   ]);
+  // Fase 2. Sin rango de fechas a propósito: la hoja es el REGISTRO completo, como «Solicitudes».
+  const [rutas, paradas, trabajos, materiales] = await Promise.all([
+    todas<FilaRuta>((d, h) => sb.from('mant_rutas').select(COLUMNAS_RUTA).order('fecha').order('id').range(d, h), 'mant_rutas'),
+    todas<FilaParada>((d, h) => sb.from('mant_paradas').select(COLUMNAS_PARADA).order('id').range(d, h), 'mant_paradas'),
+    todas<FilaTrabajo>((d, h) => sb.from('mant_trabajos').select(COLUMNAS_TRABAJO).order('id').range(d, h), 'mant_trabajos'),
+    todas<FilaMaterial>((d, h) => sb.from('mant_materiales').select(COLUMNAS_MATERIAL).order('id').range(d, h), 'mant_materiales'),
+  ]);
 
   const piezasDe = new Map<string, FilaPieza[]>();
   for (const p of piezas) piezasDe.set(p.solicitud_id, [...(piezasDe.get(p.solicitud_id) ?? []), p]);
   const solicitudDe = new Map(solicitudes.map(s => [s.id, s]));
 
   const gs = cliente();
-  const pestanas = await asegurarPestanas(gs, [HOJA_SOLICITUDES, HOJA_TALLER]);
+  const pestanas = await asegurarPestanas(gs, [HOJA_SOLICITUDES, HOJA_TALLER, HOJA_RUTAS, HOJA_VISITAS, HOJA_MATERIALES]);
   const ahora = fmtFechaHoraChile(new Date());
 
   const regSolicitudes = solicitudes.map(s => registroSolicitud(s, piezasDe.get(s.id) ?? [], tiendas.get(s.codigo_tienda)));
@@ -197,12 +213,53 @@ export async function sincronizarHojaMantencion(sb: SupabaseClient = supabaseSer
     return registroPieza(p, s, s ? tiendas.get(s.codigo_tienda) : undefined);
   });
 
+  const rutaDe = new Map(rutas.map(r => [r.id, r]));
+  const tiendaDe = (s: FilaSolicitud | undefined) => (s ? tiendas.get(s.codigo_tienda) : undefined);
+  const trabajosDe = new Map<number, FilaTrabajo[]>();
+  for (const t of trabajos) trabajosDe.set(t.parada_id, [...(trabajosDe.get(t.parada_id) ?? []), t]);
+  const paradasDe = new Map<string, FilaParada[]>();
+  for (const p of paradas) paradasDe.set(p.ruta_id, [...(paradasDe.get(p.ruta_id) ?? []), p]);
+  const usadosDe = new Map<number, Array<{ material: string; cantidad: number }>>();
+  for (const m of materiales) {
+    if (m.tipo === 'usado' && m.trabajo_id != null) usadosDe.set(m.trabajo_id, [...(usadosDe.get(m.trabajo_id) ?? []), m]);
+  }
+  const paraEstado = (p: FilaParada) => ({ llegadaEn: p.llegada_en, trabajos: (trabajosDe.get(p.id) ?? []).map(t => ({ resultado: t.resultado as 'listo' | 'no_se_pudo' | null })) });
+
+  // «Rutas»: una fila por parada, por fecha de ruta y orden de parada (se lee como un diario).
+  const regParadas = [...paradas]
+    .sort((a, b) => (rutaDe.get(a.ruta_id)?.fecha ?? '').localeCompare(rutaDe.get(b.ruta_id)?.fecha ?? '')
+      || a.ruta_id.localeCompare(b.ruta_id) || a.orden - b.orden)
+    .map(p => {
+      const deLaRuta = (paradasDe.get(p.ruta_id) ?? []).sort((a, b) => a.orden - b.orden);
+      const ubicadas = deLaRuta.map(x => tiendas.get(x.codigo_tienda)).filter((t): t is Tienda & { lat: number; lon: number } => t?.lat != null && t?.lon != null);
+      const titulos = (trabajosDe.get(p.id) ?? []).map(t => solicitudDe.get(t.solicitud_id)?.descripcion ?? t.solicitud_id);
+      return registroParada(p, rutaDe.get(p.ruta_id), estadoRutaHoja(deLaRuta.map(paraEstado)), urlRutaGoogle(ubicadas), titulos, tiendas.get(p.codigo_tienda));
+    });
+  // «Visitas»: solo las ya marcadas por el técnico.
+  const paradaDe = new Map(paradas.map(p => [p.id, p]));
+  const regVisitas = trabajos
+    .map(t => {
+      const s = solicitudDe.get(t.solicitud_id);
+      return registroVisita(t, rutaDe.get(paradaDe.get(t.parada_id)?.ruta_id ?? ''), s, usadosDe.get(t.id) ?? [], tiendaDe(s));
+    })
+    .filter((r): r is Registro => r !== null);
+  // «Materiales»: lo que faltó.
+  const regMateriales = materiales
+    .map(m => { const s = solicitudDe.get(m.solicitud_id); return registroMaterial(m, s, tiendaDe(s)); })
+    .filter((r): r is Registro => r !== null);
+
   // Una después de la otra: si la primera falla, la segunda no corre con una hoja a medias.
   const resSolicitudes = await sincronizarPestana(
     gs, HOJA_SOLICITUDES, pestanas.get(HOJA_SOLICITUDES)!, COLUMNAS_SOLICITUDES, 'ID solicitud', regSolicitudes, ahora);
   const resTaller = await sincronizarPestana(
     gs, HOJA_TALLER, pestanas.get(HOJA_TALLER)!, COLUMNAS_TALLER, 'ID pieza', regPiezas, ahora);
-  return { solicitudes: resSolicitudes, taller: resTaller };
+  const resRutas = await sincronizarPestana(
+    gs, HOJA_RUTAS, pestanas.get(HOJA_RUTAS)!, COLUMNAS_RUTAS, 'ID parada', regParadas, ahora);
+  const resVisitas = await sincronizarPestana(
+    gs, HOJA_VISITAS, pestanas.get(HOJA_VISITAS)!, COLUMNAS_VISITAS, 'ID visita', regVisitas, ahora);
+  const resMateriales = await sincronizarPestana(
+    gs, HOJA_MATERIALES, pestanas.get(HOJA_MATERIALES)!, COLUMNAS_MATERIALES, 'ID material', regMateriales, ahora);
+  return { solicitudes: resSolicitudes, taller: resTaller, rutas: resRutas, visitas: resVisitas, materiales: resMateriales };
 }
 
 /**

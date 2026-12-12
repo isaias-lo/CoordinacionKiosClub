@@ -2,8 +2,10 @@ import { describe, it, expect } from 'vitest';
 import {
   COLUMNAS_SOLICITUDES, COLUMNAS_TALLER, columnasDeLaApp, faltaEnGrilla, letraColumna, planHoja, rangosDeEscrituras,
   registroPieza, registroSolicitud, resumenHoja, textoEstado, textoPiezasHoja, titulosQueFaltan,
+  COLUMNAS_MATERIALES, COLUMNAS_RUTAS, COLUMNAS_VISITAS, estadoRutaHoja, registroMaterial, registroParada, registroVisita,
 } from '../hojaRegistro';
 import type { FilaPieza, FilaSolicitud } from '../filas';
+import type { FilaMaterial, FilaParada, FilaRuta, FilaTrabajo } from '../filasRuta';
 
 const sol = (p: Partial<FilaSolicitud> = {}): FilaSolicitud => ({
   id: '5e814323-fdff-43fc-a363-f79ef3107927', codigo_tienda: '05LP', categoria: 'Ranurados y pallets',
@@ -204,14 +206,24 @@ describe('letraColumna / rangosDeEscrituras', () => {
 describe('resumenHoja', () => {
   const vacia = { agregadas: 0, actualizadas: 0, titulosNuevos: [] as string[] };
   it('nada que cambiar', () => {
-    expect(resumenHoja({ solicitudes: vacia, taller: vacia })).toBe('La hoja ya estaba al día: no hubo nada que cambiar.');
+    expect(resumenHoja({ solicitudes: vacia, taller: vacia, rutas: vacia, visitas: vacia, materiales: vacia })).toBe('La hoja ya estaba al día: no hubo nada que cambiar.');
   });
 
   it('carga inicial: singular, plural y columnas agregadas', () => {
     expect(resumenHoja({
       solicitudes: { agregadas: 3, actualizadas: 0, titulosNuevos: ['En espera desde', 'Nota de la espera', 'Piezas para el taller', 'Actualizada'] },
       taller: { agregadas: 1, actualizadas: 1, titulosNuevos: [] },
+      rutas: vacia, visitas: vacia, materiales: vacia,
     })).toBe('Listo: 3 solicitudes nuevas, 1 pieza nueva en Taller, 1 pieza al día en Taller, 4 columnas agregadas al final.');
+  });
+
+  it('cuenta también las visitas y los materiales', () => {
+    expect(resumenHoja({
+      solicitudes: vacia, taller: vacia,
+      rutas: { agregadas: 4, actualizadas: 1, titulosNuevos: [] },
+      visitas: { agregadas: 2, actualizadas: 0, titulosNuevos: ['ID visita'] },
+      materiales: { agregadas: 1, actualizadas: 0, titulosNuevos: [] },
+    })).toBe('Listo: 4 paradas nuevas en Rutas, 1 parada al día en Rutas, 2 visitas nuevas, 1 material nuevo, 1 columna agregada al final.');
   });
 });
 
@@ -223,5 +235,89 @@ describe('faltaEnGrilla', () => {
   it('si cabe, no agrega nada; filas de más también', () => {
     expect(faltaEnGrilla({ filas: 1000, columnas: 26 }, { filas: 3, columnas: 22 })).toEqual({ filas: 0, columnas: 0 });
     expect(faltaEnGrilla({ filas: 1000, columnas: 26 }, { filas: 1003, columnas: 1 })).toEqual({ filas: 3, columnas: 0 });
+  });
+});
+
+describe('Fase 2: «Rutas», «Visitas» y «Materiales» con el diseño que la hoja ya traía', () => {
+  const ruta: FilaRuta = { id: 'r1', fecha: '2026-12-12', tecnico_ids: ['t1', 't2'], tecnico_nombres: ['Juan Soto', 'Ana Díaz'], creada_por_nombre: 'Jesus', created_at: 'x' };
+  const parada: FilaParada = { id: 3, ruta_id: 'r1', orden: 2, codigo_tienda: '05LP', llegada_en: '2026-12-12T14:05:00Z' };
+  const trabajo = (p: Partial<FilaTrabajo> = {}): FilaTrabajo => ({
+    id: 77, parada_id: 3, solicitud_id: sol().id, resultado: null, motivo: null, texto: null, resultado_en: null,
+    resultado_por_nombre: null, cierre: null, cierre_nota: null, cierre_en: null, ...p,
+  });
+  const material = (p: Partial<FilaMaterial> = {}): FilaMaterial => ({
+    id: 9, solicitud_id: sol().id, trabajo_id: 77, tipo: 'falta', material: 'Foco LED 50 W', cantidad: 1, estado: 'pedido',
+    reportado_por_nombre: 'Juan Soto', created_at: '2026-12-12T15:00:00Z', pedido_en: '2026-12-13T12:00:00Z', llego_en: null, ...p,
+  });
+  const sinActualizada = (c: readonly string[]) => c.filter(x => x !== 'Actualizada').sort();
+
+  it('cada registro trae exactamente las columnas de su pestaña (menos «Actualizada», que pone la sincronización)', () => {
+    expect(Object.keys(registroParada(parada, ruta, 'Publicada', 'https://maps', ['Fuga'], LP)).sort()).toEqual(sinActualizada(COLUMNAS_RUTAS));
+    expect(Object.keys(registroVisita(trabajo({ resultado: 'listo', resultado_en: 'x' }), ruta, sol(), [], LP)!).sort()).toEqual(sinActualizada(COLUMNAS_VISITAS));
+    expect(Object.keys(registroMaterial(material(), sol(), LP)!).sort()).toEqual(sinActualizada(COLUMNAS_MATERIALES));
+  });
+
+  it('las columnas que la hoja ya traía van primero y en su orden; lo de la app, al final', () => {
+    expect(COLUMNAS_RUTAS.slice(0, 9)).toEqual(['ID ruta', 'Fecha', 'Parada N°', 'Código de tienda', 'Tienda', 'Técnicos', 'Solicitudes en la parada', 'Estado de la ruta', 'Enlace a Google Maps']);
+    expect(COLUMNAS_VISITAS.slice(0, 10)).toEqual(['ID solicitud', 'Tienda', 'Fecha de la visita', 'Técnico', 'Resultado', 'Motivo', 'Descripción del técnico', 'Decisión de Jesús', 'Fecha de la decisión', 'Comentario de Jesús']);
+    // «Lista de compra» lee Materiales por POSICIÓN: D = Material, E = Cantidad, F = Estado.
+    expect([COLUMNAS_MATERIALES[3], COLUMNAS_MATERIALES[4], COLUMNAS_MATERIALES[5]]).toEqual(['Material', 'Cantidad', 'Estado']);
+  });
+
+  it('una parada: la ruta, la tienda y los trabajos', () => {
+    expect(registroParada(parada, ruta, 'En curso', 'https://maps', ['Fuga bajo el lavaplatos', 'Enchufe suelto'], LP)).toMatchObject({
+      'ID ruta': 'r1', 'Fecha': '12-12-2026', 'Parada N°': 2, 'Código de tienda': '05LP', 'Tienda': 'Luis Pasteur',
+      'Técnicos': 'Juan Soto, Ana Díaz', 'Solicitudes en la parada': 'Fuga bajo el lavaplatos; Enchufe suelto',
+      'Estado de la ruta': 'En curso', 'Enlace a Google Maps': 'https://maps', 'ID parada': '3',
+    });
+  });
+
+  it('una visita sin marcar no va a «Visitas»: está en «Rutas»', () => {
+    expect(registroVisita(trabajo(), ruta, sol(), [], LP)).toBeNull();
+  });
+
+  it('«Listo» es «Precierre» y «No se pudo» es «No resuelta» (las palabras de la lista de la hoja)', () => {
+    expect(registroVisita(trabajo({ resultado: 'listo', resultado_en: 'x', resultado_por_nombre: 'Juan Soto' }), ruta, sol(), [], LP))
+      .toMatchObject({ 'Resultado': 'Precierre', 'Técnico': 'Juan Soto', 'Fecha de la visita': '12-12-2026' });
+    expect(registroVisita(trabajo({ resultado: 'no_se_pudo', motivo: 'sin_acceso', resultado_en: 'x' }), ruta, sol(), [], LP))
+      .toMatchObject({ 'Resultado': 'No resuelta', 'Motivo': 'Sin acceso al lugar' });
+  });
+
+  it('cada motivo cae en una opción de la lista de la hoja; «No alcanzó el tiempo» va como «Otro motivo» y queda en la descripción', () => {
+    const opciones = ['Falta material', 'Sin acceso al lugar', 'Requiere especialista', 'Otro motivo'];
+    for (const motivo of ['material', 'sin_acceso', 'tiempo', 'especialista', 'otro']) {
+      expect(opciones).toContain(registroVisita(trabajo({ resultado: 'no_se_pudo', motivo, resultado_en: 'x' }), ruta, sol(), [], LP)!['Motivo']);
+    }
+    expect(registroVisita(trabajo({ resultado: 'no_se_pudo', motivo: 'tiempo', texto: 'Quedaban 2 tiendas', resultado_en: 'x' }), ruta, sol(), [], LP))
+      .toMatchObject({ 'Motivo': 'Otro motivo', 'Descripción del técnico': 'No alcanzó el tiempo. Quedaban 2 tiendas' });
+  });
+
+  it('la decisión de Jesús: «Cerrada» o «Devuelta», con su comentario', () => {
+    expect(registroVisita(trabajo({ resultado: 'listo', resultado_en: 'x', cierre: 'devuelta', cierre_nota: 'Falta la foto', cierre_en: '2026-12-13T12:00:00Z' }), ruta, sol(), [], LP))
+      .toMatchObject({ 'Decisión de Jesús': 'Devuelta', 'Comentario de Jesús': 'Falta la foto' });
+  });
+
+  it('los materiales usados van en su columna, al final', () => {
+    expect(registroVisita(trabajo({ resultado: 'listo', resultado_en: 'x' }), ruta, sol(), [{ material: 'Escuadras', cantidad: 2 }], LP)!['Materiales usados']).toBe('Escuadras ×2');
+  });
+
+  it('«Llegó» en la app es «Recibido» en la hoja; con fecha de pedido y de recepción', () => {
+    expect(registroMaterial(material({ estado: 'llego', llego_en: '2026-12-14T12:00:00Z' }), sol(), LP)).toMatchObject({
+      'Estado': 'Recibido', 'Material': 'Foco LED 50 W', 'Cantidad': 1, 'Tienda': 'Luis Pasteur',
+    });
+    expect(registroMaterial(material(), sol(), LP)).toMatchObject({ 'Estado': 'Pedido', 'Fecha de recepción': '' });
+    expect(registroMaterial(material({ estado: 'por_pedir' }), sol(), LP)!['Estado']).toBe('Por pedir');
+  });
+
+  it('lo usado no va a «Materiales»: ahí está lo que hay que conseguir', () => {
+    expect(registroMaterial(material({ tipo: 'usado', estado: null }), sol(), LP)).toBeNull();
+  });
+
+  it('estado de la ruta: Publicada → En curso → Terminada', () => {
+    const p = (llegadaEn: string | null, ...resultados: Array<'listo' | 'no_se_pudo' | null>) => ({ llegadaEn, trabajos: resultados.map(resultado => ({ resultado })) });
+    expect(estadoRutaHoja([p(null, null), p(null, null)])).toBe('Publicada');
+    expect(estadoRutaHoja([p('x', null), p(null, null)])).toBe('En curso');
+    expect(estadoRutaHoja([p(null, 'listo'), p(null, null)])).toBe('En curso');
+    expect(estadoRutaHoja([p(null, 'listo'), p('x', 'no_se_pudo')])).toBe('Terminada');
   });
 });
