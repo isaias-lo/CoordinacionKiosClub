@@ -8,6 +8,7 @@ import { ubicacionesDe } from '@/lib/mantencionRutas';
 import { veTodo } from '@/features/mantencion/utils/permisoMantencion';
 import { ESTADOS_MATERIAL, efectoDeMaterialQueLlego, type EstadoMaterial } from '@/features/mantencion/utils/rutas';
 import { COLUMNAS_MATERIAL, materialDeFila, type FilaMaterial } from '@/features/mantencion/utils/filasRuta';
+import { fechasDeEstadoMaterial } from '@/features/mantencion/utils/cierres';
 import { COLUMNAS_SOLICITUD, solicitudDeFila, type FilaSolicitud } from '@/features/mantencion/utils/filas';
 
 /**
@@ -70,12 +71,17 @@ export async function PATCH(request: NextRequest) {
     const { data: fila, error } = await sb.from('mant_materiales').select(COLUMNAS_MATERIAL).eq('id', id).maybeSingle();
     if (error) throw new Error(`mant_materiales: ${error.message}`);
     if (!fila) return NextResponse.json({ error: 'El material no existe' }, { status: 404 });
-    const m = materialDeFila(fila as FilaMaterial);
+    const crudo = fila as FilaMaterial;
+    const m = materialDeFila(crudo);
     if (m.tipo !== 'falta') return NextResponse.json({ error: 'Ese material es de los usados: no se pide' }, { status: 409 });
     if (m.estado === estado) return NextResponse.json({ ok: true });
 
     const { error: uErr } = await sb.from('mant_materiales')
-      .update({ estado, actualizado_por_nombre: persona.name }).eq('id', id);
+      .update({
+        estado, actualizado_por_nombre: persona.name,
+        // «Fecha de pedido» y «Fecha de recepción» de la hoja (ver `fechasDeEstadoMaterial`).
+        ...fechasDeEstadoMaterial(estado, { pedidoEn: crudo.pedido_en ?? null, llegoEn: crudo.llego_en ?? null }),
+      }).eq('id', id);
     if (uErr) throw new Error(`update mant_materiales: ${uErr.message}`);
 
     if (estado === 'llego') {

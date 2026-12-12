@@ -49,9 +49,12 @@ export interface FilaMaterial {
   estado: string | null;
   reportado_por_nombre: string | null;
   created_at: string;
+  /** Cuándo pasó a «Pedido» y a «Llegó» (sql/2026-12-11_mantencion_materiales_fechas.sql). */
+  pedido_en?: string | null;
+  llego_en?: string | null;
 }
 export const COLUMNAS_MATERIAL =
-  'id, solicitud_id, trabajo_id, tipo, material, cantidad, estado, reportado_por_nombre, created_at';
+  'id, solicitud_id, trabajo_id, tipo, material, cantidad, estado, reportado_por_nombre, created_at, pedido_en, llego_en';
 
 /** Lo que la ruta necesita de cada tienda: nombre y dónde está. */
 export interface LugarRuta { nombre: string; direccion: string | null; lat: number | null; lon: number | null }

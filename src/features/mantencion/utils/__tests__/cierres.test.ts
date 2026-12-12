@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { avisoDeCierre, gruposDeMateriales, ordenarPorCerrar, textoMateriales } from '../cierres';
+import { avisoDeCierre, fechasDeEstadoMaterial, gruposDeMateriales, ordenarPorCerrar, textoMateriales } from '../cierres';
 import type { MaterialMant, PorCerrar } from '../../tipos';
 
 const ahora = new Date('2026-12-11T15:00:00Z');
@@ -49,5 +49,29 @@ describe('gruposDeMateriales', () => {
 describe('textoMateriales', () => {
   it('nombre y cantidad', () => {
     expect(textoMateriales([{ material: 'Foco LED 50 W', cantidad: 1 }, { material: 'Tarugos', cantidad: 4 }])).toBe('Foco LED 50 W ×1, Tarugos ×4');
+  });
+});
+
+describe('fechasDeEstadoMaterial', () => {
+  const ahora = new Date('2026-12-12T15:00:00Z');
+  const iso = ahora.toISOString();
+
+  it('pedirlo pone la fecha de pedido; llegar pone la de recepción y conserva la de pedido', () => {
+    expect(fechasDeEstadoMaterial('pedido', { pedidoEn: null, llegoEn: null }, ahora)).toEqual({ pedido_en: iso, llego_en: null });
+    expect(fechasDeEstadoMaterial('llego', { pedidoEn: '2026-12-10T10:00:00Z', llegoEn: null }, ahora))
+      .toEqual({ pedido_en: '2026-12-10T10:00:00Z', llego_en: iso });
+  });
+
+  it('volver a «Pedido» desde «Llegó» borra la recepción (no llegó) y conserva el primer pedido', () => {
+    expect(fechasDeEstadoMaterial('pedido', { pedidoEn: '2026-12-10T10:00:00Z', llegoEn: '2026-12-11T10:00:00Z' }, ahora))
+      .toEqual({ pedido_en: '2026-12-10T10:00:00Z', llego_en: null });
+  });
+
+  it('volver a «Por pedir» borra las dos', () => {
+    expect(fechasDeEstadoMaterial('por_pedir', { pedidoEn: 'x', llegoEn: 'y' }, ahora)).toEqual({ pedido_en: null, llego_en: null });
+  });
+
+  it('llegar sin haberlo marcado pedido: solo la recepción', () => {
+    expect(fechasDeEstadoMaterial('llego', { pedidoEn: null, llegoEn: null }, ahora)).toEqual({ pedido_en: null, llego_en: iso });
   });
 });

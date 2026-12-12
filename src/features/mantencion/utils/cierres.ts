@@ -43,6 +43,22 @@ export function gruposDeMateriales(materiales: readonly MaterialMant[]): { pendi
   };
 }
 
+/**
+ * Las fechas que van con cada estado de un material (para «Fecha de pedido» y «Fecha de recepción»
+ * de la hoja). Volver atrás borra lo que ya no es cierto: si se marcó «Llegó» por error y se vuelve
+ * a «Pedido», no llegó. Pasar a «Pedido» de nuevo conserva la primera fecha de pedido.
+ */
+export function fechasDeEstadoMaterial(
+  estado: EstadoMaterial,
+  antes: { pedidoEn: string | null; llegoEn: string | null },
+  ahora: Date = new Date(),
+): { pedido_en: string | null; llego_en: string | null } {
+  const iso = ahora.toISOString();
+  if (estado === 'por_pedir') return { pedido_en: null, llego_en: null };
+  if (estado === 'pedido') return { pedido_en: antes.pedidoEn ?? iso, llego_en: null };
+  return { pedido_en: antes.pedidoEn, llego_en: antes.llegoEn ?? iso };
+}
+
 /** «Foco LED 50 W ×1, tarugos ×4» */
 export function textoMateriales(lista: ReadonlyArray<{ material: string; cantidad: number }>): string {
   return lista.map(m => `${m.material} ×${m.cantidad}`).join(', ');
