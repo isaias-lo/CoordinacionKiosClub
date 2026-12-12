@@ -71,16 +71,20 @@ export async function auditoriasDelRango(desde: string, hasta: string): Promise<
   const uid = await rpc({ service: 'common', method: 'login', args: [ODOO_DB, ODOO_USER, ODOO_KEY] });
   const tope = [masDias(hasta, 31), fechaChile(1)].sort()[0];
   const r = rangoChileParaOdoo(desde, tope);
+  // Y las VALIDADAS en el rango, aunque se hayan creado antes: la auditoría de una apertura puede
+  // crearse la tarde del día de la apertura y validarse al siguiente. Ver `delRegistro`.
+  const v = rangoChileParaOdoo(desde, hasta);
   const filas = await rpc({
     service: 'object', method: 'execute_kw',
     args: [ODOO_DB, uid, ODOO_KEY, 'stock.picking', 'search_read', [[
       ['name', '=like', '99REC/DT/%'],
       ['origin', 'ilike', 'AUD'],
-      ['create_date', '>=', r.desde],
-      ['create_date', '<', r.hasta],
-    ]], { fields: ['name', 'origin', 'state', 'user_id', 'create_date'], limit: 5000 }],
-  }) as Array<{ name: string; origin: string | false; state: string;
-                user_id: [number, string] | false; create_date: string }>;
+      '|',
+      '&', ['create_date', '>=', r.desde], ['create_date', '<', r.hasta],
+      '&', ['date_done', '>=', v.desde], ['date_done', '<', v.hasta],
+    ]], { fields: ['name', 'origin', 'state', 'user_id', 'create_date', 'date_done', 'move_line_ids'], limit: 5000 }],
+  }) as Array<{ name: string; origin: string | false; state: string; user_id: [number, string] | false;
+                create_date: string; date_done: string | false; move_line_ids: number[] }>;
 
   return delRegistro(filas.map(f => ({
     ref: f.name,
@@ -88,6 +92,8 @@ export async function auditoriasDelRango(desde: string, hasta: string): Promise<
     estado: f.state,
     cuenta: Array.isArray(f.user_id) ? String(f.user_id[1] ?? '') : '',
     creadaEl: f.create_date,
+    validadaEl: typeof f.date_done === 'string' ? f.date_done : null,
+    lineas: Array.isArray(f.move_line_ids) ? f.move_line_ids.length : undefined,
   })), desde, hasta);
 }
 

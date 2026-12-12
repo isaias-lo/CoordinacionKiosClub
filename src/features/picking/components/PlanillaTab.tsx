@@ -914,11 +914,13 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
       </div>
 
       {vista === 'planilla' && (
-        // Cómo se lee el reloj de cada celda. Fila 5 del mockup, aprobada el 02/12/2026.
+        // Cómo se lee el reloj de cada celda. Fila 5 del mockup, aprobada el 02/12/2026. El 11/12 el
+        // coordinador no entendió que las horas eran un EJEMPLO: ahora lo dice.
         <div style={{ flexShrink: 0, margin: '9px 16px 0', display: 'flex', gap: 18, flexWrap: 'wrap',
                       fontSize: 12, color: '#475569' }}>
-          <span><b style={{ color: '#15803D' }}>✓ 08:24–10:24 · 2 h 00</b> asignado a las 08:24, validado a las 10:24, tardó 2 h</span>
-          <span><b style={{ color: '#B45309' }}>● desde 10:33 · 1 h 18</b> asignado a las 10:33 y todavía en curso</span>
+          <span style={{ fontWeight: 700, color: '#334155' }}>Cómo leer la línea de horas bajo cada nombre (ejemplos):</span>
+          <span><b style={{ color: '#15803D' }}>✓ 08:24–10:24 · 2 h 00</b> se asignó a las 08:24, se validó a las 10:24 y tardó 2 h</span>
+          <span><b style={{ color: '#B45309' }}>● desde 10:33 · 1 h 18</b> se asignó a las 10:33 y sigue en curso: lleva 1 h 18</span>
           <span>La auditoría cuenta igual: desde que se le asigna al auditor hasta que la valida.</span>
         </div>
       )}
@@ -1338,7 +1340,7 @@ function BloqueAuditadoOtroDia({ grupos, ahora, onIrADia }: {
                         </td>
                         <td style={H_TD}>
                           {sinValidarEsta
-                            ? <span style={{ fontSize: 11.5, fontWeight: 600, color: '#B45309' }}>● asignada · sin validar</span>
+                            ? <span style={{ fontSize: 11.5, fontWeight: 600, color: '#B45309' }}>● {textoSinValidar(a.estado)}</span>
                             : linea
                               ? <span><b style={{ color: linea.estado === 'listo' ? '#15803D' : '#B45309' }}>
                                   {linea.estado === 'listo' ? '✓' : '●'}</b> {linea.rango}</span>
@@ -1547,7 +1549,7 @@ function CeldaAuditor({ quienes, cuentasDelPicker, onCorregir, ahora, fechaHoja 
               )}
             </button>
             {linea && <LineaDelReloj linea={linea} />}
-            {sinValidar && <span style={{ fontSize: 11, fontWeight: 600, color: '#B45309' }}>● asignada · sin validar</span>}
+            {sinValidar && <span style={{ fontSize: 11, fontWeight: 600, color: '#B45309' }}>● {textoSinValidar(sola?.estado ?? '')}</span>}
             <span style={{ color: '#94A3B8', fontSize: 11, fontVariantNumeric: 'tabular-nums' }}>
               {detalle}{!linea && a.hora ? ` · ${a.hora}` : ''}
             </span>
@@ -1855,6 +1857,11 @@ const TD_DER   = { padding: '4px 6px', textAlign: 'right', color: '#0F172A', ver
 // las secciones separadas por una línea más marcada —hasta ahí era una línea casi blanca, #F1F5F9—.
 // Cada celda de una sección lleva el número Y el nombre, con los mismos 4 px de relleno de `TD`.
 // Son propios de esa tabla: la vista Detalle sigue con los de arriba.
+/** Lo que dice una auditoría sin validar, con la palabra de Odoo: «Listo» es asignada, el resto espera. */
+function textoSinValidar(estado: string): string {
+  return estado === 'assigned' ? 'asignada · sin validar' : 'en espera en Odoo · sin validar';
+}
+
 const LINEA       = '1px solid #CBD5E1';
 const SEPARADOR   = '2px solid #64748B';
 const ANCHO_EST   = 44;

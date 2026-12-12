@@ -322,6 +322,44 @@ describe('delRango y armarPlan', () => {
   });
 });
 
+describe('delRegistro: la auditoría creada la tarde de la apertura y validada al día siguiente (65POF)', () => {
+  // Comida 1 (159927): creada el jueves 10/12 a las 17:18 de Chile y validada el viernes a las 10:22.
+  const comida1 = aud({ ref: '99REC/DT/159927', origin: 'AUDITORIA Abastecimiento Apertura Comida 1 - 65POF 10/12/2026',
+    creadaEl: '2026-12-10 20:18:17', validadaEl: '2026-12-11 13:22:32' });
+
+  it('entra al registrar el día en que se VALIDÓ', () => {
+    expect(delRegistro([comida1], '2026-12-11', '2026-12-11').map(a => a.ref)).toEqual(['99REC/DT/159927']);
+  });
+
+  it('y sigue entrando en el día de su origen', () => {
+    expect(delRegistro([comida1], '2026-12-10', '2026-12-10')).toHaveLength(1);
+  });
+
+  it('sin la fecha de validación queda como antes: solo por creación', () => {
+    expect(delRegistro([{ ...comida1, validadaEl: undefined }], '2026-12-11', '2026-12-11')).toEqual([]);
+  });
+
+  it('validada otro día no entra', () => {
+    expect(delRegistro([{ ...comida1, validadaEl: '2026-12-12 14:00:00' }], '2026-12-11', '2026-12-11')).toEqual([]);
+  });
+});
+
+describe('porValidar: sin líneas no se espera', () => {
+  it('la «Comida 2» repetida (160081): «En espera», con responsable y sin líneas', () => {
+    expect(porValidar(aud({ ref: '99REC/DT/160081', estado: 'confirmed', cuenta: 'Mario Patiño', lineas: 0,
+      origin: 'AUDITORIA Abastecimiento Apertura Comida 2 - 65POF 10/12/2026' }))).toBe(false);
+  });
+
+  it('la que se está haciendo, con líneas, sí (Hogar 4, 160099, antes de validarse)', () => {
+    expect(porValidar(aud({ ref: '99REC/DT/160099', estado: 'assigned', cuenta: 'Mario Patiño', lineas: 112,
+      origin: 'AUDITORIA Abastecimiento Apertura Hogar 4 - 65POF 10/12/2026' }))).toBe(true);
+  });
+
+  it('sin el dato de las líneas, como antes', () => {
+    expect(porValidar(aud({ estado: 'assigned' }))).toBe(true);
+  });
+});
+
 describe('delRegistro: la apertura auditada días después (66OSO, 09/12/2026)', () => {
   // Las 15 auditorías de la apertura de 66OSO se crearon el 09/12 entre las 12:10 y las 12:37 de Chile
   // (15:10 a 15:37 en Odoo, que guarda en UTC). Su origen dice el día de la apertura: 08/12.
