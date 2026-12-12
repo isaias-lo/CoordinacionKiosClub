@@ -158,8 +158,25 @@ describe('diaCorto', () => {
 
 describe('el nombre de una cuenta que está en la tabla sin nombre', () => {
   it('sale con la cuenta, no en blanco (Mario Patiño, 11/12)', () => {
-    const repetida = aud('99REC/DT/160081', 'Comida 2', 'Mario Patiño', { estado: 'confirmed', validadoEn: null, asignadoEn: null, registros: 0 });
-    const celdas = auditoriasPorCelda([repetida], { 'Mario Patiño': '' }, JUEVES);
-    expect(celdas.get('65POF|Comida')?.[0].nombre).toBe('Mario Patiño');
+    const pendiente = aud('99REC/DT/160099', 'Hogar 4', 'Mario Patiño', { estado: 'assigned', validadoEn: null, asignadoEn: null, registros: 112 });
+    const celdas = auditoriasPorCelda([pendiente], { 'Mario Patiño': '' }, JUEVES);
+    expect(celdas.get('65POF|Hogar')?.[0].nombre).toBe('Mario Patiño');
+  });
+});
+
+describe('una auditoría sin validar y SIN líneas no cuenta (la «Comida 2» repetida de 65POF, 160081)', () => {
+  const repetida = aud('99REC/DT/160081', 'Comida 2', 'Mario Patiño', {
+    estado: 'confirmed', validadoEn: null, asignadoEn: null, registros: 0, programadoEn: '2026-12-11 11:39:39' });
+
+  it('no va a la celda', () => {
+    expect(auditoriasPorCelda([repetida], NOMBRES, JUEVES).size).toBe(0);
+  });
+
+  it('ni a la franja de lo auditado hoy', () => {
+    expect(auditadoDeOtrosDias([repetida], NOMBRES, '2026-12-11', new Map())).toEqual([]);
+  });
+
+  it('una sin validar CON líneas sí cuenta: la están haciendo', () => {
+    expect(auditoriasPorCelda([{ ...repetida, registros: 100, estado: 'assigned' }], NOMBRES, JUEVES).size).toBe(1);
   });
 });

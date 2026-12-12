@@ -204,3 +204,15 @@ describe('seAuditoSolo', () => {
     expect(seAuditoSolo([], auditor)).toBe(false);
   });
 });
+
+describe('auditoresPorCelda: sin validar y sin líneas no es un auditor', () => {
+  it('la «Comida 2» repetida de 65POF (160081, «En espera», 0 líneas) no se suma a la celda', () => {
+    const m = auditoresPorCelda([crudo({ estado: 'confirmed', registros: 0, validadoEn: null, responsable: 'Mario Patiño' })],
+      NOMBRES, dias());
+    expect(m.size).toBe(0);
+  });
+  it('una sin validar con líneas sí: la están haciendo', () => {
+    const m = auditoresPorCelda([crudo({ estado: 'assigned', registros: 89, validadoEn: null })], NOMBRES, dias());
+    expect(m.get(claveCelda('53VAL', 'Comida'))).toHaveLength(1);
+  });
+});

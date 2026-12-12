@@ -73,6 +73,10 @@ export interface AuditoriaOdoo {
   cuenta: string;
   /** `create_date` tal como lo da Odoo: UTC sin zona, «YYYY-MM-DD HH:MM:SS». */
   creadaEl: string;
+  /** `date_done`, igual que `creadaEl`; `null` si no se validó. Ver `delRegistro`. */
+  validadaEl?: string | null;
+  /** Las líneas (`move_line_ids`): sin ninguna no hay nada que auditar. Ver `porValidar`. */
+  lineas?: number;
 }
 
 /** Una fila de la hoja PICKING de olas, con su fecha (lo que devuelve `leerRegistro`). */
@@ -177,9 +181,14 @@ function esAuditoriaDelCD(a: Pick<AuditoriaOdoo, 'ref' | 'origin'>): boolean {
  * el mismo origen y sin líneas, y nadie tiene que hacerlo. El 11/12/2026, en 65POF, el aviso pedía
  * esperar «Comida 6» y «Aseo 2», que ya estaban validadas: eran los restos 160151 y 160165 de la
  * 160096 y la 160070, y en Odoo no se veían porque no están en ninguna tanda.
+ *
+ * Ni una SIN LÍNEAS: Odoo la tiene «En espera» porque no reservó nada, y nadie la está haciendo. Fue
+ * la «Comida 2» 160081 del mismo 65POF, una repetida que Mario Patiño creó a las 08:39 junto a la
+ * verdadera (160074, validada a las 11:05). Sin el dato de las líneas se cuenta como antes.
  */
-export function porValidar(a: Pick<AuditoriaOdoo, 'ref' | 'estado' | 'origin' | 'cuenta'>): boolean {
-  return esAuditoriaDelCD(a) && a.estado !== 'done' && a.estado !== 'cancel' && !!a.cuenta?.trim();
+export function porValidar(a: Pick<AuditoriaOdoo, 'ref' | 'estado' | 'origin' | 'cuenta' | 'lineas'>): boolean {
+  return esAuditoriaDelCD(a) && a.estado !== 'done' && a.estado !== 'cancel' && !!a.cuenta?.trim()
+    && (a.lineas ?? 1) > 0;
 }
 
 /**
@@ -722,8 +731,14 @@ export function delRegistro(auditorias: readonly AuditoriaOdoo[], desde: string,
     if (!f) return false;
     if (f >= desde && f <= hasta) return true;            // su origen está en el rango
     if (f > hasta || f < PRIMER_DIA_DEL_BOTON) return false;
-    const creada = diaDeLaAuditoria(a);                   // origen anterior: entra si se CREÓ en el rango
-    return creada >= desde && creada <= hasta;
+    // Origen anterior: entra si se CREÓ o se VALIDÓ en el rango. Solo con la creación se perdía la
+    // que se crea la tarde de la apertura y se valida al día siguiente: la Comida 1 de 65POF
+    // (159927) se creó el jueves 10/12 a las 17:18 y se validó el viernes a las 10:22. Registrando
+    // el jueves todavía no estaba validada, y registrando el viernes no entraba: se cargaron 15 de
+    // 16. La que ya está en la hoja no se vuelve a cargar, así que entrar por los dos días no duplica.
+    const creada = diaDeLaAuditoria(a);
+    const validada = a.validadaEl ? fechaChileDe(odooDateToISO(a.validadaEl) ?? '') : '';
+    return (creada >= desde && creada <= hasta) || (!!validada && validada >= desde && validada <= hasta);
   });
 }
 

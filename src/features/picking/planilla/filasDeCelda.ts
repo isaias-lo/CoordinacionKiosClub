@@ -66,6 +66,9 @@ function auditoriaDe(m: MovimientoOdoo, nombres: Readonly<Record<string, string>
   if (!cod) return null;
   const cuenta = (m.responsable ?? '').trim();
   if (!cuenta) return null;   // una auditoría sin responsable no dice quién auditó
+  // Sin validar y sin líneas no la está haciendo nadie: Odoo la tiene «En espera», sin nada reservado
+  // (la «Comida 2» repetida de 65POF, 160081). Contarla mostraba 17 auditorías donde había 16.
+  if (m.estado !== 'done' && !(m.registros > 0)) return null;
   const apertura = movimientoDeApertura(m.origin);
   const hora = m.validadoEn ? fmtHoraChile(odooDateToISO(m.validadoEn)) : null;
   return {

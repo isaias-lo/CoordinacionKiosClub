@@ -146,6 +146,9 @@ export function auditoresPorCelda(
 
     const cuenta = (m.responsable ?? '').trim();
     if (!cuenta) continue;   // una auditoría sin responsable no dice quién auditó
+    // Sin validar y sin líneas no la está haciendo nadie: Odoo la tiene «En espera» (la «Comida 2»
+    // repetida de 65POF, 160081). Ver `porValidar` en `registroAuditoria.ts`.
+    if (m.estado !== 'done' && !(m.registros > 0)) continue;
 
     const clave = claveCelda(cod, cat as SeccionPlanilla);
     const lista = out.get(clave) ?? [];
