@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { fechaChile } from '@/lib/fechaChile';
 import { totalesKm, type ParametrosKm, type Viaje } from './utils/informeKm';
+import { confirmar } from '../shared/confirmar';
 
 // Pestaña «Registros» de Despacho: los informes que la operación lleva en planillas de Google,
 // vistos desde la app. Por ahora uno: el de KM de los camiones propios.
@@ -85,6 +86,36 @@ function InformeKmVista() {
   }, [datos]);
   const sinGps = useMemo(() => [...new Set((datos?.viajes ?? []).flatMap(v => v.sinGps))], [datos]);
 
+  // Escribir en la planilla. Por defecto hasta hace 3 días: la 2ª vuelta de un día se registra al
+  // día hábil siguiente, y lo que se escribe ya no se vuelve a escribir (ver la ruta POST).
+  const [hastaEscribir, setHastaEscribir] = useState(fechaChile(-3));
+  const [escribiendo, setEscribiendo] = useState(false);
+  const [resultado, setResultado] = useState('');
+  const escribir = useCallback(async () => {
+    const ok = await confirmar({
+      titulo: `¿Agregar a la planilla los viajes hasta el ${fechaCorta(hastaEscribir)}?`,
+      detalle: 'Se agregan solo los viajes posteriores a la última fecha que ya tiene la planilla, en DETALLE y KM POR DÍA, y se actualizan los totales de RESUMEN. Lo que ya está no se toca.',
+      aceptar: 'Escribir en la planilla',
+    });
+    if (!ok) return;
+    setEscribiendo(true); setResultado('');
+    try {
+      const res = await fetch('/api/registros/informe-km', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hasta: hastaEscribir }),
+      });
+      const json = await res.json() as { viajesNuevos?: number; diasNuevos?: number; hasta?: string; error?: string };
+      if (!res.ok) throw new Error(json.error ?? `Error ${res.status}`);
+      setResultado(json.viajesNuevos
+        ? `Listo: ${json.viajesNuevos} viajes y ${json.diasNuevos} días agregados hasta el ${fechaCorta(json.hasta ?? hastaEscribir)}.`
+        : `La planilla ya estaba al día hasta el ${fechaCorta(json.hasta ?? hastaEscribir)}.`);
+      void cargar();
+    } catch (e) {
+      setResultado(e instanceof Error ? e.message : 'No se pudo escribir la planilla');
+    } finally {
+      setEscribiendo(false);
+    }
+  }, [hastaEscribir, cargar]);
+
   return (
     <div className="px-4 pb-8">
       <form className="flex flex-wrap items-end gap-2 mb-3" onSubmit={e => { e.preventDefault(); void cargar(); }}>
@@ -123,6 +154,22 @@ function InformeKmVista() {
               ? (ultima ? `La planilla tiene viajes hasta el ${fechaCorta(ultima)}. Los posteriores aparecen marcados «Falta en la planilla».` : 'La planilla no tiene viajes todavía.')
               : 'La app no tiene acceso a la planilla del informe: se usan factor 1,30 y $500 por km.'}
           </p>
+          {datos.hoja.acceso && (
+            <div className="flex flex-wrap items-end gap-2 mb-3 bg-white border border-border rounded-lg px-3 py-2">
+              <label className="text-[13px] text-text-sub flex flex-col">Escribir en la planilla hasta
+                <input type="date" value={hastaEscribir} max={fechaChile(-1)} onChange={e => setHastaEscribir(e.target.value)}
+                  className="bg-white border border-border rounded px-2 py-2 text-[16px] text-text" />
+              </label>
+              <button type="button" disabled={escribiendo || !hastaEscribir} onClick={() => void escribir()}
+                className="min-h-[44px] px-4 rounded bg-navy text-white font-semibold border-none cursor-pointer disabled:opacity-60">
+                {escribiendo ? 'Escribiendo…' : 'Escribir en la planilla'}
+              </button>
+              <p className="text-[12px] text-text-sub m-0 basis-full">
+                La 2ª vuelta de un día se registra al día hábil siguiente: por eso se propone hasta hace 3 días.
+              </p>
+              {resultado && <p role="status" className="text-[13px] text-text m-0 basis-full">{resultado}</p>}
+            </div>
+          )}
           {sinGps.length > 0 && (
             <p className="text-[13px] text-[#B45309] mb-2">Sin GPS en Config. Tiendas, sus viajes quedan sin km: {sinGps.join(', ')}.</p>
           )}
