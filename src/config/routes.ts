@@ -46,6 +46,11 @@ export const MODULE_GROUPS: ModuleGroup[] = [
       { path: '/despacho/congelados',           label: 'Congelados'                       },
       { path: '/despacho/congelados/santiago',  label: 'RM / Costa (Cong.)', hidden: true },
       { path: '/despacho',               label: 'Enrutador'              },
+      // Informes ligados a las planillas de Google (el primero: KM de los camiones propios). Registrada
+      // aparte a propósito: tener `/despacho` NO la abre por prefijo, porque muestra costos. Se llama
+      // «Registros» como pidió Isaias; la URL es /informes para no chocar con `/registros`
+      // (Estado / Registros, en Seguimiento).
+      { path: '/despacho/informes',      label: 'Registros'              },
     ],
   },
   {
