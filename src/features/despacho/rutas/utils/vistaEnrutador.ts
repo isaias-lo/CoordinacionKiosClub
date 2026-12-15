@@ -10,18 +10,22 @@ import { useCallback, useEffect, useState } from 'react';
 
 export type VistaEnrutador = 'clasica' | 'nueva';
 
-export const LS_VISTA_ENRUTADOR = 'enrutador_vista';
+// La vista nueva es la de TODOS desde el 1 dic 2026 (Despacho unificado: Seco, Congelados y 2ª
+// vuelta en una sola pestaña). La llave cambió a propósito: con la vieja (`enrutador_vista`), quien
+// alguna vez tocó «Volver a la vista clásica» se habría quedado en la clásica sin enterarse del
+// cambio. Con la nueva llave todos parten en la nueva, y la clásica sigue a un toque en el menú ···.
+export const LS_VISTA_ENRUTADOR = 'enrutador_vista_2';
 
-/** Cualquier cosa que no sea exactamente «nueva» es la clásica: es la que ya funciona. */
+/** Solo «clasica» elegida a mano después del cambio vuelve a la clásica; lo demás es la nueva. */
 export function leerVista(raw: string | null | undefined): VistaEnrutador {
-  return raw === 'nueva' ? 'nueva' : 'clasica';
+  return raw === 'clasica' ? 'clasica' : 'nueva';
 }
 
 export function useVistaEnrutador(): [VistaEnrutador, (v: VistaEnrutador) => void] {
-  // Arranca en la clásica y lee la preferencia después de montar: igual en servidor y cliente.
-  const [vista, setVista] = useState<VistaEnrutador>('clasica');
+  // Arranca en la nueva y lee la preferencia después de montar: igual en servidor y cliente.
+  const [vista, setVista] = useState<VistaEnrutador>('nueva');
   useEffect(() => {
-    try { setVista(leerVista(localStorage.getItem(LS_VISTA_ENRUTADOR))); } catch { /* sin storage: clásica */ }
+    try { setVista(leerVista(localStorage.getItem(LS_VISTA_ENRUTADOR))); } catch { /* sin storage: nueva */ }
   }, []);
   const cambiar = useCallback((v: VistaEnrutador) => {
     setVista(v);

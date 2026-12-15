@@ -2,9 +2,11 @@
 
 // La vista nueva del Enrutador, «Un paso a la vez» (diseño A): el marco de arriba.
 //
-//   1. Cabecera: «Enrutador», el día de armado y el de salida, y el menú ···.
-//   2. Pestañas, con la activa subrayada en su color.
-//   3. La banda: qué falta ahora, una línea de contexto y un solo botón (ver `bandaEnrutador.ts`).
+//   1. Una sola fila: las pestañas (la activa subrayada en su color), los días de armado y
+//      salida, la campana y el menú ···.
+//   2. En Despacho, una fila compacta: selector Seco · Congelados · 2ª vuelta, qué falta ahora
+//      en una línea, un solo botón y «Ver mapa» (15 dic 2026: Isaias pidió que ocupe menos).
+//      En las otras pestañas, la banda con los pasos del día (ver `bandaEnrutador.ts`).
 //
 // Solo presentación. Lo que antes estaba en la barra de la cabecera clásica (supervisor, día de
 // armado, salida, asignación automática, actualizar, paradas, tablero vivo, terminar día,
@@ -14,21 +16,26 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, MoreHorizontal, X } from 'lucide-react';
 import { PASOS_DIA, type Banda, type SeccionEnrutador } from '../utils/bandaEnrutador';
+import { TIPOS_DESPACHO, esDespacho, pestanaDe, destinoPestana, type TipoDespacho } from '../utils/despachoUnificado';
 import { CampanaAvisos } from '@/components/campana/CampanaAvisos';
 
-/** Pestañas y su color, como en el diseño. */
+/** Pestañas y su color, como en el diseño. Despacho junta Seco, Congelados y 2ª vuelta desde el
+ *  1 dic 2026: se eligen con el selector de abajo (ver `utils/despachoUnificado.ts`). */
 export const PESTANAS: { id: SeccionEnrutador; texto: string; color: string }[] = [
   { id: 'drag',  texto: 'Despacho',   color: '#1B2A6B' },
-  { id: 'cong',  texto: 'Congelados', color: '#0E7490' },
-  { id: 'v2',    texto: '2ª vuelta',  color: '#5B21B6' },
   { id: 'flota', texto: 'Flota',      color: '#1B2A6B' },
   { id: 'plan',  texto: 'Plan',       color: '#0F766E' },
   { id: 'cal',   texto: 'Calendario', color: '#B45309' },
 ];
 
+/** El color del tablero abierto: cada tipo de Despacho conserva el que tenía su pestaña. */
 export function colorDe(modo: string): string {
-  return PESTANAS.find(p => p.id === modo)?.color ?? '#1B2A6B';
+  return TIPOS_DESPACHO.find(t => t.id === modo)?.color
+    ?? PESTANAS.find(p => p.id === modo)?.color ?? '#1B2A6B';
 }
+
+/** Un tipo del selector de Despacho, con lo que le falta. */
+export interface TipoEnSelector { id: TipoDespacho; detalle: string; badge?: number }
 
 interface Props {
   /** «lunes 6 oct» */
@@ -49,11 +56,17 @@ interface Props {
   cabecera?: { etiqueta: string; fecha: string; nota?: string };
   /** Algo propio de la pestaña a la izquierda de la banda, donde otras muestran los pasos. */
   bandaInicio?: ReactNode;
+  /** [Despacho unificado] Lo que falta en Seco, Congelados y 2ª vuelta, para el selector. */
+  tipos?: TipoEnSelector[];
+  /** El último tablero de Despacho que se abrió: a ese vuelve la pestaña desde Flota/Plan/Calendario. */
+  ultimoTipo?: TipoDespacho;
+  /** El botón «Ver mapa». Sin esto (teléfono, donde el mapa vive en el menú) no se dibuja. */
+  mapa?: { abierto: boolean; onAlternar: () => void };
 }
 
 export default function MarcoEnrutador({
   armado, sale, modo, onModo, pestanaBloqueada, pendientesBacklog, banda, onAccion, esMovil, menu,
-  cabecera, bandaInicio,
+  cabecera, bandaInicio, tipos, ultimoTipo = 'drag', mapa,
 }: Props) {
   const [menuAbierto, setMenuAbierto] = useState(false);
   const color = colorDe(modo);
@@ -80,62 +93,121 @@ export default function MarcoEnrutador({
     }
   }, [modo]);
 
+  const enDespacho = esDespacho(modo) && !!tipos;
+  const fechas = cabecera ? (
+    <span className="flex items-baseline gap-1.5 text-apoyo min-w-0 whitespace-nowrap" title={cabecera.nota}>
+      <span className="text-kmuted">{cabecera.etiqueta}</span>
+      <strong className="font-semibold text-ktext">{cabecera.fecha}</strong>
+    </span>
+  ) : (
+    <span className="flex items-center gap-1.5 text-apoyo min-w-0 whitespace-nowrap" title={`Armado ${armado} → sale ${sale}`}>
+      <span className="hidden lg:inline text-kmuted">Armado</span>
+      <strong className="hidden lg:inline font-semibold text-ktext">{armado}</strong>
+      <ArrowRight size={14} className="hidden lg:block text-kmuted flex-shrink-0" aria-hidden="true" />
+      <span className="text-kmuted">Sale</span>
+      <strong className="font-semibold text-ktext">{sale}</strong>
+    </span>
+  );
+
+  // El botón de la banda, compartido por las dos formas de la banda.
+  const botonBanda = banda.accion && (
+    <button type="button" onClick={() => onAccion(banda.accion!.id)}
+      className={`flex-shrink-0 rounded-[11px] px-4 text-apoyo font-bold text-white active:scale-[0.98] transition-transform ${enDespacho ? 'min-h-[40px]' : 'min-h-[44px] px-5 text-cuerpo'}`}
+      style={{ background: color }}>
+      {banda.accion.texto}
+    </button>
+  );
+
   return (
     <div className="flex-shrink-0 relative">
-      {/* 1. Cabecera */}
-      <header className="mobile-menu-safe bg-white border-b border-black/[0.09] flex items-center gap-3 md:gap-6 px-3 md:px-5 min-h-[56px] py-1.5">
-        {cabecera ? (
-          <div className="flex items-center gap-1.5 md:gap-2.5 text-apoyo min-w-0 flex-wrap">
-            <span className="text-kmuted">{cabecera.etiqueta}</span>
-            <strong className="font-semibold text-ktext whitespace-nowrap">{cabecera.fecha}</strong>
-            {cabecera.nota && <span className="hidden md:inline text-kmuted">· {cabecera.nota}</span>}
-          </div>
-        ) : (
-        <div className="flex items-center gap-1.5 md:gap-2.5 text-apoyo min-w-0 flex-wrap">
-          <span className="hidden md:inline text-kmuted">Armado</span>
-          <strong className="hidden md:inline font-semibold text-ktext whitespace-nowrap">{armado}</strong>
-          <ArrowRight size={16} className="hidden md:block text-kmuted flex-shrink-0" aria-hidden="true" />
-          <span className="text-kmuted">Sale</span>
-          <strong className="font-semibold text-ktext whitespace-nowrap">{sale}</strong>
-        </div>
-        )}
+      {/* 1. Una sola fila: pestañas, fechas, avisos y menú. (15 dic 2026, Isaias: «simplifiquemos
+          más la cabecera, siento que aún ocupa espacio».) Antes eran dos filas —fechas arriba,
+          pestañas abajo— que sumaban ~100 px antes de llegar al tablero. */}
+      <header className="mobile-menu-safe bg-white border-b border-black/[0.09] flex items-stretch gap-2 md:gap-4 pl-1 pr-3 md:pl-2 md:pr-4 h-[52px]">
+        <nav ref={navRef} aria-label="Secciones del Enrutador"
+          className="flex items-stretch gap-0.5 min-w-0 overflow-x-auto [scrollbar-width:none]">
+          {PESTANAS.map(p => {
+            const activa = pestanaDe(modo) === p.id;
+            // La pestaña abierta nunca se apaga: el bloqueo de «Despacho» con resultados calculados
+            // es del tablero Seco, y se aplica en el selector de abajo.
+            const bloqueada = !activa && (pestanaBloqueada?.(p.id) ?? false);
+            const colorP = activa ? colorDe(modo) : p.color;
+            return (
+              <button key={p.id} type="button" disabled={bloqueada}
+                onClick={() => onModo(destinoPestana(p.id, modo, ultimoTipo) as SeccionEnrutador)}
+                aria-current={activa ? 'page' : undefined}
+                className={`flex-shrink-0 px-2.5 md:px-3 flex items-center gap-1.5 text-apoyo border-b-[3px] whitespace-nowrap transition-colors disabled:opacity-40 disabled:cursor-default ${
+                  activa ? 'font-bold' : 'font-semibold text-kmuted border-transparent hover:text-ktext'}`}
+                style={activa ? { color: colorP, borderBottomColor: colorP } : undefined}>
+                {p.texto}
+                {p.id === 'drag' && !activa && pendientesBacklog > 0 && (
+                  <span className="text-rotulo font-bold bg-purple-100 text-purple-800 rounded-full px-1.5"
+                    aria-label={`${pendientesBacklog} pendientes de 2ª vuelta`}>
+                    {pendientesBacklog}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
         <div className="flex-1" />
-        {/* Los avisos del Enrutador (días sin registrar, camión sin manifiesto…). Ver `avisosCampana.ts`. */}
-        <CampanaAvisos />
-        <button type="button" onClick={() => setMenuAbierto(v => !v)}
-          aria-label="Menú del despacho" aria-expanded={menuAbierto}
-          className={`w-[44px] h-[44px] flex-shrink-0 rounded-[10px] border flex items-center justify-center transition-colors ${
-            menuAbierto ? 'bg-knavy text-white border-knavy' : 'bg-white text-ktext border-black/[0.14] hover:border-black/[0.28]'}`}>
-          <MoreHorizontal size={20} aria-hidden="true" />
-        </button>
+        <div className="hidden sm:flex items-center min-w-0">{fechas}</div>
+        <div className="flex items-center gap-2 flex-shrink-0">
+          {/* Los avisos del Enrutador (días sin registrar, camión sin manifiesto…). Ver `avisosCampana.ts`. */}
+          <CampanaAvisos />
+          <button type="button" onClick={() => setMenuAbierto(v => !v)}
+            aria-label="Menú del despacho" aria-expanded={menuAbierto}
+            className={`w-[40px] h-[40px] flex-shrink-0 rounded-[10px] border flex items-center justify-center transition-colors ${
+              menuAbierto ? 'bg-knavy text-white border-knavy' : 'bg-white text-ktext border-black/[0.14] hover:border-black/[0.28]'}`}>
+            <MoreHorizontal size={20} aria-hidden="true" />
+          </button>
+        </div>
       </header>
 
-      {/* 2. Pestañas */}
-      <nav ref={navRef} aria-label="Secciones del Enrutador"
-        className="bg-white border-b border-black/[0.09] flex items-stretch gap-1 px-2 md:px-4 h-[46px] overflow-x-auto [scrollbar-width:none]">
-        {PESTANAS.map(p => {
-          const activa = modo === p.id;
-          const bloqueada = pestanaBloqueada?.(p.id) ?? false;
-          return (
-            <button key={p.id} type="button" disabled={bloqueada}
-              onClick={() => onModo(p.id)}
-              aria-current={activa ? 'page' : undefined}
-              className={`flex-shrink-0 px-3 md:px-3.5 flex items-center gap-1.5 text-apoyo border-b-[3px] -mb-px whitespace-nowrap transition-colors disabled:opacity-40 disabled:cursor-default ${
-                activa ? 'font-bold' : 'font-semibold text-kmuted border-transparent hover:text-ktext'}`}
-              style={activa ? { color: p.color, borderBottomColor: p.color } : undefined}>
-              {p.texto}
-              {p.id === 'v2' && pendientesBacklog > 0 && (
-                <span className="text-rotulo font-bold bg-purple-100 text-purple-800 rounded-full px-1.5"
-                  aria-label={`${pendientesBacklog} pendientes de días anteriores`}>
-                  {pendientesBacklog}
-                </span>
-              )}
+      {enDespacho ? (
+        /* 2. [Despacho] Una fila: Seco · Congelados · 2ª vuelta, qué falta ahora, el botón y el
+           mapa. Sin los cinco pasos: en una tablet se comían una fila entera y repetían lo que ya
+           dice el titular. */
+        <section aria-live="polite"
+          className="bg-white border-b border-black/[0.09] px-3 md:px-4 py-2 flex items-center gap-x-3 gap-y-2 flex-wrap">
+          <div className="flex bg-kbg rounded-[11px] p-[3px] gap-[3px] min-w-0 max-w-full overflow-x-auto [scrollbar-width:none]" role="group" aria-label="Tipo de carga">
+            {TIPOS_DESPACHO.map(t => {
+              const info = tipos!.find(x => x.id === t.id);
+              const on = modo === t.id || (t.id === 'drag' && modo === 'man');
+              const bloqueado = !on && (pestanaBloqueada?.(t.id) ?? false);
+              return (
+                <button key={t.id} type="button" aria-pressed={on} disabled={bloqueado}
+                  onClick={() => { if (!on) onModo(t.id); }}
+                  title={info?.detalle}
+                  className={`flex-shrink-0 text-left rounded-[8px] px-3 min-h-[40px] py-0.5 leading-tight transition-colors disabled:opacity-40 disabled:cursor-default ${
+                    on ? 'bg-white shadow-[0_1px_2px_rgba(20,30,60,0.14)]' : 'hover:bg-white/60'}`}>
+                  <span className="flex items-center gap-1.5 text-apoyo font-bold" style={{ color: on ? t.color : undefined }}>
+                    <span className={on ? '' : 'text-kmuted'}>{t.texto}</span>
+                    {!!info?.badge && (
+                      <span className="text-rotulo font-bold bg-purple-100 text-purple-800 rounded-full px-1.5">{info.badge}</span>
+                    )}
+                  </span>
+                  {info && <span className="block text-rotulo tracking-normal font-medium text-kmuted whitespace-nowrap">{info.detalle}</span>}
+                </button>
+              );
+            })}
+          </div>
+          {bandaInicio}
+          <div className="flex-1 min-w-[200px] flex flex-col leading-tight" title={banda.subtitulo}>
+            <span className="text-apoyo font-bold text-ktext truncate">{banda.titular}</span>
+            <span className="text-rotulo tracking-normal font-medium text-kmuted truncate">{banda.subtitulo}</span>
+          </div>
+          {botonBanda}
+          {mapa && (
+            <button type="button" onClick={mapa.onAlternar} aria-pressed={mapa.abierto}
+              className={`flex-shrink-0 min-h-[40px] px-3.5 rounded-[11px] border text-apoyo font-bold transition-colors ${
+                mapa.abierto ? 'bg-knavy text-white border-knavy' : 'bg-white text-knavy border-black/[0.14] hover:border-knavy/40'}`}>
+              {mapa.abierto ? 'Ocultar mapa' : 'Ver mapa'}
             </button>
-          );
-        })}
-      </nav>
-
-      {/* 3. La banda */}
+          )}
+        </section>
+      ) : (
+      /* 2. La banda de las otras pestañas, como siempre. */
       <section aria-live="polite"
         className="bg-white border-b border-black/[0.09] px-3 md:px-5 py-3 flex flex-col md:flex-row md:flex-wrap md:items-center gap-3 md:gap-x-7">
         {banda.paso !== null && (
@@ -169,22 +241,16 @@ export default function MarcoEnrutador({
         )}
         {bandaInicio}
         {/* Titular y botón van juntos y no bajan de 420 px: si no caben al lado de los pasos (tablet
-            vertical), pasan ENTEROS a la línea de abajo. Antes se encogían hasta una palabra por
-            renglón y el botón quedaba cortado contra el borde. */}
+            vertical), pasan ENTEROS a la línea de abajo. */}
         <div className="flex-1 min-w-0 md:min-w-[420px] flex flex-col md:flex-row md:items-center gap-3 md:gap-7">
           <div className={`flex-1 min-w-0 flex flex-col gap-0.5 ${(banda.paso !== null || bandaInicio) && !esMovil ? 'xl:pl-5 xl:border-l xl:border-black/[0.09]' : ''}`}>
             <span className="text-titulo font-bold text-ktext">{banda.titular}</span>
             <span className="text-apoyo text-kmuted">{banda.subtitulo}</span>
           </div>
-          {banda.accion && (
-            <button type="button" onClick={() => onAccion(banda.accion!.id)}
-              className="flex-shrink-0 rounded-[12px] px-5 min-h-[44px] text-cuerpo font-bold text-white active:scale-[0.98] transition-transform"
-              style={{ background: color }}>
-              {banda.accion.texto}
-            </button>
-          )}
+          {botonBanda}
         </div>
       </section>
+      )}
 
       {/* El menú ···: panel bajo la cabecera en escritorio, cajón lateral en el teléfono. */}
       {menuAbierto && (
