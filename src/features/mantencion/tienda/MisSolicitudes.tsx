@@ -14,8 +14,10 @@ import {
   esAbierta, estadoParaTienda, haceCuanto, historialParaTienda, preguntasSinResponder,
 } from '../utils/conversacion';
 import { tituloDeSolicitud } from '../utils/formulario';
+import { textoPieza } from '../utils/piezas';
 import type { ComentarioMant, SolicitudMant } from '../tipos';
 import { Aviso, BotonSecundario, Insignia, Tarjeta, estiloCampo } from '../ui';
+import { BotonComoFunciona, CuadroAyuda, useAyuda } from '../Ayuda';
 
 type FiltroEstado = 'abiertas' | 'cerradas' | 'todas';
 
@@ -26,6 +28,7 @@ type FiltroEstado = 'abiertas' | 'cerradas' | 'todas';
 export function MisSolicitudes() {
   const params = useSearchParams();
   const aviso = params.get('aviso');
+  const ayuda = useAyuda('mis');
   const { contexto, error: errorContexto } = useContextoMant();
 
   const [solicitudes, setSolicitudes] = useState<SolicitudMant[] | null>(null);
@@ -90,10 +93,14 @@ export function MisSolicitudes() {
   const sinTiendas = contexto !== null && tiendas.length === 0;
 
   return (
-    <div className="min-h-full" style={{ background: 'var(--color-bg)' }}>
+    // El <main> del AppShell es `overflow-hidden`: cada pantalla trae su propio scroll. Con
+    // `min-h-full` el formulario quedaba cortado bajo las medidas y no se podía bajar (03/12/2026).
+    <div className="h-full overflow-y-auto" style={{ background: 'var(--color-bg)' }}>
       <PageHeader
+        className="sticky top-0 z-10"
         title="Mantención"
         subtitle={tiendas.length ? `${tiendas.length} ${tiendas.length === 1 ? 'tienda' : 'tiendas'} a cargo` : 'Solicitudes de tienda'}
+        actions={ayuda.abierta === false ? <BotonComoFunciona onClick={ayuda.abrir} /> : undefined}
       />
       <main className="mx-auto max-w-xl px-4 py-4 space-y-4">
         {sinSenal && (
@@ -114,6 +121,8 @@ export function MisSolicitudes() {
             </button>
           </Aviso>
         ))}
+
+        {ayuda.abierta && <CuadroAyuda pantalla="mis" alEntender={ayuda.cerrar} />}
 
         {sinTiendas ? (
           <Tarjeta>
@@ -136,7 +145,8 @@ export function MisSolicitudes() {
               Te esperan · {esperan.length} {esperan.length === 1 ? 'pregunta' : 'preguntas'} de Mantención
             </h2>
             {esperan.map(({ pregunta, solicitud }) => (
-              <Responder key={pregunta.id} pregunta={pregunta} solicitud={solicitud} alResponder={alResponder} />
+              <Responder key={pregunta.id} pregunta={pregunta} solicitud={solicitud} alResponder={alResponder}
+                soloLectura={!!contexto?.veTodo} />
             ))}
           </section>
         )}
@@ -235,6 +245,13 @@ function FichaSolicitud({ s, abierta, alternar }: { s: SolicitudMant; abierta: b
           {s.descripcion.trim() !== tituloDeSolicitud(s.descripcion) && (
             <p className="text-sm whitespace-pre-line">{s.descripcion}</p>
           )}
+          {s.piezas.length > 0 && (
+            <ul className="text-sm">
+              {s.piezas.map(p => (
+                <li key={p.id}><span className="font-semibold">Para el taller:</span> {textoPieza(p)}{p.fabricadaEn ? ' · ya fabricada' : ''}</li>
+              ))}
+            </ul>
+          )}
           {s.fotos.length > 0 && (
             <div className="grid grid-cols-3 gap-2">
               {s.fotos.map((f, i) => f.url ? (
@@ -264,9 +281,15 @@ function FichaSolicitud({ s, abierta, alternar }: { s: SolicitudMant; abierta: b
   );
 }
 
+/**
+ * La pregunta de Mantención y la caja para responderla.
+ *
+ * `soloLectura`: quien `veTodo` (admin, Mantención) mira esta pantalla pero no responde por la
+ * tienda —la API le devuelve 403 a una `respuesta` suya—. Antes veía la caja y el envío fallaba.
+ */
 function Responder(
-  { pregunta, solicitud, alResponder }:
-  { pregunta: ComentarioMant; solicitud: SolicitudMant; alResponder: (c: ComentarioMant) => void },
+  { pregunta, solicitud, alResponder, soloLectura = false }:
+  { pregunta: ComentarioMant; solicitud: SolicitudMant; alResponder: (c: ComentarioMant) => void; soloLectura?: boolean },
 ) {
   const [texto, setTexto] = useState('');
   const [enviando, setEnviando] = useState(false);
@@ -294,6 +317,9 @@ function Responder(
       </p>
       <p className="mt-1 text-sm font-semibold">{tituloDeSolicitud(solicitud.descripcion)}</p>
       <p className="mt-2">{pregunta.texto}</p>
+      {soloLectura ? (
+        <p className="mt-3 text-sm" style={{ color: 'var(--color-text-sub)' }}>Responde la tienda.</p>
+      ) : (<>
       <label htmlFor={id} className="mt-3 block text-sm font-medium">Tu respuesta</label>
       <textarea id={id} value={texto} onChange={e => setTexto(e.target.value)} rows={2}
         className="mt-1 w-full rounded-xl p-3 text-base" style={estiloCampo} />
@@ -303,6 +329,7 @@ function Responder(
           {enviando ? 'Enviando…' : 'Responder'}
         </BotonSecundario>
       </div>
+      </>)}
     </Tarjeta>
   );
 }

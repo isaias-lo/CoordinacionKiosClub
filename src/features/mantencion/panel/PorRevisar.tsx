@@ -26,10 +26,12 @@ export function PorRevisar(
         Clasifica la urgencia, pide más detalle si está poco clara y resuelve los duplicados antes de programar.
       </p>
 
-      <section aria-labelledby="sin-clasificar" className="space-y-3">
+      <section aria-labelledby="sin-clasificar" className="space-y-4">
         <h2 id="sin-clasificar" className="text-base font-bold">Sin clasificar · {nuevas.length}</h2>
         {nuevas.length === 0 && <p className="text-sm" style={{ color: 'var(--color-text-sub)' }}>Nada nuevo por clasificar.</p>}
-        {nuevas.map(s => <TarjetaGestion key={s.id} s={s} alCambiar={alCambiar} abiertaDeEntrada />)}
+        {nuevas.map((s, i) => (
+          <TarjetaGestion key={s.id} s={s} alCambiar={alCambiar} abiertaDeEntrada posicion={{ n: i + 1, total: nuevas.length }} />
+        ))}
       </section>
 
       <section aria-labelledby="duplicados" className="space-y-3">

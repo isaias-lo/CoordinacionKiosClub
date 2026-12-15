@@ -29,6 +29,7 @@ import { ChipTope } from './ChipTope';
 import { estadoTope, textoTope } from './topeTienda';
 import { PresenciaBadge } from './PresenciaBadge';
 import { useDiasConPendientes, BotonArmado, AvisoDiasAnteriores } from './ElegirDiaBodega';
+import { usePesadoSinRegistrar, AvisoPesadoSinRegistrar, PildoraRegistro, type BodegaRegistro } from './AvisoPesadoSinRegistrar';
 import { StoreProgressBar } from './StoreProgressBar';
 import type { ViendoInfo } from './usePresenciaTienda';
 import { chipFila, textoUnidadesDelDia, type EstadoLista, type FiltroLista, type ResumenDia, type TonoChip } from './listaTiendas';
@@ -397,6 +398,10 @@ export function FechasBodega({ armado, despacho, min, onDespacho, registrado, ru
 }) {
   // «Armado» abre los días con algo sin pesar (pedido del 01/12/2026). Ver `ElegirDiaBodega.tsx`.
   const dias = useDiasConPendientes(esDeEstaBodega);
+  // Lo pesado que no llegó al registro (mockup aprobado el 08/12/2026). Ver `AvisoPesadoSinRegistrar.tsx`.
+  const bodega: BodegaRegistro = ruta.includes('regiones') ? 'nacional' : 'rm';
+  const sinRegistrar = usePesadoSinRegistrar(bodega);
+  const faltaHoy = sinRegistrar.dias.find(d => d.dia === armado);
   return (
     <>
     <div className="bg-card border-b border-border px-3 py-1.5 flex items-center gap-3 flex-shrink-0">
@@ -407,13 +412,11 @@ export function FechasBodega({ armado, despacho, min, onDespacho, registrado, ru
           className="min-h-[40px] border-[1.5px] border-border rounded-btn px-1.5 py-0.5 text-apoyo font-bold text-navy bg-card" />
       </label>
       {children && <span className="ml-auto">{children}</span>}
-      {registrado && (
-        <span title="Registrado" className={`${children ? '' : 'ml-auto'} inline-flex items-center gap-1 rounded-full border border-est-ok bg-est-ok-suave text-est-ok text-rotulo font-bold px-1.5 py-0.5`}>
-          ✓<span className="max-sm:sr-only">Registrado</span>
-        </span>
-      )}
+      <PildoraRegistro registrado={registrado} falta={faltaHoy} alinear={!children} />
     </div>
     <AvisoDiasAnteriores armado={armado} ruta={ruta} dias={dias} />
+    <AvisoPesadoSinRegistrar armado={armado} registrado={registrado} bodega={bodega}
+      dias={sinRegistrar.dias} onRegistrado={sinRegistrar.recargar} />
     </>
   );
 }

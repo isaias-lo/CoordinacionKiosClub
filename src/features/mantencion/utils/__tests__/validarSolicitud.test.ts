@@ -95,3 +95,35 @@ describe('tiendaPermitida', () => {
     expect(tiendaPermitida('', MIAS)).toBe(false);
   });
 });
+
+describe('validarSolicitud · visita y piezas', () => {
+  it('una visita de Mantención puede ir sin fotos', () => {
+    expect(validarSolicitud({ ...base, origen: 'visita', fotos: [] }, MIAS).ok).toBe(true);
+  });
+
+  it('desde la app, sin fotos no pasa', () => {
+    const r = validarSolicitud({ ...base, fotos: [] }, MIAS);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errores.join(' ')).toMatch(/foto/);
+  });
+
+  it('las piezas válidas entran, con sus valores por defecto', () => {
+    const r = validarSolicitud({ ...base, piezas: [{ altoCm: 128, anchoCm: 82, cantidad: 2 }] }, MIAS);
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.datos.piezas).toEqual([{ altoCm: 128, anchoCm: 82, cantidad: 2, ganchos: 0, sinMedida: false }]);
+  });
+
+  it('sin piezas, la lista queda vacía', () => {
+    const r = validarSolicitud(base, MIAS);
+    if (r.ok) expect(r.datos.piezas).toEqual([]);
+  });
+
+  it('una pieza sin medida que no lo dice no pasa', () => {
+    expect(validarSolicitud({ ...base, piezas: [{ altoCm: 128 }] }, MIAS).ok).toBe(false);
+  });
+
+  it('más de 10 piezas no pasa', () => {
+    const piezas = Array.from({ length: 11 }, () => ({ sinMedida: true }));
+    expect(validarSolicitud({ ...base, piezas }, MIAS).ok).toBe(false);
+  });
+});

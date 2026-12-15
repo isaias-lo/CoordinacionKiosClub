@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { ZONAS_MANTENCION, etiquetaZona } from '../utils/zonaTienda';
 import { esTrabajoAbierto, textoAlerta, type FichaTienda } from '../utils/tablero';
-import type { SolicitudMant } from '../tipos';
+import { ETIQUETA_MOTIVO, type SolicitudMant } from '../tipos';
 import { Insignia, Tarjeta } from '../ui';
 import { TarjetaGestion } from './TarjetaGestion';
 
@@ -86,6 +86,12 @@ function TarjetaTienda({ f, activa, alAbrir }: { f: FichaTienda; activa: boolean
       <div className="mt-2 flex flex-wrap gap-1">
         {f.alertas.map(a => <Insignia key={a.tipo} tono={a.nivel === 'roja' ? 'rojo' : 'ambar'}>{textoAlerta(a)}</Insignia>)}
         {f.porRevisar > 0 && <Insignia tono="azul">{f.porRevisar} por revisar</Insignia>}
+        {/* Sin color de alerta: lo que espera no depende de Mantención (ver tablero.ts). */}
+        {f.enEspera > 0 && (
+          <Insignia tono="gris">
+            {f.enEspera} en espera · {f.motivosEspera.map(m => ETIQUETA_MOTIVO[m].texto.toLowerCase()).join(', ')}
+          </Insignia>
+        )}
       </div>
       <button type="button" onClick={alAbrir} aria-expanded={activa}
         className="mt-3 min-h-[40px] w-full rounded-xl text-sm font-semibold"

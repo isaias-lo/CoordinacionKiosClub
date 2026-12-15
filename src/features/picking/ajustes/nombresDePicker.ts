@@ -91,6 +91,10 @@ export function guardarNombreOlas(
   key: string,
   valor: string,
 ): CambioDeNombre {
+  // Se guarda sin espacios en los bordes, y eso NO alcanza para que el bono sume: cinco filas de
+  // «Bono Picking» terminan en espacio. El texto exacto lo pone el registro al escribir, llevando
+  // este nombre al de la fila del bono (ver `planilla/nombresDelBono.ts`). Sin eso, el recorte de
+  // acá dejó a Pickers 5 sin sumar desde el 23/11/2026.
   const nombre = valor.trim();
   return {
     names: { ...actuales, [key]: nombre },

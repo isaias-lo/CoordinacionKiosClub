@@ -6,8 +6,8 @@ const U1 = '11111111-1111-4111-8111-111111111111';
 const U2 = '22222222-2222-4222-8222-222222222222';
 const sol = (p: Partial<SolicitudMant> = {}): SolicitudMant => ({
   id: U1, codigoTienda: '26ALC', nombreTienda: 'Alc', categoria: 'Eléctrico', descripcion: 'd',
-  urgencia: null, estado: 'pendiente', origen: 'app', duplicadaDe: null, esperaMaterial: false,
-  creadaPorNombre: null, creadaEn: '2026-11-21T13:00:00Z', fotos: [], comentarios: [], ...p,
+  urgencia: null, estado: 'pendiente', origen: 'app', duplicadaDe: null, esperaMotivo: null, esperaDesde: null, esperaNota: null,
+  creadaPorNombre: null, creadaEn: '2026-11-21T13:00:00Z', fotos: [], comentarios: [], piezas: [], ...p,
 });
 
 describe('AccionSchema', () => {
@@ -70,5 +70,44 @@ describe('efectoDeAccion', () => {
     const e = efectoDeAccion({ accion: 'no_duplicado', originalId: U2 }, sol());
     expect(e.cambios).toEqual({});
     expect(e.eventos).toEqual([{ campo: 'no_es_duplicado', anterior: null, nuevo: U2 }]);
+  });
+});
+
+describe('en espera', () => {
+  const ahora = new Date('2026-12-01T15:00:00Z');
+
+  it('el schema pide un motivo conocido', () => {
+    expect(AccionSchema.safeParse({ accion: 'esperar', motivo: 'compra' }).success).toBe(true);
+    expect(AccionSchema.safeParse({ accion: 'esperar', motivo: 'otro' }).success).toBe(false);
+    expect(AccionSchema.safeParse({ accion: 'esperar' }).success).toBe(false);
+  });
+
+  it('poner en espera guarda motivo, fecha y nota, y lo anota', () => {
+    const e = efectoDeAccion({ accion: 'esperar', motivo: 'aprobacion', nota: ' gerencia ' }, sol(), ahora);
+    expect(e.cambios).toEqual({
+      espera_motivo: 'aprobacion', espera_desde: '2026-12-01T15:00:00.000Z', espera_nota: 'gerencia',
+    });
+    expect(e.eventos).toEqual([{ campo: 'espera', anterior: null, nuevo: 'aprobacion' }]);
+  });
+
+  it('cambiar el motivo no reinicia la fecha de la espera', () => {
+    const ya = sol({ esperaMotivo: 'material', esperaDesde: '2026-11-20T12:00:00Z' });
+    const e = efectoDeAccion({ accion: 'esperar', motivo: 'compra' }, ya, ahora);
+    expect(e.cambios).toMatchObject({ espera_motivo: 'compra', espera_desde: '2026-11-20T12:00:00Z', espera_nota: null });
+    expect(e.eventos).toEqual([{ campo: 'espera', anterior: 'material', nuevo: 'compra' }]);
+  });
+
+  it('quitar la espera limpia las tres columnas', () => {
+    const e = efectoDeAccion({ accion: 'quitar_espera' }, sol({ esperaMotivo: 'permiso', esperaDesde: '2026-11-20T12:00:00Z' }));
+    expect(e.cambios).toEqual({ espera_motivo: null, espera_desde: null, espera_nota: null });
+    expect(e.eventos).toEqual([{ campo: 'espera', anterior: 'permiso', nuevo: null }]);
+  });
+
+  it('no se quita la espera de lo que no espera', () => {
+    expect(motivoParaNo({ accion: 'quitar_espera' }, sol())).toMatch(/no está en espera/);
+  });
+
+  it('no se pone en espera una solicitud descartada', () => {
+    expect(motivoParaNo({ accion: 'esperar', motivo: 'compra' }, sol({ estado: 'descartada' }))).toMatch(/abierta/);
   });
 });

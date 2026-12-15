@@ -18,6 +18,7 @@ import {
   TIPOS_QUE_SE_PESAN, type DiaConPendientes, type ConteoPendiente, type SlotParaPendientes,
 } from './diasConPendientes';
 import { confirmar } from './confirmar';
+import { EnCampana } from '@/components/campana/EnCampana';
 
 /** Cada cuánto se vuelve a mirar (alguien pudo terminar de pesar ese día en otro equipo). */
 const REFRESCO_MS = 5 * 60_000;
@@ -163,7 +164,11 @@ export function BotonArmado({ armado, ruta, dias }: { armado: string; ruta: stri
 export function AvisoDiasAnteriores({ armado, ruta, dias }: { armado: string; ruta: string; dias: DiaConPendientes[] }) {
   const aviso = avisoPendientes(fechaChile(), armado, dias);
   if (!aviso) return null;
+  const titulo = `${aviso.cuando} quedaron ${textoConteo(aviso.conteo)} sin pesar`;
+  // En la campana (pedido del 10/12/2026): en la handheld la franja ámbar le quitaba una línea a
+  // la lista de tiendas. Sin campana montada se dibuja en su sitio, como antes. Ver `EnCampana`.
   return (
+    <EnCampana id={`dias-anteriores-${ruta}`} nivel="aviso" titulo={titulo}>
     <div role="status" className="flex items-center gap-2 px-3 py-1.5 bg-est-aviso-suave border-b border-border flex-shrink-0">
       <CalendarClock size={16} aria-hidden="true" className="flex-shrink-0 text-est-aviso" />
       <span className="flex-1 min-w-0 text-apoyo leading-tight text-text">
@@ -175,5 +180,6 @@ export function AvisoDiasAnteriores({ armado, ruta, dias }: { armado: string; ru
         Pesarlos
       </button>
     </div>
+    </EnCampana>
   );
 }

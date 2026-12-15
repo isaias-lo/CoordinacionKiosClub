@@ -2,6 +2,7 @@ import { jwtVerify } from 'jose';
 import { combineChunks, stringFromBase64URL } from '@supabase/ssr';
 import type { NextRequest } from 'next/server';
 import { permisoDe } from './permisoUsuario';
+import { isPathAllowed } from '@/config/routes';
 
 // Supabase JWT secret is base64-encoded in the dashboard — must Buffer.from(..., 'base64').
 // Falls back to network validation if not set or if local verification fails.
@@ -122,6 +123,19 @@ export async function verifyAuth(request: NextRequest): Promise<boolean> {
 export async function verifyAdmin(request: NextRequest): Promise<boolean> {
   const payload = await resolvePayload(request);
   return permisoDe(payload).role === 'admin';
+}
+
+/**
+ * True si quien llama puede ABRIR la página `ruta` (admin, o la tiene en `allowed_paths`, con la
+ * misma regla de prefijo que el middleware). Para las APIs que solo sirven a una página: el
+ * middleware no mira `api/`, así que sin esto la API quedaría abierta a cualquiera con sesión.
+ */
+export async function verifyRuta(request: NextRequest, ruta: string): Promise<boolean> {
+  const payload = await resolvePayload(request);
+  if (!payload?.sub) return false;
+  const permiso = permisoDe(payload);
+  if (permiso.role === 'admin') return true;
+  return isPathAllowed(permiso.allowed_paths ?? [], ruta);
 }
 
 /** Returns the user's id and role, or null if unauthenticated. */

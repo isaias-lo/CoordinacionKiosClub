@@ -8,6 +8,7 @@ import { alinearFila, columnasQueFaltan, encabezadoCompleto, indicesDeEncabezado
 import { letraDeColumna } from '@/features/despacho/shared/hojaCrucePesos';
 import { clavesConPatente } from './asignacion';
 import { paraMirror, camposDescartados, idsRepetidos } from './mirror';
+import { resolverChoques, textoRenombres, unidadDe, unirDuenas, type Renombre } from './idsSinChoque';
 import { planRuteoCongelados } from '@/features/despacho/congelados/utils/ruteoControlCong';
 
 const SPREADSHEET_ID = process.env.GOOGLE_SPREADSHEET_ID || '16UHW1UoeX1egZ5WK2CzbaVYy6_INyIqTY3cxdkySuHU';
@@ -240,6 +241,48 @@ function toRegionesRecord(row: (string | number)[]) {
   };
 }
 
+/**
+ * Los ids con que se escribe un lote de Bodega, sin pisar filas de OTRA unidad. Devuelve las filas
+ * (hoja) y los registros (base) ya con esos ids, en el mismo orden. Ver `idsSinChoque.ts`.
+ */
+async function apartarIdsAjenos<T extends { id: string }>(
+  sb: ReturnType<typeof supabaseServer>, tabla: string,
+  rows: (string | number)[][], records: T[], duenasEnHoja: [string, number | null][],
+): Promise<{ filas: (string | number)[][]; registros: T[]; renombres: Renombre[] }> {
+  const idsQueLlegan = [...new Set(rows.map(r => String(r[0] ?? '')).filter(Boolean))];
+  const { data: duenasEnBase, error } = idsQueLlegan.length
+    ? await sb.from(tabla).select('id, picking_slot_id').in('id', idsQueLlegan)
+    : { data: [], error: null };
+  if (error) console.error(`[sheets-write] dueños de los ids en ${tabla}:`, error.message);
+  const { ids, renombres } = resolverChoques(
+    rows.map(r => ({ id: String(r[0] ?? ''), slot: unidadDe(r[29]) })),   // col AD = CÓDIGO (#488)
+    unirDuenas((duenasEnBase ?? []) as { id: string; picking_slot_id: unknown }[], duenasEnHoja),
+  );
+  if (renombres.length) console.warn(`[sheets-write] ID DE OTRA UNIDAD, no se pisa: ${textoRenombres(renombres)}`);
+  return {
+    filas:     rows.map((r, i) => (ids[i] === String(r[0] ?? '') ? r : [ids[i], ...r.slice(1)])),
+    registros: records.map((rec, i) => (ids[i] === rec.id ? rec : { ...rec, id: ids[i] })),
+    renombres,
+  };
+}
+
+/**
+ * Actualiza la fila `id` solo si es de esa unidad (o no tiene unidad). Devuelve el problema, o
+ * `null` si se escribió. Es la segunda puerta de `apartarIdsAjenos`: entre la lectura y esta
+ * escritura otro registro pudo tomar el id, y una fila ajena no se pisa nunca.
+ */
+async function actualizarSoloSiEsDeLaUnidad(
+  sb: ReturnType<typeof supabaseServer>, tabla: string, id: string, slot: number | null,
+  cambios: Record<string, unknown>,
+): Promise<string | null> {
+  let q = sb.from(tabla).update(cambios).eq('id', id);
+  if (slot !== null) q = q.or(`picking_slot_id.is.null,picking_slot_id.eq.${slot}`);
+  const { data, error } = await q.select('id');
+  if (error) return error.message;
+  if (slot !== null && (data ?? []).length === 0) return `la fila es de otra unidad; la ${slot} no se escribió`;
+  return null;
+}
+
 export async function POST(request: NextRequest) {
   if (!await verifyAuth(request))
     return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
@@ -254,12 +297,14 @@ export async function POST(request: NextRequest) {
     // y el cliente veía "✓ Registrado" aunque la base no hubiera recibido nada.
     const mirrorErrores: string[] = [];
     // DOS FILAS CON EL MISMO ID NO PUEDEN PASAR CALLADAS. La hoja las agrega a las dos y la base se
-    // queda con una: una unidad desaparece sin que nadie se entere. Ver `idsRepetidos`.
+    // queda con una: una unidad desaparece sin que nadie se entere. Ver `idsRepetidos`. En Bodega y
+    // congelados, si las dos filas son de unidades distintas, `apartarIdsAjenos` escribe la segunda
+    // con otro id; el aviso queda igual, porque dice que el desempate del cliente no corrió.
     const repetidos = idsRepetidos(rows);
     if (repetidos.length) {
       const detalle = repetidos.map(r => `${r.id} ×${r.veces}`).join(', ');
-      console.error(`[sheets-write] IDS REPETIDOS en el lote — la base se queda con uno: ${detalle}`);
-      mirrorErrores.push(`ids repetidos en el lote (la base se queda con uno): ${detalle}`);
+      console.error(`[sheets-write] IDS REPETIDOS en el lote: ${detalle}`);
+      mirrorErrores.push(`ids repetidos en el lote: ${detalle}`);
     }
     const avisarDescartes = (muestra?: Record<string, unknown>) => {
       const sobran = muestra ? camposDescartados(muestra) : [];
@@ -457,11 +502,16 @@ export async function POST(request: NextRequest) {
         // La fila 1 es el encabezado REAL: a partir de acá todo se ubica por nombre de columna.
         const cabecera   = (sheetRows[0] ?? []).map(c => String(c ?? ''));
         const sheetIdSet = new Set<string>();
+        // De qué unidad es cada id que ya está en la hoja (columna CÓDIGO). Ver `idsSinChoque.ts`.
+        const duenasEnHoja: [string, number | null][] = [];
         const respaldo: FilaRespaldo[] = [];
         for (let i = 0; i < sheetRows.length; i++) {
           const r = sheetRows[i]; if (!r) continue;
           const id = String(r[0] ?? '');
-          if (id) sheetIdSet.add(id);
+          if (id) {
+            sheetIdSet.add(id);
+            duenasEnHoja.push([id, unidadDe(leerColumna(cabecera, r, 'CÓDIGO'))]);
+          }
           if (!/^\d{2}\/\d{2}\/\d{4}$/.test(leerColumna(cabecera, r, 'FECHA'))) continue; // solo filas de datos
           if (!esRespaldoEnrutador(id)) continue;
           respaldo.push({
@@ -474,7 +524,12 @@ export async function POST(request: NextRequest) {
           });
         }
 
-        const claves = new Set(records.map(r => `${(r as Record<string, unknown>).fecha}::${(r as Record<string, unknown>).cod}`));
+        // UNA FILA NUNCA PISA LA DE OTRA UNIDAD. Si el id que trae una fila ya es de otra unidad —en
+        // la base o en la hoja—, se escribe como `${id}-${unidad}`. Antes se ACTUALIZABA la fila
+        // ajena con este peso: el 10/11 y el 17/11 se perdieron así 31 pallets. Ver `idsSinChoque.ts`.
+        const { filas, registros, renombres } = await apartarIdsAjenos(sb, table, rows, records, duenasEnHoja);
+
+        const claves = new Set(registros.map(r => `${(r as Record<string, unknown>).fecha}::${(r as Record<string, unknown>).cod}`));
         const { ruteoPorClave, filasABorrar, idsABorrar } = reconciliarRespaldo(claves, respaldo);
 
         // Heredar el ruteo del respaldo en las filas (hoja) y records (Supabase) de Bodega.
@@ -488,7 +543,7 @@ export async function POST(request: NextRequest) {
         };
 
         // Append SOLO filas nuevas (idempotente por id), ya con el ruteo heredado.
-        const newSheetRows = rows.filter(r => !sheetIdSet.has(String(r[0]))).map(rutRow);
+        const newSheetRows = filas.filter(r => !sheetIdSet.has(String(r[0]))).map(rutRow);
         if (newSheetRows.length > 0) {
           await appendPorNombre(gs, sheet, cabecera, newSheetRows);
         }
@@ -511,7 +566,7 @@ export async function POST(request: NextRequest) {
           if (error) console.error(`[sheets-write] Supabase delete respaldo ${table}:`, error.message);
         }
 
-        const enriched = records.map(r => rutRec(r as Record<string, unknown>));
+        const enriched = registros.map(r => rutRec(r as Record<string, unknown>));
         const ids = enriched.map(r => r.id as string);
         const { data: existing } = await sb.from(table).select('id').in('id', ids);
         const existingIds = new Set((existing ?? []).map((e: { id: string }) => e.id));
@@ -538,11 +593,11 @@ export async function POST(request: NextRequest) {
             ...(rm.picking_slot_id !== null && rm.picking_slot_id !== undefined && { picking_slot_id: rm.picking_slot_id }),
           };
           if (fuente) updateObj.fuente = fuente;
-          const { error } = await sb.from(table).update(paraMirror(updateObj)).eq('id', rm.id as string);
-          if (error) { console.error(`[sheets-write] Supabase update ${table}:`, error.message); mirrorErrores.push(`update ${rm.id}: ${error.message}`); }
+          const ajena = await actualizarSoloSiEsDeLaUnidad(sb, table, rm.id as string, unidadDe(rm.picking_slot_id), paraMirror(updateObj));
+          if (ajena) { console.error(`[sheets-write] Supabase update ${table}:`, ajena); mirrorErrores.push(`update ${rm.id}: ${ajena}`); }
         }
 
-        return NextResponse.json({ ok: true, written: rows.length, respaldoReconciliado: idsABorrar.length, mirrorErrores });
+        return NextResponse.json({ ok: true, written: rows.length, respaldoReconciliado: idsABorrar.length, renombrados: renombres.length, mirrorErrores });
       }
     }
 
@@ -555,12 +610,16 @@ export async function POST(request: NextRequest) {
       if (tabla !== 'despacho_rm' && tabla !== 'despacho_regiones') {
         return NextResponse.json({ error: 'tabla inválida para DESPACHO CONGELADOS (debe ser despacho_rm o despacho_regiones)' }, { status: 400 });
       }
-      const records = tabla === 'despacho_rm' ? rows.map(toRmRecord) : rows.map(toRegionesRecord);
+      const recordsCrudos = tabla === 'despacho_rm' ? rows.map(toRmRecord) : rows.map(toRegionesRecord);
+      // La misma regla que Bodega: una fila no pisa la de otra unidad. Acá solo con la base: esta
+      // hoja se lee nada más por id. Ver `idsSinChoque.ts`.
+      const { filas: filasCong, registros: records, renombres: renombresCong } =
+        await apartarIdsAjenos(sb, tabla, rows, recordsCrudos, []);
 
       // Append SOLO filas nuevas a la hoja (idempotente por id en col A).
       const idColRes = await gs.spreadsheets.values.get({ spreadsheetId: SPREADSHEET_ID, range: 'DESPACHO CONGELADOS!A:A' });
       const sheetIdSet = new Set<string>((idColRes.data.values || []).map(r => String(r?.[0] ?? '')).filter(Boolean));
-      const newSheetRows = rows.filter(r => !sheetIdSet.has(String(r[0])));
+      const newSheetRows = filasCong.filter(r => !sheetIdSet.has(String(r[0])));
       if (newSheetRows.length > 0) {
         const appRes = await gs.spreadsheets.values.append({
           spreadsheetId: SPREADSHEET_ID, range: 'DESPACHO CONGELADOS!A1',
@@ -597,10 +656,10 @@ export async function POST(request: NextRequest) {
           // Re-registrar una caja ya registrada también actualiza su peso (si ahora lo tiene).
           ...(rm.peso_kg !== null && rm.peso_kg !== undefined && { peso_kg: rm.peso_kg }),
         };
-        const { error } = await sb.from(tabla).update(paraMirror(updateObj)).eq('id', r.id);
-        if (error) { console.error('[sheets-write] Supabase update congelados', tabla, error.message); mirrorErrores.push(`update congelados ${r.id}: ${error.message}`); }
+        const ajena = await actualizarSoloSiEsDeLaUnidad(sb, tabla, r.id, unidadDe(rm.picking_slot_id), paraMirror(updateObj));
+        if (ajena) { console.error('[sheets-write] Supabase update congelados', tabla, ajena); mirrorErrores.push(`update congelados ${r.id}: ${ajena}`); }
       }
-      return NextResponse.json({ ok: true, written: rows.length, mirrorErrores });
+      return NextResponse.json({ ok: true, written: rows.length, renombrados: renombresCong.length, mirrorErrores });
     }
 
     // ── CONTROL DESPACHO CONG.: resumen por tienda del despacho de congelados ──────────

@@ -10,10 +10,23 @@ import {
   atribuir, filasDeRegistro, indiceRegistro, opParaAtribuir, resumenAtribucion, traductorDeRegistro,
 } from '@/features/picking/seguimiento/atribucion';
 import { buscadorDeNombres, personaDeCuenta } from '@/features/picking/seguimiento/nombreDeCuenta';
+import { horaDeAsignacion } from '@/features/picking/planilla/horasPlanilla';
+import { fechaParaOrigen } from '@/features/picking/planilla/auditores';
+import { correccionPara, indiceCorrecciones, type CorreccionAuditor } from '@/features/picking/planilla/correccionAuditor';
+import { paraResumen, resumenDeAuditorias } from '@/features/picking/seguimiento/resumenAuditoria';
+import { faltaTrazaDelNombre, type FilaNombreDePicking } from '@/features/picking/planilla/nombreDePicking';
+import { indiceAnotado, olasDiceOtra } from '@/features/picking/seguimiento/anotado';
+import { elegibles, type PersonaPicking } from '@/features/picking/ajustes/personasPicking';
+import type { PedidoDeEstadisticas } from '@/features/picking/picking-types';
+import { TIPO_NOMBRE } from '@/lib/sessionStateKeys';
 import { leerRegistro } from '@/lib/olasSheet';
 import { agruparPorDia, movimientosDelAviso, type FilaOdooAviso } from '@/features/picking/planilla/diasPendientes';
 import { ESPECIALIDADES, especialidadDeOrigin } from '@/features/picking/seguimiento/especialidad';
 import { unidadesPorMovimiento, unidadesSonDudosas, type GrupoMoveLine } from '@/features/picking/seguimiento/unidadesDeOdoo';
+import {
+  packsDeListas, tablaDePacks, unidadesComoLaHoja,
+  type ComponenteDeOdoo, type LineaMovida, type ListaDeOdoo, type PackDeProducto, type UnidadesDeMovimiento,
+} from '@/features/picking/seguimiento/unidadesComoLaHoja';
 import { agruparAperturas, esApertura, esAuditoria, type MovimientoApertura } from '@/features/despacho/shared/aperturaOdoo';
 import { camposAPedir, camposMedidaDe, camposNumericosConValor, esTextoDeMedida, normalizarCodigo, productoDesdeOdoo, type DefinicionCampos } from '@/features/despacho/shared/productosBodega';
 
@@ -234,7 +247,9 @@ async function _fetchDayPickings(
                'total_weight',
                // [PLANILLA] `move_line_ids` son ids, no registros: no agrega una consulta. Su largo
                // es el número que Odoo muestra en su lista. `user_assigned_date` es la hora de
-               // asignación, lo único que la planilla no podía sacar de ningún otro campo.
+               // asignación, lo único que la planilla no podía sacar de ningún otro campo. Cuando
+               // Odoo no la llenó —lo que nace a nombre de otro, como una apertura— se usa la
+               // creación de su tanda: ver `horaDeAsignacion`.
                'move_line_ids', 'user_assigned_date',
                // [PLANILLA] `backorder_id` es un many2one almacenado: viene como [id, name] en
                // esta misma consulta, sin agregar ninguna llamada.
@@ -254,6 +269,23 @@ async function _fetchDayPickings(
     user_assigned_date: string | false;
     backorder_id: [number, string] | false;
   }>;
+
+  // [PLANILLA] La creación de la tanda de lo que no tiene `user_assigned_date`: es su hora de
+  // asignación (ver `horaDeAsignacion`). Solo de esas tandas, así que un día sin aperturas no hace
+  // ninguna consulta de más. Si falla, el contador de esos movimientos no se dibuja, como antes.
+  const tandasSinHora = [...new Set(allPickings
+    .filter(p => typeof p.user_assigned_date !== 'string' && Array.isArray(p.batch_id))
+    .map(p => (p.batch_id as [number, string])[0]))];
+  const creacionDeTanda = new Map<number, string>();
+  if (tandasSinHora.length) {
+    try {
+      const tandas = (await odooRpc(url, {
+        service: 'object', method: 'execute_kw',
+        args: [db, uid, apiKey, 'stock.picking.batch', 'read', [tandasSinHora], { fields: ['create_date'] }],
+      })) as Array<{ id: number; create_date: string | false }>;
+      for (const t of tandas) if (typeof t.create_date === 'string') creacionDeTanda.set(t.id, t.create_date);
+    } catch { /* sin la hora de la tanda, esos movimientos quedan sin contador */ }
+  }
 
   const allIds = allPickings.map(p => p.id);
   let linesByPicking: Record<number, number> = {};
@@ -291,7 +323,8 @@ async function _fetchDayPickings(
     batch:         Array.isArray(p.batch_id) ? p.batch_id[1] : '',
     pesoTotal:     typeof p.total_weight === 'number' ? p.total_weight : 0,
     registros:     Array.isArray(p.move_line_ids) ? p.move_line_ids.length : 0,
-    assignedAt:    typeof p.user_assigned_date === 'string' ? p.user_assigned_date : null,
+    assignedAt:    horaDeAsignacion(p.user_assigned_date,
+                     Array.isArray(p.batch_id) ? creacionDeTanda.get(p.batch_id[0]) : null),
     backorderDe:   Array.isArray(p.backorder_id) ? p.backorder_id[1] : null,
   }));
 }
@@ -325,6 +358,28 @@ const cachedDayPickings = unstable_cache(
 // El registro de olas de un rango, para atribuir en Estadísticas (ver `seguimiento/atribucion.ts`).
 // Cinco minutos: la hoja cambia al registrar, y la pantalla pide el período y el anterior juntos.
 const registroCacheado = unstable_cache(leerRegistro, ['olas-registro'], { revalidate: 300 });
+
+// Los packs de la LISTA DE MATERIALES, para contar las unidades como la hoja del bono: ver
+// `seguimiento/unidadesComoLaHoja.ts`. Seis horas: la lista solo cambia cuando se crea un producto
+// pack, unas decenas al mes. Se guarda ya reducida —producto, tamaño y código— porque la caché de
+// Vercel no guarda más de 2 MB por entrada; así son unos 330 KB. Medido el 03/12/2026: 6.360 listas
+// y 8.387 componentes en 1,8 a 4,2 s con `web_search_read`, que trae los many2one como id y no con nombre.
+async function _leerPacksDeOdoo(): Promise<PackDeProducto[]> {
+  const url = SRV_URL_PROCESSED, db = SRV_DB, apiKey = SRV_API_KEY, uid = _cachedUid;
+  if (!uid || !url || !db || !apiKey) throw new Error('Config Odoo no disponible para las listas de materiales');
+  const listas = (await odooRpc(url, {
+    service: 'object', method: 'execute_kw',
+    args: [db, uid, apiKey, 'mrp.bom', 'web_search_read',
+      [[], { product_qty: {}, product_tmpl_id: { fields: { default_code: {} } } }], {}],
+  })) as { records: ListaDeOdoo[] };
+  const componentes = (await odooRpc(url, {
+    service: 'object', method: 'execute_kw',
+    args: [db, uid, apiKey, 'mrp.bom.line', 'web_search_read',
+      [[], { bom_id: {}, product_id: {}, product_qty: {} }], {}],
+  })) as { records: ComponenteDeOdoo[] };
+  return packsDeListas(listas.records, componentes.records);
+}
+const packsCacheados = unstable_cache(_leerPacksDeOdoo, ['odoo-packs-lista-materiales'], { revalidate: 21_600 });
 
 // In-flight dedup adicional: cubre la ventana antes de que unstable_cache registre el
 // resultado (si dos requests idénticos llegan casi al mismo tiempo en la misma instancia lambda).
@@ -390,6 +445,13 @@ export async function POST(req: NextRequest) {
     dias?: number;
     /** [PLANILLA] Los días que la hoja necesita: hoy, más el de cada apertura. YYYY-MM-DD. */
     fechas?: string[];
+    /** [ESTADÍSTICAS] Contar también las unidades como la hoja del bono, con cada pack cerrado
+     *  como 1. Lee cada línea de Odoo —unos segundos más por mes—, por eso va a pedido. Ver
+     *  `seguimiento/unidadesComoLaHoja.ts`. */
+    conPacks?: boolean;
+    /** [ESTADÍSTICAS] Devolver también cada pedido con a quién se le contó y cómo se supo: el
+     *  desglose por persona. Solo a pedido, porque un mes son miles de filas. */
+    detalle?: boolean;
       // Se ignora: la URL del servidor sale siempre del entorno (ver list_databases).
       config?: { url?: string };
     };
@@ -773,6 +835,9 @@ export async function POST(req: NextRequest) {
             // Si pasó por una tanda. Los Agregados, Extra y Solicitudes se muestran solo con tanda,
             // como en Estadísticas y el bono. Ver `extrasPlanilla.ts`.
             enTanda: p.batch !== '',
+            // Y cuál: el nombre va por tanda cuando la cuenta tuvo varias en la tienda. Ver
+            // `planilla/nombrePorTanda.ts`.
+            tanda: p.batch || null,
             // El día que se pidió, no el `scheduled_date` crudo: es la clave con la que
             // `movimientosDesdeOdoo` decide si ese movimiento le corresponde a esa tienda.
             dia: fecha,
@@ -795,7 +860,12 @@ export async function POST(req: NextRequest) {
        El dominio pide `ilike 'AUDI'` en vez de la palabra entera: el 19/11/2026 apareció una
        escrita «AUDIOTORIA», con la T y la O cambiadas de lugar. `esAuditoria` afina después, en
        `planilla/auditores.ts`. Son pocas filas —unas 50 por día—, así que la consulta es
-       barata. */
+       barata.
+
+       Desde el 11/12/2026 pide también las auditorías cuyo ORIGEN dice ese día, aunque se hayan
+       hecho después (65POF: apertura del jueves 10/12, auditada el viernes 11/12), y manda la hora
+       de asignación y las líneas, para que la celda del auditor dibuje su reloj como la del picker.
+       Ver «LO QUE NO ALCANZA A MOSTRAR» en `planilla/auditores.ts`. */
     if (action === 'auditorias_dia') {
       const pedidas: unknown = body.fechas;
       const fechas = Array.isArray(pedidas)
@@ -807,34 +877,72 @@ export async function POST(req: NextRequest) {
       const url = SRV_URL_PROCESSED, db = SRV_DB, apiKey = SRV_API_KEY, uid = _cachedUid;
       if (!uid || !url || !db || !apiKey) return NextResponse.json({ ok: true, auditorias: [] });
 
-      const auditorias: Array<Record<string, unknown>> = [];
+      type FilaAuditoria = {
+        name: string; origin: string | false; state: string;
+        user_id: [number, string] | false; date_done: string | false;
+        location_dest_id: [number, string] | false; partner_id: [number, string] | false;
+        batch_id: [number, string] | false; user_assigned_date: string | false; move_line_ids: number[];
+        scheduled_date: string | false;
+      };
+      const porDia: Array<{ fecha: string; filas: FilaAuditoria[] }> = [];
       for (const fecha of fechas) {
         const { desde, hasta } = diaChileParaOdoo(fecha);
+        // Las programadas o validadas ese día, O las de los movimientos de ese día: el origen lleva
+        // la fecha del trabajo («… 65POF 10/12/2026»), se audite cuando se audite.
+        const enOrigen = fechaParaOrigen(fecha);
         const filas = (await odooRpc(url, {
           service: 'object', method: 'execute_kw',
           args: [db, uid, apiKey, 'stock.picking', 'search_read', [[
             ['state', 'not in', ['draft', 'cancel']],
             ['origin', 'ilike', 'AUDI'],
+            ...(enOrigen ? ['|'] : []),
             '|',
             '&', ['scheduled_date', '>=', desde], ['scheduled_date', '<', hasta],
             '&', ['date_done', '>=', desde], ['date_done', '<', hasta],
-          ]], { fields: ['name', 'origin', 'state', 'user_id', 'date_done',
-                         'location_dest_id', 'partner_id'], limit: 400 }],
-        })) as Array<{
-          name: string; origin: string | false; state: string;
-          user_id: [number, string] | false; date_done: string | false;
-          location_dest_id: [number, string] | false; partner_id: [number, string] | false;
-        }>;
+            ...(enOrigen ? [['origin', 'ilike', enOrigen]] : []),
+          ]], { fields: ['name', 'origin', 'state', 'user_id', 'date_done', 'location_dest_id', 'partner_id',
+                         'batch_id', 'user_assigned_date', 'move_line_ids', 'scheduled_date'], limit: 400 }],
+        })) as FilaAuditoria[];
+        porDia.push({ fecha, filas });
+      }
 
+      // La hora de asignación: la de Odoo o, si no la tiene, la creación de su tanda —el pase al
+      // auditor—, igual que los movimientos de la planilla (`horaDeAsignacion`). Sin ella la celda
+      // del auditor no tiene desde cuándo medir. Si la lectura falla, queda sin reloj, como antes.
+      const tandasSinHora = [...new Set(porDia.flatMap(d => d.filas)
+        .filter(f => typeof f.user_assigned_date !== 'string' && Array.isArray(f.batch_id))
+        .map(f => (f.batch_id as [number, string])[0]))];
+      const creacionDeSuTanda = new Map<number, string>();
+      if (tandasSinHora.length) {
+        try {
+          const tandas = (await odooRpc(url, {
+            service: 'object', method: 'execute_kw',
+            args: [db, uid, apiKey, 'stock.picking.batch', 'read', [tandasSinHora], { fields: ['create_date'] }],
+          })) as Array<{ id: number; create_date: string | false }>;
+          for (const t of tandas) if (typeof t.create_date === 'string') creacionDeSuTanda.set(t.id, t.create_date);
+        } catch { /* sin la hora de la tanda, la auditoría queda sin reloj */ }
+      }
+
+      // Una auditoría puede llegar en dos de los días pedidos —la de una apertura, por su origen y
+      // por el día en que se hizo—: va una sola vez.
+      const vistas = new Set<string>();
+      const auditorias: Array<Record<string, unknown>> = [];
+      for (const { fecha, filas } of porDia) {
         for (const f of filas) {
+          if (vistas.has(f.name)) continue;
+          vistas.add(f.name);
           auditorias.push({
             ref: f.name,
             origin: typeof f.origin === 'string' ? f.origin : '',
             estado: f.state,
-            registros: 0,
+            // Lo que Odoo muestra como «registros»: `move_line_ids`. Ver `MovimientoPlanilla.registros`.
+            registros: Array.isArray(f.move_line_ids) ? f.move_line_ids.length : 0,
             responsable: Array.isArray(f.user_id) ? f.user_id[1] : '',
-            asignadoEn: null,
+            asignadoEn: horaDeAsignacion(f.user_assigned_date,
+              Array.isArray(f.batch_id) ? creacionDeSuTanda.get(f.batch_id[0]) : null),
             validadoEn: typeof f.date_done === 'string' ? f.date_done : null,
+            // Qué día se hizo una que todavía no se valida: la franja «Auditado hoy, de otros días».
+            programadoEn: typeof f.scheduled_date === 'string' ? f.scheduled_date : null,
             toLocation: Array.isArray(f.location_dest_id) ? String(f.location_dest_id[1] ?? '') : '',
             partner: Array.isArray(f.partner_id) ? String(f.partner_id[1] ?? '') : '',
             dia: fecha,
@@ -842,6 +950,87 @@ export async function POST(req: NextRequest) {
         }
       }
       return NextResponse.json({ ok: true, auditorias });
+    }
+
+    /* ── auditoria_stats ──
+       Las auditorías VALIDADAS de un período, por persona, para el chip «Auditoría» de Estadísticas
+       (mockup del 11/12/2026, sección 8). Con los criterios con que se registran en la planilla de
+       auditoría —referencia 99REC/DT/, validada, origen que empieza con AUD— y el nombre corregido en
+       «¿Quién auditó?». La cuenta vive en `seguimiento/resumenAuditoria.ts`. */
+    if (action === 'auditoria_stats') {
+      // El período viaja en `dateFrom` y `dateTo`, como en `picking_stats_range`.
+      const desde = String(body.dateFrom ?? '');
+      const hasta = String(body.dateTo ?? '');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(desde) || !/^\d{4}-\d{2}-\d{2}$/.test(hasta) || hasta < desde
+          || (Date.parse(hasta) - Date.parse(desde)) / 86_400_000 > 62) {
+        return NextResponse.json({ ok: false, error: 'Período inválido' }, { status: 400 });
+      }
+      const url = SRV_URL_PROCESSED, db = SRV_DB, apiKey = SRV_API_KEY, uid = _cachedUid;
+      if (!uid || !url || !db || !apiKey) {
+        return NextResponse.json({ ok: false, error: 'Odoo no está disponible' }, { status: 503 });
+      }
+      const TOPE = 3000;
+      const filas = (await odooRpc(url, {
+        service: 'object', method: 'execute_kw',
+        args: [db, uid, apiKey, 'stock.picking', 'search_read', [[
+          ['state', '=', 'done'], ['name', '=like', '99REC/DT/%'], ['origin', '=ilike', 'AUD%'],
+          ['date_done', '>=', diaChileParaOdoo(desde).desde], ['date_done', '<', diaChileParaOdoo(hasta).hasta],
+        ]], { fields: ['name', 'origin', 'user_id', 'batch_id', 'user_assigned_date', 'date_done', 'move_line_ids',
+                       'location_dest_id', 'partner_id'], limit: TOPE }],
+      })) as Array<{
+        name: string; origin: string | false; user_id: [number, string] | false; batch_id: [number, string] | false;
+        user_assigned_date: string | false; date_done: string | false; move_line_ids: number[];
+        location_dest_id: [number, string] | false; partner_id: [number, string] | false;
+      }>;
+
+      // Desde cuándo: la asignación de Odoo o la creación de su tanda (`horaDeAsignacion`).
+      const tandasSinHora = [...new Set(filas
+        .filter(f => typeof f.user_assigned_date !== 'string' && Array.isArray(f.batch_id))
+        .map(f => (f.batch_id as [number, string])[0]))];
+      const creacionDeSuTanda = new Map<number, string>();
+      if (tandasSinHora.length) {
+        try {
+          const tandas = (await odooRpc(url, {
+            service: 'object', method: 'execute_kw',
+            args: [db, uid, apiKey, 'stock.picking.batch', 'read', [tandasSinHora], { fields: ['create_date'] }],
+          })) as Array<{ id: number; create_date: string | false }>;
+          for (const t of tandas) if (typeof t.create_date === 'string') creacionDeSuTanda.set(t.id, t.create_date);
+        } catch { /* sin la hora de la tanda, esas auditorías cuentan sin tiempo */ }
+      }
+
+      // Los nombres: el de la cuenta, o el corregido en «¿Quién auditó?». Las correcciones se piden
+      // desde siete días antes: la auditoría de una apertura se hace días después de sus movimientos,
+      // y la corrección se guarda con el día de los movimientos.
+      const canonicos: Record<string, string> = {};
+      let correcciones: CorreccionAuditor[] = [];
+      try {
+        const sb = supabaseServer();
+        const antes = new Date(Date.parse(`${desde}T12:00:00Z`) - 7 * 86_400_000).toISOString().slice(0, 10);
+        const [n, c] = await Promise.all([
+          sb.from('picker_canonical_names').select('key, display_name'),
+          sb.from('auditoria_correcciones').select('fecha, cod, seccion, cuenta, persona').gte('fecha', antes).lte('fecha', hasta),
+        ]);
+        for (const r of n.data ?? []) if (r.key && r.display_name) canonicos[String(r.key)] = String(r.display_name);
+        correcciones = (c.data ?? []) as CorreccionAuditor[];
+      } catch (e) {
+        // Sin la base, los nombres salen por cuenta: peor, pero no vacío.
+        console.error('[auditoria_stats] nombres y correcciones', e);
+      }
+      const buscar = buscadorDeNombres(canonicos);
+      const indice = indiceCorrecciones(correcciones);
+      const items = filas
+        .filter(f => typeof f.origin === 'string' && esAuditoria(f.origin))
+        .map(f => paraResumen({
+          ref: f.name,
+          origin: f.origin as string,
+          cuenta: Array.isArray(f.user_id) ? f.user_id[1] : '',
+          asignadoEn: horaDeAsignacion(f.user_assigned_date, Array.isArray(f.batch_id) ? creacionDeSuTanda.get(f.batch_id[0]) : null),
+          validadoEn: typeof f.date_done === 'string' ? f.date_done : null,
+          lineas: Array.isArray(f.move_line_ids) ? f.move_line_ids.length : 0,
+          toLocation: Array.isArray(f.location_dest_id) ? String(f.location_dest_id[1] ?? '') : '',
+          partner: Array.isArray(f.partner_id) ? String(f.partner_id[1] ?? '') : '',
+        }, cuenta => personaDeCuenta(buscar, cuenta), k => correccionPara(indice, k.dia, k.cod, k.seccion, k.cuenta)));
+      return NextResponse.json({ ok: true, resumen: resumenDeAuditorias(items), truncado: filas.length >= TOPE });
     }
 
     /* ── movimientos_apertura ──
@@ -979,12 +1168,14 @@ export async function POST(req: NextRequest) {
           // `scheduled_date`, `location_dest_id` y `partner_id` son para ATRIBUIR: el día del
           // bloque y la tienda con que se busca la fila del registro de olas. No miden tiempo.
           // Ver `seguimiento/atribucion.ts`.
-          fields: ['id', 'user_id', 'date_done', 'user_assigned_date', 'batch_id', 'origin',
+          // `name` es para el desglose por persona: el pedido como lo conoce Odoo.
+          fields: ['id', 'name', 'user_id', 'date_done', 'user_assigned_date', 'batch_id', 'origin',
                    'scheduled_date', 'location_dest_id', 'partner_id'],
           limit: TOPE_PICKINGS, order: 'id asc',
         }],
       })) as Array<{
         id: number;
+        name: string;
         user_id: [number, string] | false;
         date_done: string | false;
         user_assigned_date: string | false;
@@ -1006,6 +1197,25 @@ export async function POST(req: NextRequest) {
       }
 
       const pickingIds = pickings.map(p => p.id);
+
+      // La hora de asignación de lo que nació a nombre de otro —aperturas, agregados, lo que se
+      // reasigna—: Odoo deja `user_assigned_date` vacío y el tiempo se contaba como «sin medir».
+      // Medido sobre 01/11 → 01/12/2026: 164 de 3.323 movimientos (4,9%), 3.693 SKU fuera del SKU
+      // por hora, repartidos en casi todas las cuentas. Se usa la creación de su tanda, igual que
+      // la Planilla desde el #848: ver `horaDeAsignacion`, donde está medido (701 de 703).
+      const tandasSinHoraStats = [...new Set(pickings
+        .filter(p => typeof p.user_assigned_date !== 'string' && Array.isArray(p.batch_id))
+        .map(p => (p.batch_id as [number, string])[0]))];
+      const creacionDeTandaStats = new Map<number, string>();
+      for (let i = 0; i < tandasSinHoraStats.length; i += 300) {
+        try {
+          const tandas = (await odooRpc(url, {
+            service: 'object', method: 'execute_kw',
+            args: [db, uid, apiKey, 'stock.picking.batch', 'read', [tandasSinHoraStats.slice(i, i + 300)], { fields: ['create_date'] }],
+          })) as Array<{ id: number; create_date: string | false }>;
+          for (const t of tandas) if (typeof t.create_date === 'string') creacionDeTandaStats.set(t.id, t.create_date);
+        } catch { /* esos movimientos quedan «sin medir», como antes */ }
+      }
 
       // 2. Unidades y líneas por picking, desde stock.move.line.
       //
@@ -1068,6 +1278,39 @@ export async function POST(req: NextRequest) {
           'el campo cambió y las unidades que siguen son ceros falsos.');
       }
 
+      // 2b. Las unidades COMO LA HOJA DEL BONO, solo si la pantalla las pide. La hoja convierte cada
+      //     línea con la lista de materiales —un pack cerrado vale 1—, así que hace falta cada línea
+      //     con su producto y no la suma por movimiento del `read_group` de arriba. Medido el
+      //     03/12/2026: 500 movimientos = 24.866 líneas en 0,75 s con `web_search_read` (ids, sin
+      //     nombres); `search_read` tardaba 4,4 s y un `read_group` por producto, 16,5 s y 106 MB.
+      //     Un mes son unas 175.000 líneas en 7 llamadas: medido entre 5 y 13,4 segundos más según la
+      //     carga de Odoo. Ver `unidadesComoLaHoja.ts`.
+      let packsPorMovimiento: Map<number, UnidadesDeMovimiento> | null = null;
+      if (body.conPacks === true) {
+        try {
+          const tabla = tablaDePacks(await packsCacheados());
+          const lineas: LineaMovida[] = [];
+          for (let i = 0; i < pickingIds.length; i += LOTE_IDS) {
+            const parte = (await odooRpc(url, {
+              service: 'object', method: 'execute_kw',
+              args: [db, uid, apiKey, 'stock.move.line', 'web_search_read',
+                [[['picking_id', 'in', pickingIds.slice(i, i + LOTE_IDS)], ['state', '=', 'done']],
+                 { picking_id: {}, product_id: {}, quantity: {} }], {}],
+            })) as { records: Array<{ picking_id: number | false; product_id: number | false; quantity: number }> };
+            for (const l of parte.records) {
+              if (typeof l.picking_id === 'number' && typeof l.product_id === 'number') {
+                lineas.push({ picking_id: l.picking_id, product_id: l.product_id, quantity: l.quantity });
+              }
+            }
+          }
+          packsPorMovimiento = unidadesComoLaHoja(lineas, tabla);
+        } catch (e) {
+          // Sin esto la pantalla queda como siempre, con las unidades de Odoo; la respuesta lo dice
+          // con `conPacks: false` en vez de mandar ceros que parezcan datos.
+          console.error('[picking_stats_range] unidades como la hoja', e);
+        }
+      }
+
       // 3. Los nombres canónicos van A LA CUENTA, no al dibujo. En Odoo el responsable es la
       //    CUENTA de la pistola, y una persona que usó dos en el período salía en DOS filas con
       //    el mismo nombre en pantalla —la traducción pasaba recién al dibujar—, así que su
@@ -1113,6 +1356,43 @@ export async function POST(req: NextRequest) {
       const duenoActual = (cuenta: string) => personaDeCuenta(buscar, cuenta);
       const traducir = traductorDeRegistro(tablaNombres);
 
+      // 4b. LO ANOTADO en Picking o en la Planilla —la tarjeta tienda + cuenta + día—, que manda
+      //     sobre el registro de olas: ver `seguimiento/anotado.ts`. Con los mismos 7 días de margen
+      //     que el registro, por lo programado antes del período. Si no se puede leer, todo sigue como
+      //     antes: por olas y por el dueño de la cuenta.
+      let anotados: ReturnType<typeof indiceAnotado> | undefined;
+      try {
+        const sb = supabaseServer();
+        const pp = await sb.from('personas_picking').select('id, nombre, clave, apoyo, area, activo').eq('activo', true);
+        // Sin la tabla de apoyos, la lista son los dueños de cuenta: un apoyo se reconoce igual por lo
+        // escrito en la tarjeta (ver `quienDiceLaEtiqueta`).
+        const lista = elegibles(canonicos, (pp.error ? [] : pp.data ?? []) as PersonaPicking[]);
+        // Paginado: PostgREST corta en ~1000 filas sin avisar.
+        const leerTarjetas = async (campos: string) => {
+          const filas: Array<FilaNombreDePicking & { date: string }> = [];
+          for (let desde = 0; ; desde += 1000) {
+            const r = await sb.from('picking_session_state').select(campos)
+              .gte('date', correr(dateFrom, -7)).lte('date', dateTo)
+              // También los nombres por tanda (`P:<tanda>`): ningún otro tipo empieza con «P».
+              .or(`tipo.eq.${TIPO_NOMBRE},tipo.is.null,tipo.like.${TIPO_NOMBRE}*`)
+              .order('date').order('state_key').range(desde, desde + 999);
+            if (r.error) return { error: r.error.message, filas };
+            const parte = (r.data ?? []) as unknown as Array<FilaNombreDePicking & { date: string }>;
+            filas.push(...parte);
+            if (parte.length < 1000) return { error: null, filas };
+          }
+        };
+        let t = await leerTarjetas('state_key, date, picker_label, tipo, updated_at, origen, cambiado_por');
+        if (t.error && faltaTrazaDelNombre(t.error)) t = await leerTarjetas('state_key, date, picker_label, tipo, updated_at');
+        if (t.error) throw new Error(t.error);
+        anotados = indiceAnotado(t.filas, lista);
+      } catch (e) {
+        console.error('[picking_stats_range] lo anotado en Picking y la Planilla', e);
+      }
+
+      // El desglose por persona, solo si se pidió. Ver `PedidoDeEstadisticas`.
+      const pedidos: PedidoDeEstadisticas[] | null = body.detalle === true ? [] : null;
+
       // 5. La cuenta vive en `seguimiento/rendimiento.ts`, que es puro y está testeado. Acá solo
       //    se traduce la forma de Odoo a la suya. Ver el comentario de ese archivo: la versión que
       //    estaba acá medía desde `scheduled_date`, descartaba el 14% en silencio y dividía la
@@ -1125,22 +1405,43 @@ export async function POST(req: NextRequest) {
           const base = {
             userId:   Array.isArray(p.user_id) ? p.user_id[0] : 0,
             userName: Array.isArray(p.user_id) ? p.user_id[1] : '',
-            asignadoEn: p.user_assigned_date,
+            asignadoEn: horaDeAsignacion(p.user_assigned_date,
+                          Array.isArray(p.batch_id) ? creacionDeTandaStats.get(p.batch_id[0]) : null),
             validadoEn: p.date_done,
             tanda: Array.isArray(p.batch_id) ? p.batch_id[1] : null,
             especialidad: especialidadDeOrigin(origin || null),
             units: ml?.units ?? 0,
             lines: ml?.lines ?? 0,
+            ...(packsPorMovimiento ? {
+              unitsHoja: packsPorMovimiento.get(p.id)?.comoLaHoja ?? 0,
+              unitsTodosLosPacks: packsPorMovimiento.get(p.id)?.conTodosLosPacks ?? 0,
+            } : {}),
           };
           if (!base.userName) return [base];
-          return atribuir(opParaAtribuir({
+          const op = opParaAtribuir({
             cuenta: base.userName, origin,
             programado: p.scheduled_date, validado: p.date_done,
             toLocation: Array.isArray(p.location_dest_id) ? p.location_dest_id[1] : '',
             partner: Array.isArray(p.partner_id) ? p.partner_id[1] : '',
             especialidad: base.especialidad,
-          }), idx, duenoActual)
-            .map(a => ({ ...base, persona: traducir(a.persona), peso: a.peso, via: a.via }));
+            tanda: base.tanda,
+          });
+          return atribuir(op, idx, duenoActual, anotados).map(a => {
+            const persona = traducir(a.persona);
+            // La fila de olas que dice otra persona que lo anotado, comparada con los nombres de la app.
+            const olasDice = a.via === 'anotado' ? olasDiceOtra(persona, a.filaDeOlas, traducir) : undefined;
+            pedidos?.push({
+              pedido: p.name, cod: op.cod ?? '', seccion: op.seccion ?? null, origen: origin,
+              cuenta: base.userName, lineas: base.lines, unidades: base.units,
+              asignadoEn: base.asignadoEn,
+              validadoEn: typeof base.validadoEn === 'string' ? base.validadoEn : null,
+              persona, peso: a.peso, via: a.via,
+              ...(a.apoyo ? { apoyo: true } : {}),
+              ...(a.anotado ? { anotado: a.anotado } : {}),
+              ...(olasDice ? { olasDice } : {}),
+            });
+            return { ...base, persona, peso: a.peso, via: a.via, ...(a.apoyo ? { apoyo: true } : {}) };
+          });
         });
 
       const { filas, sinMedir, sinResponsable } = rendimientoPorPicker(crudas, canonicos);
@@ -1172,6 +1473,9 @@ export async function POST(req: NextRequest) {
         // actual de cada cuenta. Ver `seguimiento/atribucion.ts`.
         atribucion: resumenAtribucion(crudas),
         registroOlas,
+        // Solo si se pidieron: `false` = se pidieron y Odoo no respondió, y las filas no las traen.
+        ...(body.conPacks === true ? { conPacks: packsPorMovimiento !== null } : {}),
+        ...(pedidos ? { pedidos } : {}),
       });
     }
 

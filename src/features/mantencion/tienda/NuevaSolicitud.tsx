@@ -11,25 +11,16 @@ import { encolarSolicitud, type CuerpoSolicitud } from '../colaMantencion';
 import { MAX_FOTOS } from '../utils/validarSolicitud';
 import { leerFotos } from '../utils/fotos';
 import { faltaParaEnviar, posibleDuplicadoAlCrear, tituloDeSolicitud } from '../utils/formulario';
+import { CAMPOS_PIEZA_VACIOS, esCategoriaTaller, piezaDesdeCampos, type CamposPieza } from '../utils/piezas';
+import { CamposPiezaForm } from '../CamposPieza';
+import { SelectorTienda } from '../SelectorTienda';
+import { aDataUrl, nuevoId } from '../navegador';
 import { haceCuanto } from '../utils/conversacion';
 import type { SolicitudMant } from '../tipos';
 import { Aviso, BotonPrincipal, Tarjeta, estiloCampo } from '../ui';
+import { BotonComoFunciona, CuadroAyuda, useAyuda } from '../Ayuda';
 
 interface FotoLocal { id: string; file: File; previewUrl: string; aviso: string }
-
-function nuevoId(): string {
-  try { return crypto.randomUUID(); }
-  catch { return `op-${Date.now()}-${Math.random().toString(36).slice(2)}`; }
-}
-
-function aDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(String(r.result));
-    r.onerror = () => reject(r.error ?? new Error('No se pudo leer la foto'));
-    r.readAsDataURL(file);
-  });
-}
 
 /**
  * /mantencion/tienda/nueva — el supervisor pide un arreglo desde el celular.
@@ -38,6 +29,7 @@ function aDataUrl(file: File): Promise<string> {
  *   · La urgencia NO la elige la tienda: no hay campo, y el texto fijo lo explica.
  *   · Categoría opcional: sugerida o escrita.
  *   · De 1 a 5 fotos, comprimidas en el celular antes de mandarlas.
+ *   · «Ranurados y pallets» pide las medidas para el taller, o marcar que no se tienen.
  *   · Sin señal se guarda en la cola offline y sale sola.
  *
  * Con `modo="whatsapp"` es la misma pantalla para Mantención (`/mantencion/nueva`): Jesús carga a
@@ -47,6 +39,9 @@ export function NuevaSolicitud({ modo = 'tienda' }: { modo?: 'tienda' | 'whatsap
   const porWhatsapp = modo === 'whatsapp';
   const volver = porWhatsapp ? '/mantencion' : '/mantencion/tienda';
   const router = useRouter();
+  // La ayuda es la del supervisor («la urgencia la decide Mantención»): para Jesús cargando lo
+  // de WhatsApp no aplica, y no se muestra.
+  const ayuda = useAyuda(porWhatsapp ? null : 'nueva');
   const { contexto } = useContextoMant();
   const tiendas = useMemo(() => contexto?.tiendas ?? [], [contexto]);
   const categorias = contexto?.categorias ?? [];
@@ -56,6 +51,7 @@ export function NuevaSolicitud({ modo = 'tienda' }: { modo?: 'tienda' | 'whatsap
   const [otraActiva, setOtraActiva] = useState(false);
   const [otra, setOtra] = useState('');
   const [descripcion, setDescripcion] = useState('');
+  const [medidas, setMedidas] = useState<CamposPieza>(CAMPOS_PIEZA_VACIOS);
   const [fotos, setFotos] = useState<FotoLocal[]>([]);
   const [procesando, setProcesando] = useState(false);
   const [enviando, setEnviando] = useState(false);
@@ -82,7 +78,11 @@ export function NuevaSolicitud({ modo = 'tienda' }: { modo?: 'tienda' | 'whatsap
 
   const categoria = otraActiva ? otra.trim() : cat;
   const duplicado = posibleDuplicadoAlCrear({ codigoTienda: tienda, categoria }, existentes);
-  const falta = faltaParaEnviar({ tienda, descripcion, fotos: fotos.length });
+  const esTaller = esCategoriaTaller(categoria);
+  const pieza = esTaller ? piezaDesdeCampos(medidas) : null;
+  const falta = faltaParaEnviar({
+    tienda, descripcion, fotos: fotos.length, medidas: pieza && !pieza.ok ? pieza.falta : null,
+  });
 
   const agregarFotos = async (lista: FileList | null) => {
     if (!lista?.length) return;
@@ -126,6 +126,7 @@ export function NuevaSolicitud({ modo = 'tienda' }: { modo?: 'tienda' | 'whatsap
       const cuerpo: CuerpoSolicitud = {
         codigoTienda: tienda, categoria, descripcion: descripcion.trim(), fotos: datos, clientOpId: nuevoId(),
         origen: porWhatsapp ? 'whatsapp' : 'app',
+        ...(pieza?.ok ? { piezas: [pieza.pieza] } : {}),
       };
       const vista = {
         nombreTienda: tiendas.find(t => t.codigo === tienda)?.nombre ?? tienda,
@@ -154,16 +155,15 @@ export function NuevaSolicitud({ modo = 'tienda' }: { modo?: 'tienda' | 'whatsap
   };
 
   return (
-    <div className="min-h-full" style={{ background: 'var(--color-bg)' }}>
-      <PageHeader title={porWhatsapp ? 'Ingresar por WhatsApp' : 'Nueva solicitud'} backHref={volver} />
+    // El <main> del AppShell es `overflow-hidden`: cada pantalla trae su propio scroll. Con
+    // `min-h-full` el formulario quedaba cortado bajo las medidas y no se podía bajar (03/12/2026).
+    <div className="h-full overflow-y-auto" style={{ background: 'var(--color-bg)' }}>
+      <PageHeader className="sticky top-0 z-10" title={porWhatsapp ? 'Ingresar por WhatsApp' : 'Nueva solicitud'} backHref={volver}
+        actions={ayuda.abierta === false ? <BotonComoFunciona onClick={ayuda.abrir} /> : undefined} />
       <main className="mx-auto max-w-xl px-4 py-4 space-y-4" style={{ color: 'var(--color-text)' }}>
-        <Tarjeta className="space-y-2">
-          <label htmlFor="mant-tienda" className="block font-semibold">Tienda</label>
-          <select id="mant-tienda" value={tienda} onChange={e => setTienda(e.target.value)}
-            className="w-full min-h-[48px] rounded-xl px-3 text-base" style={estiloCampo}>
-            <option value="">Elige una de tus tiendas</option>
-            {tiendas.map(t => <option key={t.codigo} value={t.codigo}>{t.nombre} ({t.codigo})</option>)}
-          </select>
+        {ayuda.abierta && <CuadroAyuda pantalla="nueva" alEntender={ayuda.cerrar} />}
+        <Tarjeta>
+          <SelectorTienda id="mant-tienda" etiqueta="Tienda" tiendas={tiendas} valor={tienda} alElegir={setTienda} />
         </Tarjeta>
 
         <Tarjeta className="space-y-2">
@@ -208,6 +208,8 @@ export function NuevaSolicitud({ modo = 'tienda' }: { modo?: 'tienda' | 'whatsap
             no hace falta crear otra. Si es otra cosa, envíala igual.
           </Aviso>
         )}
+
+        {esTaller && <CamposPiezaForm valor={medidas} cambiar={setMedidas} idBase="mant-pieza" />}
 
         <Tarjeta className="space-y-2">
           <label htmlFor="mant-desc" className="block font-semibold">¿Qué pasa y dónde?</label>

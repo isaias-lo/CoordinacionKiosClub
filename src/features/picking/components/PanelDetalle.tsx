@@ -7,21 +7,26 @@
 import React from 'react';
 import { Printer, RotateCcw, AlertTriangle } from 'lucide-react';
 import { BarcodeCard } from '@/features/despacho/shared/BarcodeCard';
+import { aperturaDelPallet } from '@/features/despacho/shared/aperturaEnEtiqueta';
 import { cajaDeLaEtiqueta } from '@/features/despacho/shared/cajaEnLaEtiqueta';
 import type { PickerGroup, PickingOperation, PalletSlot, PickerType, PrintRecord } from '../picking-types';
 import type { ClaveUnidad } from '../tiposUnidad';
 import { pesoTotalValido, avisoCantidad, cajasDelTipo, type TipoCaja, type PesoTotalGuardado } from '../pesoTotal';
 import { mensajeReimpresion } from '../reimpresion';
-import { STATE_INFO, buildCanonicalId, todayISO } from '../picking-utils';
+import { STATE_INFO, buildCanonicalId, sanitizeForBarcode, todayISO } from '../picking-utils';
 import { fmtHoraChile } from '@/lib/fechaChile';
 import { categoriasDelPallet } from '../picking-secciones';
 import { Ayudita } from '../marco/Ayudita';
+import { SelectorPersona } from './SelectorPersona';
+import { NombresPorTanda, type TandaDelEncargado } from './NombresPorTanda';
 
 const TONO_ESTADO: Record<string, string> = { done: 'ok', cancel: 'bad', draft: 'mute' };
 
 export interface PanelDetalleProps {
   group: PickerGroup;
   displayName: string;
+  /** «Cambiado en la Planilla a las 12:41», o `null` si el nombre lo eligieron en Picking. */
+  notaNombre?: string | null;
   palletsByTipo: Record<string, number>;
   onNameChange: (v: string) => void;
   onTipoPalletsChange: (clave: ClaveUnidad, n: number) => void;
@@ -62,6 +67,10 @@ export interface PanelDetalleProps {
   pedirImpresion: (cual: 'todas' | 'seleccion') => void;
   onPrint: () => void;
   handlePrintSelected: () => void;
+  /** Ver `PickerGroupCard`: el nombre por tanda. */
+  tandas?: TandaDelEncargado[];
+  onTandaNameChange?: (tanda: string, nombre: string) => void;
+  nombreDelSlot?: (slot?: PalletSlot) => string;
 }
 
 export function PanelDetalle(p: PanelDetalleProps) {
@@ -112,15 +121,30 @@ export function PanelDetalle(p: PanelDetalleProps) {
           </div>
         )}
 
+        {p.tandas && p.tandas.length > 1 && p.onTandaNameChange ? (
+          // Con varias tandas de la cuenta en la tienda, una fila por tanda con su batch y su nombre:
+          // reemplaza los dos campos de siempre. Ver `NombresPorTanda`.
+          <div className="pk-col6">
+            <span className="pk-lbl2">Nombre en la etiqueta, por tanda <Ayudita tema="nombre" /></span>
+            <NombresPorTanda cuenta={group.key} tandas={p.tandas} onCambio={p.onTandaNameChange} />
+          </div>
+        ) : (
         <div className="pk-pd-campos">
-          <label className="pk-col5">
+          {/* Un div y no un <label>: adentro hay un botón que abre la lista, y un label que envuelve
+              un botón lo activa con cualquier toque sobre el texto. */}
+          <div className="pk-col5">
             <span className="pk-lbl2">Nombre en la etiqueta <Ayudita tema="nombre" /></span>
-            <span className="pk-field">
-              <input type="text" value={p.displayName} onChange={e => p.onNameChange(e.target.value)}
-                placeholder={group.key} />
-              {!p.displayName && <span className="pk-pill mute">de Odoo</span>}
-            </span>
-          </label>
+            <SelectorPersona cuenta={group.key} valor={p.displayName} onCambio={p.onNameChange}
+              respaldo={
+                <span className="pk-field">
+                  <input type="text" value={p.displayName} onChange={e => p.onNameChange(e.target.value)}
+                    placeholder={group.key} aria-label="Nombre en la etiqueta" />
+                  {!p.displayName && <span className="pk-pill mute">de Odoo</span>}
+                </span>
+              } />
+            {/* Igual que en la tarjeta del handheld: el nombre lo cambiaron desde la Planilla. */}
+            {p.notaNombre && <span className="pk-sub">{p.notaNombre}</span>}
+          </div>
           <label className="pk-col5">
             <span className="pk-lbl2">Batch <Ayudita tema="batch" /></span>
             {batchDeOdoo ? (
@@ -135,6 +159,7 @@ export function PanelDetalle(p: PanelDetalleProps) {
             )}
           </label>
         </div>
+        )}
         {!p.displayName && (
           <span className="pk-sub" style={{ marginTop: -8 }}>Si no escribes un nombre, la etiqueta lleva «{group.key}».</span>
         )}
@@ -272,15 +297,16 @@ export function PanelDetalle(p: PanelDetalleProps) {
                       aria-pressed={sel} aria-label={`Etiqueta ${slotTipo}-${pNum}${sel ? ', seleccionada' : ''}`}
                       className={`pk-prev${sel ? ' sel' : ''}`}>
                       <BarcodeCard
-                        value={`${group.storeCod};${p.barcodePickerName};${p.refs};${slotTipo}${pNum};${p.cats}`}
+                        value={`${group.storeCod};${p.nombreDelSlot ? sanitizeForBarcode(p.nombreDelSlot(slot)) : p.barcodePickerName};${p.refs};${slotTipo}${pNum};${p.cats}`}
                         palletNum={pNum} total={tipoTotal}
-                        storeCod={group.storeCod} pickerLabel={p.pickerLabel}
+                        storeCod={group.storeCod} pickerLabel={p.nombreDelSlot?.(slot) ?? p.pickerLabel}
                         responsibleKey={group.key} allCategories={categoriasDelPallet(slot, p.allCategories)}
                         totalPickers={p.totalPickers} tipo={slotTipo}
                         slotId={slot?.id}
                         canonicalId={buildCanonicalId(slotTipo, pNum, group.storeCod, todayISO())}
                         adelanto={!!p.adelanto} adelantoFecha={p.adelanto?.fecha_despacho ?? null}
                         aperturaDia={p.adelanto?.dia_movimientos ?? null}
+                        apertura={aperturaDelPallet(group.operations, slot?.refs)}
                         caja={cajaDeLaEtiqueta(slotTipo, slot?.subtipo)}
                         compact
                       />

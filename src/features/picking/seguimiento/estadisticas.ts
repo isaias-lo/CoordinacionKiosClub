@@ -60,8 +60,10 @@ export interface Totales {
    *  como `minPorPedido × ops`: ese promedio se redondea por fila y, multiplicado de vuelta
    *  por 27 personas, el total se corre. */
   minutos: number;
-  /** Unidades por hora del período. La métrica de productividad; la «CPH_Real» del bono. */
+  /** Unidades por hora del período. La «CPH_Real» del bono. */
   cph: number;
+  /** SKU por hora del período: la métrica con la que se ordena. Ver `skuPorHoraDelPeriodo`. */
+  lph: number;
 }
 
 export function totales(rows: PickerStatRow[]): Totales {
@@ -79,7 +81,39 @@ export function totales(rows: PickerStatRow[]): Totales {
     unidadesPorOp: ops ? unidades / ops : 0,
     minutos: reales,
     cph: reales > 0 ? (unidades / reales) * 60 : 0,
+    lph: skuPorHoraDelPeriodo(rows),
   };
+}
+
+/**
+ * SKU por hora de una fila: la métrica con la que se ordena la tabla.
+ *
+ * Las filas nuevas la traen calculada (`lph`, ver `rendimiento.ts`). Las guardadas antes no, y
+ * para esas sale del tiempo por SKU, que es su inverso: `avgSecondsPerLine` viene redondeado a
+ * segundos enteros, así que el resultado puede correrse en una o dos unidades. Recargar los datos
+ * lo deja exacto.
+ */
+export function skuPorHora(r: PickerStatRow): number {
+  if (typeof r.lph === 'number') return r.lph;
+  return r.avgSecondsPerLine > 0 ? Math.round(3600 / r.avgSecondsPerLine) : 0;
+}
+
+/**
+ * SKU por hora del período: el promedio de las filas PESADO por sus horas de reloj.
+ *
+ * Es lo mismo que «líneas medidas ÷ horas», que es lo que mide la columna, y por eso el indicador
+ * de arriba y la tabla no se contradicen. NO es `sku ÷ horas`: `sku` suma también las líneas de las
+ * operaciones sin hora de asignación, y dividirlas por un reloj que no las incluye inflaría el ritmo.
+ * Promediar las filas sin peso le daría a quien trabajó una hora el mismo peso que a quien trabajó diez.
+ */
+export function skuPorHoraDelPeriodo(rows: PickerStatRow[]): number {
+  let lineas = 0, minutos = 0;
+  for (const r of rows) {
+    if (!(r.totalMinutes > 0)) continue;
+    lineas += skuPorHora(r) * r.totalMinutes;
+    minutos += r.totalMinutes;
+  }
+  return minutos > 0 ? lineas / minutos : 0;
 }
 
 export function unidadesPorOp(r: PickerStatRow): number {

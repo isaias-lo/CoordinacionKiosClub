@@ -16,6 +16,7 @@
 // la hoja dice al pie cuántos hay.
 
 import type { OrigenBackorder } from './backorders';
+import type { EleccionDelNombre } from './nombreDePicking';
 import type { ZonaPlanilla } from './zonaPlanilla';
 
 /**
@@ -78,6 +79,17 @@ export interface MovimientoPlanilla {
   pickerOdoo?: string;
   /** De qué movimiento quedó este, cuando es un backorder. Ver `backorders.ts`. */
   backorderDe?: OrigenBackorder;
+  /** La persona que se muestra es de apoyo: se imprime «(Apoyo)», pero a olas va solo el nombre. */
+  apoyo?: boolean;
+  /** El nombre salió de la tarjeta de esta tienda y cuenta —elegido en Picking o en la Planilla—, con
+   *  la hora y quién. Ver `nombreDePicking.ts`. */
+  elegido?: EleccionDelNombre;
+  /** La tanda de Odoo (`batch_id`), si pasó por una. */
+  tanda?: string;
+  /** En una apertura, el movimiento como lo dice el origen: «Aseo 2». Nombra su tanda en el cuadro. */
+  aperturaTexto?: string;
+  /** La cuenta tuvo otra tanda en esta tienda ese día: el nombre va por tanda (`nombrePorTanda.ts`). */
+  variasTandas?: boolean;
 }
 
 export interface CeldaPlanilla {
@@ -105,6 +117,13 @@ export interface CeldaPlanilla {
    *  cronómetro que haya que arrancar y guardar. */
   asignadoEn?: string | null;
   validadoEn?: string | null;
+  apoyo?: boolean;
+  elegido?: EleccionDelNombre;
+  /** Ver `MovimientoPlanilla.tanda` y `variasTandas`. */
+  tanda?: string;
+  variasTandas?: boolean;
+  /** «Comida 4» en una apertura: empareja el movimiento con su auditoría (`filasDeCelda`). */
+  aperturaTexto?: string;
 }
 
 export interface FilaPlanilla {
@@ -204,7 +223,8 @@ export function armarPlanilla(
         .sort(porAsignacion)
         .map(m => ({ registros: m.registros, picker: m.picker, ref: m.ref, id: m.id,
                      origen: m.origen, pickerOdoo: m.pickerOdoo, backorderDe: m.backorderDe,
-                     cuenta: m.cuenta,
+                     cuenta: m.cuenta, apoyo: m.apoyo, elegido: m.elegido,
+                     tanda: m.tanda, variasTandas: m.variasTandas, aperturaTexto: m.aperturaTexto,
                      asignadoEn: m.asignadoEn, validadoEn: m.validadoEn }));
     }
     return { cod: t.cod, zona: t.zona, celdas, sinCarga: suyos.length === 0 };

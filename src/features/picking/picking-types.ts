@@ -1,3 +1,6 @@
+// Solo tipo: se borra al compilar, así que no arma un ciclo con `atribucion.ts` → `picking-utils.ts`.
+import type { Via } from './seguimiento/atribucion';
+
 export interface PickingOperation {
   id: number; name: string; origin: string; partner: string;
   fromLocation: string; toLocation: string; state: string;
@@ -75,6 +78,10 @@ export interface SessionStateRow {
   state_key: string;
   picker_label: string;
   tipo: string;
+  /** La traza del nombre (paso 3c): cuándo, desde dónde y quién. Ver `planilla/nombreDePicking.ts`. */
+  updated_at?: string | null;
+  origen?: string | null;
+  cambiado_por?: string | null;
 }
 
 export interface SupervisorPrint {
@@ -113,16 +120,37 @@ export interface PickerStatRow {
   totalMinutesSumados?: number;
   /** Lapsos de trabajo que se pisaron con otro. Es el porqué de la diferencia con la hoja. */
   tandasSolapadas?: number;
+  /** SKU (líneas) por hora de reloj, sobre las operaciones MEDIDAS: la métrica con la que se ordena.
+   *  Opcional porque las filas guardadas antes de que existiera no la traen; para esas,
+   *  `skuPorHora` la saca del tiempo por SKU. Ver `seguimiento/estadisticas.ts`. */
+  lph?: number;
+  /** Es un apoyo de otra área, anotado en Picking o en la Planilla. Ver `seguimiento/anotado.ts`. */
+  apoyo?: boolean;
+  /** Unidades contadas como la hoja del bono: cada pack cerrado vale 1. Solo vienen cuando se
+   *  pidieron con `conPacks`. Ver `seguimiento/unidadesComoLaHoja.ts`. */
+  unidadesHoja?: number;
+  /** Las mismas reconociendo TODOS los packs, también los que la hoja cuenta de a uno por su código. */
+  unidadesTodosLosPacks?: number;
+  /** Unidades como la hoja por hora de reloj, sobre las operaciones MEDIDAS. */
+  cphHoja?: number;
+  /** Cuántas operaciones entraron por cada vía —registro de olas, la cuenta ese día, reparto,
+   *  día vecino o dueño actual—, con su peso. Ver `seguimiento/atribucion.ts`. */
+  atribucion?: Partial<Record<Via, number>>;
 }
 
 // `desde`/`hasta`: el período de esas filas. Sin él, al volver a la pestaña se mostraban los números
 // de «Hoy» bajo el título del mes (el período se reiniciaba y las filas no).
 export interface StatsCache {
   cachedAt: string; rows: PickerStatRow[]; desde?: string; hasta?: string;
-  /** Las filas del período INMEDIATAMENTE ANTERIOR, del mismo largo. Son con las que se dice si
+  /** Las filas del período anterior (ver `periodoAnterior`). Son con las que se dice si
    *  cada persona subió o bajó. Van en el cache para que la tendencia sobreviva al recargar,
    *  igual que las filas del período que se está mirando. */
   rowsPrevio?: PickerStatRow[];
+  /** De qué fechas son `rowsPrevio`. Si la regla del período anterior cambia —pasó el 07/12/2026,
+   *  cuando un mes empezó a compararse con el mes anterior—, un cache viejo traería filas de otro
+   *  período bajo la explicación nueva: `previoVigente` las descarta y no se muestra tendencia. */
+  previoDesde?: string;
+  previoHasta?: string;
   /** Operaciones con responsable que no tienen hora de asignación: no entran en los promedios.
    *  Se guarda para poder DECIRLO en pantalla; antes se descartaban sin que nadie se enterara. */
   sinMedir?: number;
@@ -137,6 +165,12 @@ export interface StatsCache {
    *  movimientos de esa especialidad, para que las horas y el ritmo también sean los de ahí.
    *  Ver `seguimiento/especialidad.ts`. */
   porEspecialidad?: Record<string, PickerStatRow[]>;
+  /** Lo mismo del período ANTERIOR. Con un chip puesto, la flecha compara contra esto y no contra
+   *  el total: ver `previoDelChip`. Ausente en los cache anteriores al 09/12/2026. */
+  porEspecialidadPrevio?: Record<string, PickerStatRow[]>;
+  /** Si la hoja de olas respondió. `false` = los nombres son los dueños ACTUALES de cada cuenta y
+   *  no los del registro; la pantalla lo avisa. Ausente en los cache anteriores: no se avisa. */
+  registroOlas?: boolean;
 }
 
 export type PickerType = 'P' | 'C' | 'B' | 'CH' | 'CC' | 'CN';
@@ -172,3 +206,33 @@ export const CANONICAL_PICKER_KEYS = [
   'Jefferson Negrete',
 ];
 
+
+/**
+ * Un pedido de Odoo con a quién se le contó y cómo se supo: el desglose por persona de
+ * Estadísticas. Un pedido repartido aparece una vez por persona, con su `peso`. Ver
+ * `seguimiento/anotado.ts` y `seguimiento/atribucion.ts`.
+ */
+export interface PedidoDeEstadisticas {
+  /** El nombre en Odoo: «99REC/DT/158070». */
+  pedido: string;
+  /** El código de la tienda, o vacío si no se pudo resolver. */
+  cod: string;
+  /** Comida, Aseo, Hogar, Chocolates o Congelados; `null` en lo que no tiene sección (un agregado). */
+  seccion: string | null;
+  /** El `origin` de Odoo, tal cual: dice si fue un agregado, una apertura… */
+  origen: string;
+  cuenta: string;
+  lineas: number;
+  unidades: number;
+  /** Naive UTC, como los manda Odoo. */
+  asignadoEn: string | null;
+  validadoEn: string | null;
+  persona: string;
+  peso: number;
+  via: Via;
+  apoyo?: boolean;
+  /** Dónde, a qué hora y quién lo anotó. Solo con `via: 'anotado'`. */
+  anotado?: { en: 'picking' | 'planilla'; hora: string | null; por: string | null };
+  /** La fila de olas dice otra persona que lo anotado: para revisarlo. */
+  olasDice?: string;
+}

@@ -51,7 +51,7 @@ import { useAvisoNuevasTrasTerminar } from '@/features/despacho/shared/avisoNuev
 import { avanceFila, estadoLista, nuevasTrasTerminar, resumenDia, filtroVigente, pasaFiltro, type FiltroLista } from '@/features/despacho/shared/listaTiendas';
 import { RegistrarTiendaButton } from '@/features/despacho/shared/RegistrarTiendaButton';
 import { useRegistroDeTiendas } from '@/features/despacho/shared/useRegistroDeTiendas';
-import { fechaDespachoBodega } from '@/features/despacho/shared/fechaLocal';
+import { fechaDespachoBodega, fechasDelRegistro } from '@/features/despacho/shared/fechaLocal';
 import { sheetsRegionesWrite } from '../utils/sheetsRegiones';
 import { useCruceDelDia } from '@/features/despacho/shared/useCruceDelDia';
 import { veElCruce } from '@/features/despacho/shared/cruceTienda';
@@ -117,7 +117,9 @@ import { accionReclamo, avisoYaVisible, avisoRecuperado } from '@/features/despa
 import { camposDeSlot } from '@/features/despacho/shared/camposDeSlot';
 import { esAgregado, etiquetaAgregado, etiquetaDeUnidad } from '@/features/despacho/shared/adquisicion';
 import { avisoNoRegistrado } from '../../shared/escribirPlanilla';
+import { agruparSlotsPorTienda, hayQueRecargarSlots } from '../utils/slotsPorTienda';
 import { AVISO_ERROR, AVISO_OK, AVISO_ESPERA } from '../../shared/colorAviso';
+import { camposParaSlot } from '../../shared/medidasParaSlot';
 
 /* ── Reverse lookup: tienda_cod → tienda name (for picking integration) ──
    [Bug 60PBL, 2026-09-10] Antes esto era un `const` calculado UNA sola vez, al cargar el módulo.
@@ -403,6 +405,9 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
   // [P7] Versión del catálogo: se incrementa al hidratar tiendas de la BD (registro de módulo, no
   // reactivo por sí solo). `sinDatosSendu` son las que aparecen pero les falta data de envío.
   const [catalogoVer,       setCatalogoVer]        = useState(0);
+  // Códigos que la última carga de slots no pudo ubicar, y la carga misma. Ver `slotsPorTienda.ts`.
+  const slotsSinTiendaRef = useRef<string[]>([]);
+  const recargarSlotsRef  = useRef<(() => Promise<void>) | null>(null);
   const [sinDatosSendu,     setSinDatosSendu]      = useState<TiendaIncompleta[]>([]);
   // Los slots de Picking del día, indexados por tienda. Es la ÚNICA fuente para contar unidades.
   //
@@ -497,6 +502,9 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
             return [...porCod.values()];
           });
           setCatalogoVer(v => v + 1);   // el catálogo es un registro de módulo → forzar re-render
+          // La primera carga de slots pudo volver ANTES que esto y saltarse estas tiendas: sin
+          // recargar, sus unidades faltaban hasta el próximo evento de Realtime. Ver `slotsPorTienda.ts`.
+          if (hayQueRecargarSlots(slotsSinTiendaRef.current, agregadas)) void recargarSlotsRef.current?.();
         }
       })
       .catch(() => {});
@@ -564,10 +572,9 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
   // fantasma para la próxima tienda que se abra.
   useEffect(() => { setSlotEnFoco(null); }, [selectedTienda]);
   useEffect(() => { setMergeSel(new Set()); setDupRow(null); }, [selectedTienda, registrado]);
-  const fechaDespacho = _fechaDespacho ?? (() => {
-    const d = new Date(); d.setDate(d.getDate() + 1);
-    return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-  })();
+  // La MISMA fecha de despacho que usa el registro: en un día anterior mostraba «mañana desde
+  // hoy» mientras el registro sella con el día siguiente al trabajado. Ver `fechasDelRegistro`.
+  const fechaDespacho = fechasDelRegistro(_localDate, _fechaDespacho).despacho;
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -688,13 +695,12 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
       // nunca, aunque la marcaran terminada. Ver `unidadDeCongelados.ts`.
       const filas = soloSeco(data);
       const codToName = codToTiendaName();  // fresco: TIENDAS puede haber crecido desde el último load()
-      const full:  Record<string, import('../../../despacho/santiago/components/PickingSlotCards').PickingSlot[]> = {};
-      for (const row of filas) {
-        if (fueRecienBorrado(row.id as number)) continue; // [RC-3] no revivir un slot recién borrado
-        const name = codToName[row.store_cod as string];
-        if (!name) continue;
-        if (!full[name]) full[name] = [];
-        full[name].push({
+      // [RC-3] no revivir un slot recién borrado. Los códigos sin nombre todavía (tienda de Config
+      // que el catálogo no hidrató) quedan anotados para recargar al hidratar: ver `slotsPorTienda.ts`.
+      const { porClave: full, sinTienda } = agruparSlotsPorTienda(
+        filas.filter(row => !fueRecienBorrado(row.id as number)),
+        cod => codToName[cod],
+        (row): import('../../../despacho/santiago/components/PickingSlotCards').PickingSlot => ({
           id: row.id as number, tipo: (row.tipo as string) || 'P',
           subtipo: row.subtipo as string | null,
           contenido: (row.contenido as string) || 'hogar',
@@ -705,8 +711,9 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
           picker_label: row.picker_label as string | null,
           refs:         row.refs  as string | null,
           batch:        row.batch as string | null,
-        });
-      }
+        }),
+      );
+      slotsSinTiendaRef.current = sinTienda;
       // [RC-5] Lo recién creado que esta consulta todavía no ve. Sin esto, `load` reemplaza el
       // mapa entero y el pallet recién agregado desaparece de la pantalla aunque exista en la base.
       for (const { clave, slot } of faltantesEnLaConsulta(full, slotsRecienAgregados(), cod => codToName[cod])) {
@@ -719,6 +726,7 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
       setPickingSlotsFull(full);
     };
 
+    recargarSlotsRef.current = load;
     void load();
 
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -727,7 +735,7 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
       timer = setTimeout(() => { void load(); }, 600);
     };
     const unsub = subscribeToPickingPallets(debounced, load);
-    return () => { unsub(); if (timer) clearTimeout(timer); };
+    return () => { unsub(); if (timer) clearTimeout(timer); recargarSlotsRef.current = null; };
   }, []);
 
   /* Keep ref in sync so form-init effect always reads latest picking without re-running */
@@ -1316,6 +1324,10 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
         guia: '', valor: '', saved: true, savedItem: item, pickingSlotId: slot?.id,
       }]);
       showToast(`✓ ${etiquetaAgregado(pkg)} agregada`, '#16A34A');
+      // Sin esta fila el agregado no tenía dueño: el ranking de bono de Actividad cuenta los
+      // Web / retiro por quien los agregó (no se pesan). Espejo de RM/Costa (StepForm).
+      logActividad({ accion: 'registrar_item', fuente: 'nacional', tiendaCod: cod, tiendaNombre: selectedTienda,
+        label: ordenToLabel(item.orden), peso: 0, alto: 0, slotId: slot?.id });
       return;
     }
 
@@ -1449,7 +1461,7 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
         guia: '', valor: '', saved: true, savedItem: item, pickingSlotId: slot.id,
       }]);
       seqsBultos.push(slot.seq ?? null);
-      supabase.from('picking_pallets').update({ peso_kg: src.peso, alto: src.alto, ancho: src.ancho, largo: src.largo })
+      supabase.from('picking_pallets').update(camposParaSlot({ peso_kg: src.peso, alto: src.alto, ancho: src.ancho, largo: src.largo }))
         .eq('id', slot.id).then(({ error }) => { if (error) console.error('[duplicarBulto]', error.message); });
     }
     if (creados > 0) showToast(`✓ ${creados} bulto${creados === 1 ? '' : 's'} duplicado${creados === 1 ? '' : 's'}`, '#16A34A');
@@ -1911,7 +1923,7 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
     // El source queda sin # si falla — ahora AVISA en vez de fallar en silencio.
     else showToast(`⚠ Revertido sin # de bodega para el source (${error})`, '#D97706');
     if (tgtSlot) supabase.from('picking_pallets').update({ peso_kg: tgtPeso }).eq('id', tgtSlot).then(({ error }) => { if (error) console.error('[revert union tgt]', error.message); });
-    if (newSrcSlotId) supabase.from('picking_pallets').update({ peso_kg: sourceItem.peso, alto: sourceItem.alto, ancho: sourceItem.ancho, largo: sourceItem.largo }).eq('id', newSrcSlotId).then(({ error }) => { if (error) console.error('[revert union src]', error.message); });
+    if (newSrcSlotId) supabase.from('picking_pallets').update(camposParaSlot({ peso_kg: sourceItem.peso, alto: sourceItem.alto, ancho: sourceItem.ancho, largo: sourceItem.largo })).eq('id', newSrcSlotId).then(({ error }) => { if (error) console.error('[revert union src]', error.message); });
     setPickingSlotsFull(prev => {
       const arr = [...(prev[name] ?? [])].map(s => (s.id === tgtSlot ? { ...s, peso_kg: tgtPeso } : s));
       if (nuevoSlot) arr.push(nuevoSlot);

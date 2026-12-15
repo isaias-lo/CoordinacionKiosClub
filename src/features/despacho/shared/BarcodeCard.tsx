@@ -5,6 +5,8 @@ import { TIENDAS_INICIAL } from '@/features/despacho/rutas/data/tiendas';
 import { fmtHoraChile, odooDateToISO } from '@/lib/fechaChile';
 import { textoParaCodigoDeBarras } from './buscarPallet';
 import { bandaDeApertura } from './bandaApertura';
+import { CLASE_CUERPO_ETIQUETA } from './impresionEtiqueta';
+import type { AperturaEtiqueta } from './aperturaEnEtiqueta';
 import type { CajaEtiqueta } from './cajaEnLaEtiqueta';
 
 // ─── LabelConfig ─────────────────────────────────────────────────────────────
@@ -201,7 +203,7 @@ export function BarcodeCard({
   totalPickers, tipo = 'P', compact = false, labelConfig, slotId, canonicalId,
   audited, subLabel, footerExtra, storeName: storeNameProp,
   adelanto, adelantoFecha, batch, finishedAt, copia,
-  tipoTienda, zonaTienda, aperturaDia, caja,
+  tipoTienda, zonaTienda, aperturaDia, apertura, caja,
 }: {
   value: string; palletNum: number; total: number;
   storeCod: string; pickerLabel: string; responsibleKey: string; allCategories: string[];
@@ -214,6 +216,9 @@ export function BarcodeCard({
   /** [APERTURA] Día de Odoo del que vienen sus movimientos. Con él se dibuja la banda; sin él, la
    *  etiqueta es una normal. Ver `bandaApertura.ts`. */
   aperturaDia?: string | null;
+  /** [APERTURA] Si los movimientos del pallet son de apertura, y cuáles, como los dice el origen:
+   *  «Aseo 2». Con él hay banda aunque no haya día. Ver `aperturaEnEtiqueta.ts`. */
+  apertura?: AperturaEtiqueta | null;
   adelanto?: boolean;             // marca visual de tienda agregada como adelanto
   adelantoFecha?: string | null;  // fecha de despacho a mostrar en la etiqueta
   batch?: string;                 // "Transferir Agrupación" de Odoo (ej. BATCH/39934)
@@ -287,7 +292,7 @@ export function BarcodeCard({
     : `${totalPickers} picker${totalPickers !== 1 ? 's' : ''} en tienda`;
 
   // [APERTURA] `null` en una etiqueta normal, que es casi siempre.
-  const banda = bandaDeApertura(aperturaDia);
+  const banda = bandaDeApertura(aperturaDia, apertura);
 
   return (
     <div
@@ -311,10 +316,16 @@ export function BarcodeCard({
           padding: compact ? '5px 9px' : '9px 13px',
           display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10,
         }}>
+          {/* «Apertura Aseo 2», como lo dice el documento de origen en Odoo —es lo que se busca al
+              recibir para cuadrar el pallet con su movimiento—, o «APERTURA» a secas si no se sabe. */}
           <span style={{
             fontFamily: "'Barlow Condensed', sans-serif",
             fontSize: compact ? BANDA_DIA : BANDA_TITULO,
-            fontWeight: 800, letterSpacing: '4px', lineHeight: 1,
+            fontWeight: 800, lineHeight: 1,
+            // El título a secas va espaciado; la frase del origen, apenas: con 4 px, «Apertura
+            // Comida 2 + Aseo 2» no entra junto al día.
+            letterSpacing: banda.movimientos ? '1px' : '4px',
+            whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0,
           }}>{banda.titulo}</span>
           {banda.dia && (
             <span style={{ textAlign: 'right', lineHeight: 1.15 }}>
@@ -363,7 +374,8 @@ export function BarcodeCard({
         </div>
       )}
 
-      <div className="flex flex-col" style={{ padding: s.innerPad, minHeight: s.innerMinH }}>
+      {/* El cuerpo: lo único que la impresión estira a la hoja. Ver `impresionEtiqueta.ts`. */}
+      <div className={`flex flex-col ${CLASE_CUERPO_ETIQUETA}`} style={{ padding: s.innerPad, minHeight: s.innerMinH }}>
 
         {/* Top row */}
         <div className="flex items-start justify-between" style={{ marginBottom: compact ? 3 : 8 }}>

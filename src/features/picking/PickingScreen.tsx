@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { usePestanaRecordada } from '@/hooks/usePestanaRecordada';
 import { claveSesion, parseClaveSesion, TIPO_NOMBRE } from '@/lib/sessionStateKeys';
+import { CSS_IMPRESION_ETIQUETAS } from '@/features/despacho/shared/impresionEtiqueta';
 import { pesoVolumetrico } from '@/features/despacho/shared/medidasPallet';
 import {
   pesoTotalValido, repartirPeso, serializarPesoTotal, leerPesoTotal,
@@ -19,6 +20,7 @@ import { cerrarCampana } from '@/components/campana/avisosCampana';
 import { refreshCalendario, subscribeToCalendarChanges } from '@/features/despacho/utils/useCalendario';
 import { fetchCalendarioCongelados, subscribeToCalendarioCongelados, type CalRecord } from '@/lib/calendarioCongeladosSync';
 import { LabelConfig, DEFAULT_LABEL_CONFIG, BarcodeCard } from '@/features/despacho/shared/BarcodeCard';
+import { aperturaDelPallet, type AperturaEtiqueta } from '@/features/despacho/shared/aperturaEnEtiqueta';
 import { zonaDeTienda, etiquetaTipoTienda } from '@/features/despacho/shared/zonaTienda';
 import { subtipoDeCaja, claveUnidad, partirClave, medidasDeCaja } from '@/features/despacho/shared/subtipoCaja';
 import { cajaDeLaEtiqueta, type CajaEtiqueta } from '@/features/despacho/shared/cajaEnLaEtiqueta';
@@ -71,6 +73,11 @@ import { StatsTab }           from './components/StatsTab';
 import { HistorialTab }       from './components/HistorialTab';
 import { ActivityTab } from './components/ActivityTab';
 import { PlanillaTab } from './components/PlanillaTab';
+import { faltaTrazaDelNombre, notaDeTarjeta } from './planilla/nombreDePicking';
+import {
+  esTipoDeNombre, nombreParaTandas, palletsDelCambio, tandaDelTipo, tandasDeOperaciones, tandasDelBatch,
+  tandasDistintas, tipoNombreDeTanda, type TandaDeOperaciones,
+} from './planilla/nombrePorTanda';
 import { ConfigTab }          from './components/ConfigTab';
 import CalendarioColumnas     from '@/features/control-interno/CalendarioColumnas';
 import { PickerGroupCard }    from './components/PickerGroupCard';
@@ -101,6 +108,7 @@ import { ocultarSinAsignar } from './sinAsignar';
 import { usaSelectorDeTiendas, seleccionVencida } from './selectorTiendas';
 import { unirBatches } from '@/features/despacho/shared/hojaDespacho';
 import { limitesDiaChile } from '@/lib/fechaChile';
+import { ProveedorPersonas } from './ajustes/PersonasContext';
 
 
 // ─── Session helpers ──────────────────────────────────────────────────────────
@@ -343,6 +351,13 @@ export function PickingScreen() {
     if (typeof window === 'undefined') return {};
     return parseSavedNames(localStorage.getItem(SAVED_NAMES_KEY));
   });
+  // El nombre de cada TANDA de un encargado, con clave `${stateKey}|${tanda}`. Manda sobre el de la
+  // tarjeta: cuando la cuenta tuvo varias tandas en la tienda, cada una lleva el suyo (65POF, 10/12:
+  // Demian Sierra en Aseo 2 y Javiera Gonzalez en Hogar 1). Ver `planilla/nombrePorTanda.ts`.
+  const [nombresDeTanda, setNombresDeTanda] = useState<Record<string, string>>({});
+  // Para `renamePickerSlots`, que no se rearma con cada tecla.
+  const nombresDeTandaRef = useRef(nombresDeTanda);
+  useEffect(() => { nombresDeTandaRef.current = nombresDeTanda; }, [nombresDeTanda]);
   const [palletSlots, setPalletSlots] = useState<PalletSlot[]>([]);
   // Números que Bodega ya dio a sus slots (pallet web, adquisiciones), por tienda::tipo. Picking no
   // muestra esos slots, pero sus números están tomados: sin esto, 06MQH (12/10/2026) imprimió una
@@ -418,13 +433,23 @@ export function PickingScreen() {
   const dirtyStateKeys  = useRef<Set<string>>(new Set());
   const upsertTimers    = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
 
+  // Con la traza del nombre —quién lo cambió y desde dónde, paso 3c— si la base ya la tiene. Si no
+  // (sql/2026-12-02_nombre_quien_y_donde.sql sin correr), la primera lectura falla: se recuerda y se
+  // lee como antes. Sin este respaldo Picking dejaría de recibir los nombres de los otros equipos.
+  const sinTrazaRef = useRef(false);
   const loadSessionState = useCallback(async () => {
     try {
-      const { data } = await supabase
+      const leer = (campos: string) => supabase
         .from('picking_session_state')
-        .select('state_key, picker_label, tipo')
+        .select(campos)
         .eq('date', todayISO());
-      if (data) setSessionStateRows(data as SessionStateRow[]);
+      const BASICO = 'state_key, picker_label, tipo, updated_at';
+      let { data, error } = await leer(sinTrazaRef.current ? BASICO : `${BASICO}, origen, cambiado_por`);
+      if (error && !sinTrazaRef.current && faltaTrazaDelNombre(error.message)) {
+        sinTrazaRef.current = true;
+        ({ data, error } = await leer(BASICO));
+      }
+      if (data) setSessionStateRows(data as unknown as SessionStateRow[]);
     } catch { /* silent */ }
   }, []);
 
@@ -432,6 +457,26 @@ export function PickingScreen() {
   // Debounce 1 s: upsertSessionState fires on every keystroke (500 ms debounced writes),
   // so the subscriber would reload on every character typed by any supervisor.
   useRealtimeRefresh('picking_session_state', loadSessionState, true, 15000, 1000);
+
+  // La fila del nombre de cada tarjeta: de ahí sale «Cambiado en la Planilla a las 12:41» (paso 3c).
+  const filaNombrePorClave = useMemo(() => {
+    const m = new Map<string, SessionStateRow>();
+    for (const r of sessionStateRows) {
+      const { stateKey, tipo } = parseClaveSesion(r);
+      if (tipo === TIPO_NOMBRE) m.set(stateKey, r);
+    }
+    return m;
+  }, [sessionStateRows]);
+  // Y la de cada tanda: «Aseo 2 cambiado en la Planilla a las 12:41».
+  const filaNombrePorTanda = useMemo(() => {
+    const m = new Map<string, SessionStateRow>();
+    for (const r of sessionStateRows) {
+      const { stateKey, tipo } = parseClaveSesion(r);
+      const tanda = tandaDelTipo(tipo);
+      if (tanda) m.set(`${stateKey}|${tanda}`, r);
+    }
+    return m;
+  }, [sessionStateRows]);
 
   // Merge server state into local — skip keys actively being edited by this client
   // Only names son sincronizados cross-client; tipos son manejados localmente por cliente (date-scoped localStorage)
@@ -444,6 +489,16 @@ export function PickingScreen() {
       for (const r of sessionStateRows) {
         const { stateKey, tipo } = parseClaveSesion(r);
         if (tipo === TIPO_NOMBRE && !dirtyStateKeys.current.has(`${stateKey}::${TIPO_NOMBRE}`) && r.picker_label) next[stateKey] = r.picker_label;
+      }
+      return next;
+    });
+    // Los de cada tanda viajan igual, con su propio `tipo` (`P:<tanda>`).
+    setNombresDeTanda(prev => {
+      const next = { ...prev };
+      for (const r of sessionStateRows) {
+        const { stateKey, tipo } = parseClaveSesion(r);
+        const tanda = tandaDelTipo(tipo);
+        if (tanda && !dirtyStateKeys.current.has(`${stateKey}::${tipo}`) && r.picker_label) next[`${stateKey}|${tanda}`] = r.picker_label;
       }
       return next;
     });
@@ -506,7 +561,10 @@ export function PickingScreen() {
         // esto el batch y el nombre compiten por la misma fila y el último gana: guardar el
         // batch borraba el nombre del encargado. El nombre conserva su clave pelada para no
         // mover las cientos de filas que ya existen (ver sessionStateKeys.ts).
-        body: JSON.stringify({ state_key: claveSesion(stateKey, tipo), date: todayISO(), picker_label: pickerLabel, tipo }),
+        // El nombre dice que lo cambió Picking: la Planilla también lo escribe desde el paso 3c, y
+        // cada lado avisa cuando lo cambió el otro.
+        body: JSON.stringify({ state_key: claveSesion(stateKey, tipo), date: todayISO(), picker_label: pickerLabel, tipo,
+                               ...(esTipoDeNombre(tipo) ? { origen: 'picking' } : {}) }),
       })
         // Antes no miraba la respuesta: sin red la promesa fallaba, la clave quedaba «sucia» para
         // siempre y ese encargado dejaba de recibir lo que escribían los otros equipos. Y un error
@@ -576,14 +634,31 @@ export function PickingScreen() {
   // picker_label queda congelado al crearse; sin esto, un equipo sin el nombre en sesión
   // imprimía el nombre viejo del slot (caso 39PSB: se imprimió "Fabian" tras renombrar a
   // "Zervens"). El UPDATE se propaga por realtime a los demás equipos.
-  const renamePickerSlots = useCallback((stateKey: string, name: string) => {
+  //
+  // Por tanda (11/12/2026): con varias tandas, solo los pallets de la tanda elegida; para toda la
+  // tarjeta, todos menos los de otra tanda que ya tiene su propio nombre (`palletsDelCambio`). El
+  // filtro de la tanda va en la base, así alcanza también a los pallets de otro equipo que todavía
+  // no llegaron acá.
+  const renamePickerSlots = useCallback((stateKey: string, name: string,
+    alcance: { tanda: string | null; soloTanda: boolean } = { tanda: null, soloTanda: false }) => {
     if (!name.trim()) return;
-    supabase.from('picking_pallets')
+    let q = supabase.from('picking_pallets')
       .update({ picker_label: name })
       .eq('date', todayISO())
       .eq('state_key', stateKey)
-      .eq('is_active', true)
-      .then(({ error }) => { if (error) console.error('[picking rename slots]', error.message); });
+      .eq('is_active', true);
+    if (alcance.soloTanda && alcance.tanda) {
+      q = q.eq('batch', alcance.tanda);
+    } else {
+      const slots = (slotsByStateKeyRef.current[stateKey] ?? []).filter(s => s.id > 0);
+      const propios = new Map(Object.entries(nombresDeTandaRef.current)
+        .filter(([k, v]) => k.startsWith(`${stateKey}|`) && v.trim())
+        .map(([k, v]) => [k.slice(stateKey.length + 1), v]));
+      const renombrar = new Set(palletsDelCambio(slots, { nombre: name, tanda: alcance.tanda, soloTanda: false }, propios));
+      const saltar = slots.filter(s => !renombrar.has(s.id)).map(s => s.id);
+      if (saltar.length) q = q.not('id', 'in', `(${saltar.join(',')})`);
+    }
+    q.then(({ error }) => { if (error) console.error('[picking rename slots]', error.message); });
   }, []);
 
   const [printOnlyStore, setPrintOnlyStore]       = useState<string | null>(null);
@@ -1319,6 +1394,7 @@ export function PickingScreen() {
   const recargarDiaRef = useRef<() => void>(() => {});
   recargarDiaRef.current = () => {
     setPickerDisplayNames({});
+    setNombresDeTanda({});
     setPickerBatch({});
     setPesoTotalRaw({});
     setPesoTotalGuardado({});
@@ -1510,6 +1586,31 @@ export function PickingScreen() {
     for (const g of filteredGroups) { if (!map[g.storeCod]) map[g.storeCod] = []; map[g.storeCod].push(g); }
     return map;
   }, [filteredGroups]);
+
+  // Las tandas de cada encargado en la PESTAÑA (Seco o Congelados, todas sus secciones), con lo que
+  // lleva cada una. Con dos o más, el nombre va por tanda: ver `planilla/nombrePorTanda.ts`.
+  const tandasPorEncargado = useMemo(() => {
+    const m = new Map<string, TandaDeOperaciones[]>();
+    for (const g of allGroups) {
+      const congeladas = new Set(filtrarOpsPorSeccion(g.operations, 'congelados'));
+      m.set(g.stateKey, tandasDeOperaciones(g.operations.filter(op => congeladas.has(op) === esTabCongelados)));
+    }
+    return m;
+  }, [allGroups, esTabCongelados]);
+
+  // Los nombres propios de las tandas, por encargado: `stateKey` → tanda → nombre.
+  const nombresDeTandaPorEncargado = useMemo(() => {
+    const m = new Map<string, Map<string, string>>();
+    for (const [k, v] of Object.entries(nombresDeTanda)) {
+      const corte = k.indexOf('|');
+      if (corte <= 0 || !v.trim()) continue;
+      const sk = k.slice(0, corte);
+      const deEse = m.get(sk) ?? new Map<string, string>();
+      deEse.set(k.slice(corte + 1), v);
+      m.set(sk, deEse);
+    }
+    return m;
+  }, [nombresDeTanda]);
 
   // Guarda seq y canonical_id en picking_pallets al momento de imprimir
   // Solo actualiza slots que aún no tienen canonical_id (idempotente en re-impresión)
@@ -1749,6 +1850,9 @@ export function PickingScreen() {
       secSlot: Seccion | null; // sección del pallet (para imprimir SOLO una sección de una card)
       tipoTienda: string | null; zonaTienda: string | null;
       caja: CajaEtiqueta | null; // negra / cartón, para que la etiqueta diga cuál es
+      // [APERTURA] el día de sus movimientos (tienda agregada) y cuáles lleva el pallet.
+      aperturaDia: string | null;
+      apertura: AperturaEtiqueta | null;
     };
     const labels: LabelData[] = [];
     for (const cod of selectedCods) {
@@ -1818,12 +1922,19 @@ export function PickingScreen() {
           // Un pallet creado dentro de Comida, Aseo u Hogar dice solo esa (caso 20CTC, `categoriasDelPallet`).
           const delPallet = categoriasDelPallet(slot, allCategories);
           const slotCats = esChoc && !delPallet.some(c => /chocolate/i.test(c)) ? ['Chocolate', ...delPallet] : delPallet;
+          // El nombre y la agrupación de SU tanda (65POF, 10/12/2026: Aseo 2 de Demian Sierra en la
+          // 73961, Hogar 1 de Javiera Gonzalez en la 73940). Antes todas las etiquetas de la tarjeta
+          // llevaban un solo nombre y la agrupación del PRIMER movimiento. Un pallet con varias tandas
+          // —armado en «Todas»— o sin tanda sigue con lo de la tarjeta. Ver `nombrePorTanda.ts`.
+          const suyas = tandasDelBatch(slot.batch);
+          const nombre = nombreParaTandas(suyas, nombresDeTandaPorEncargado.get(group.stateKey) ?? new Map<string, string>(), label);
+          const agrupacion = suyas.length === 1 && fullOps.some(o => o.batch === suyas[0]) ? suyas[0] : batch;
           labels.push({
-            value: `${group.storeCod};${sanitizeForBarcode(label)};${refs};${tipo}${pNum};${cats}`,
+            value: `${group.storeCod};${sanitizeForBarcode(nombre)};${refs};${tipo}${pNum};${cats}`,
             palletNum: pNum,
             total,
             storeCod: group.storeCod,
-            pickerLabel: label,
+            pickerLabel: nombre,
             responsibleKey: group.key,
             allCategories: slotCats,
             totalPickers: allStoreGroups.length,
@@ -1832,18 +1943,22 @@ export function PickingScreen() {
             slotId: slot.id,
             canonicalId: buildCanonicalId(tipo, pNum, group.storeCod, todayISO()),
             footerExtra: slot.refs || undefined,
-            batch,
+            batch: agrupacion,
             finishedAt,
             secSlot: seccionDeSlot(slot),
             tipoTienda: etiquetaTipoTienda(catalogoTiendas[group.storeCod]?.tipo),
             zonaTienda: zonaDeTienda(catalogoTiendas[group.storeCod]),
             caja: cajaDeLaEtiqueta(tipo, slot.subtipo),
+            // Lo impreso tiene que decir lo mismo que la vista previa de la tarjeta, que ya mostraba
+            // la banda: este camino no le pasaba el día de la apertura.
+            aperturaDia: aperturasPorCod.get(group.storeCod) ?? null,
+            apertura: aperturaDelPallet(fullOps, slot.refs),
           });
         }
       }
     }
     return labels;
-  }, [selectedCods, groupedByStore, allGroupedByStore, palletSlots, palletNumsBySlotId, pickerDisplayNames, getCanonicalName, pickerBatch, catalogoTiendas]);
+  }, [selectedCods, groupedByStore, allGroupedByStore, palletSlots, palletNumsBySlotId, pickerDisplayNames, getCanonicalName, pickerBatch, catalogoTiendas, aperturasPorCod, nombresDeTandaPorEncargado]);
 
   // Formulario «Encargado manual» de una tienda (lo abre el botón del encabezado de la tienda).
   const renderFormManual = (cod: string) => addingManualCod !== cod ? null : (
@@ -1963,6 +2078,7 @@ export function PickingScreen() {
         nota: cong ? null : notaUnidades(sectionFilter !== 'all' ? [sectionFilter] : secciones, unidades),
         nombre: tarjeta.displayName || group.key,
         subNombre: group.operations.length === 0 ? 'Encargado manual'
+          : (tarjeta.tandas?.length ?? 0) > 1 ? `En Odoo: ${group.key} · ${tarjeta.tandas?.length} tandas`
           : escrito && escrito !== group.key ? `En Odoo: ${group.key}` : cong ? '' : 'Nombre de Odoo',
       };
     });
@@ -2098,9 +2214,37 @@ export function PickingScreen() {
     const fullIsCongelados = fullOps.length > 0
       ? fullOps.some(o => o.categories.includes('Congelados'))
       : allCardSlots.some(s => seccionDeSlot(s) === 'congelados');
+    // El nombre por TANDA (11/12/2026). Con dos o más tandas de la cuenta en la tienda, cada una lleva
+    // el suyo y la tarjeta muestra una fila por tanda. Con una, la tarjeta se ve como siempre, pero
+    // muestra el nombre de esa tanda si lo tiene: manda sobre el de la tarjeta y pudo escribirlo la
+    // Planilla. Ver `planilla/nombrePorTanda.ts`.
+    const tandasDelEncargado = tandasPorEncargado.get(group.stateKey) ?? [];
+    const propiosDeTanda = nombresDeTandaPorEncargado.get(group.stateKey) ?? new Map<string, string>();
+    const deLaTarjeta = pickerDisplayNames[group.stateKey] || getCanonicalName(group.key);
+    const variasTandas = tandasDelEncargado.length > 1;
+    const unaTanda = tandasDelEncargado.length === 1 ? tandasDelEncargado[0].tanda : null;
+    const claveTanda = (t: string) => `${group.stateKey}|${t}`;
+    const nombreDeLaTanda = (t: string) => nombresDeTanda[claveTanda(t)] || deLaTarjeta;
+    const notaDeLaTanda = (t: string) => notaDeTarjeta(filaNombrePorTanda.get(claveTanda(t)));
     return {
       group: group,
-      displayName: pickerDisplayNames[group.stateKey] || getCanonicalName(group.key),
+      displayName: variasTandas
+        ? tandasDistintas(tandasDelEncargado.map(t => nombreDeLaTanda(t.tanda))).join(' · ')
+        : unaTanda ? nombreDeLaTanda(unaTanda) : deLaTarjeta,
+      notaNombre: (unaTanda ? notaDeLaTanda(unaTanda) : null) ?? notaDeTarjeta(filaNombrePorClave.get(group.stateKey)),
+      tandas: variasTandas ? tandasDelEncargado.map(t => {
+        const nota = notaDeLaTanda(t.tanda);
+        return { tanda: t.tanda, titulo: t.titulo, nombre: nombreDeLaTanda(t.tanda),
+                 nota: nota ? `${t.titulo} ${nota.charAt(0).toLowerCase()}${nota.slice(1)}` : null };
+      }) : undefined,
+      // Elegir en una tanda escribe SOLO esa tanda y renombra solo sus pallets.
+      onTandaNameChange: variasTandas ? (tanda: string, name: string) => {
+        setNombresDeTanda(prev => ({ ...prev, [claveTanda(tanda)]: name }));
+        upsertSessionState(group.stateKey, name, tipoNombreDeTanda(tanda));
+        renamePickerSlots(group.stateKey, name, { tanda, soloTanda: true });
+      } : undefined,
+      // La vista previa de cada etiqueta, con el nombre de su tanda: lo mismo que se imprime.
+      nombreDelSlot: (slot?: PalletSlot) => nombreParaTandas(tandasDelBatch(slot?.batch), propiosDeTanda, deLaTarjeta) || group.key,
       palletsByTipo: cardPalletsByTipo,
       avisoOtraSeccion: avisoOtraSeccion,
       sectionFilter: sectionFilter,
@@ -2117,7 +2261,13 @@ export function PickingScreen() {
       onNameChange: name => {
                                 setPickerDisplayNames(prev => ({ ...prev, [group.stateKey]: name }));
                                 upsertSessionState(group.stateKey, name, 'P');
-                                renamePickerSlots(group.stateKey, name);
+                                // Con una tanda, también la suya: su nombre manda sobre el de la tarjeta,
+                                // y una fila vieja de la tanda taparía lo que se acaba de elegir.
+                                if (unaTanda) {
+                                  setNombresDeTanda(prev => ({ ...prev, [claveTanda(unaTanda)]: name }));
+                                  upsertSessionState(group.stateKey, name, tipoNombreDeTanda(unaTanda));
+                                }
+                                renamePickerSlots(group.stateKey, name, { tanda: unaTanda, soloTanda: false });
                               },
       onTipoPalletsChange: (clave, n) => {
                                 // La interfaz cuenta por clave; la base guarda tipo y subtipo aparte.
@@ -2146,11 +2296,13 @@ export function PickingScreen() {
                                 // `hojaDespacho.ts`. Medido el 14/10: 84% de los movimientos
                                 // traen batch, 84 distintos entre 126.
                                 const groupBatch = unirBatches(carga.ops.map(o => o.batch));
+                                // Nace con el nombre de SU tanda, si tiene uno propio. Ver `nombrePorTanda.ts`.
+                                const nombreNuevo = nombreParaTandas(tandasDelBatch(groupBatch), propiosDeTanda, label);
                                 if (delta > 0) {
                                   // Una caja nueva nace SIN peso: el total ya pesado era para las que
                                   // había, y repartirlo entre más sería inventar. La tarjeta avisa que
                                   // cambió la cantidad y pide volver a pesar (ver avisoCantidad).
-                                  for (let i = 0; i < delta; i++) void addPalletSlot(group.stateKey, cod, label, tipo, contenido, groupRefs, seccionSlot, undefined, subtipo, groupBatch);
+                                  for (let i = 0; i < delta; i++) void addPalletSlot(group.stateKey, cod, nombreNuevo, tipo, contenido, groupRefs, seccionSlot, undefined, subtipo, groupBatch);
                                 } else if (delta < 0) {
                                   for (let i = 0; i < -delta; i++) void removePalletSlot(group.stateKey, tipo, seccionActiva, subtipo);
                                 }
@@ -2199,31 +2351,10 @@ export function PickingScreen() {
   }, [ayudaAbierta, adelantoDialogOpen, rightTab, setRightTab]);
 
   return (
-    <>
-    <style dangerouslySetInnerHTML={{ __html:
-      '@media print{' +
-      '@page{size:landscape;margin:0}' +
-      'html,body{width:100%;height:100%;margin:0;padding:0}' +
-      // El portal renderiza #picking-print-root como hijo directo de body.
-      // body>* oculta todo; el selector de ID tiene mayor especificidad y gana.
-      'body>*{display:none!important}' +
-      '#picking-print-root{display:block!important;width:100%;height:auto}' +
-      // LOS FONDOS TIENEN QUE IMPRIMIRSE.
-      // El navegador los descarta por defecto, y eso dejaba el rotulo del TIPO de tienda —texto
-      // BLANCO sobre fondo negro— casi invisible en el papel: se veia una sombra gris clarita.
-      // Lo enseño una etiqueta impresa de 41ANA el 07/10/2026; la ZONA se salvo porque usa borde.
-      // Los chips de contenido («Hogar») tambien perdian su recuadro, aunque ahi el texto es
-      // oscuro y se leia igual. Esta propiedad ya se usaba en el calendario, por lo mismo.
-      '.picking-label,.picking-label *{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}' +
-      '.picking-label{display:flex!important;flex-direction:column!important;' +
-      'width:100vw!important;height:100vh!important;max-width:100vw!important;' +
-      'border-radius:0!important;margin:0!important;border:none!important;' +
-      'padding:8mm!important;box-sizing:border-box!important;' +
-      'break-after:page;page-break-after:always;overflow:hidden}' +
-      '.picking-label>div{flex:1!important;display:flex!important;flex-direction:column!important;' +
-      'height:100%!important;min-height:0!important;padding:0!important}' +
-      '.picking-label:last-child{break-after:avoid;page-break-after:avoid}}'
-    }} />
+    // Una sola lista de «Pickers y apoyos» para toda la pantalla: el selector de cada tarjeta y la
+    // pestaña de Ajustes leen la misma. Ver `ajustes/PersonasContext.tsx`.
+    <ProveedorPersonas duenos={canonicalNames}>
+    <style dangerouslySetInnerHTML={{ __html: CSS_IMPRESION_ETIQUETAS }} />
 
     {/* Portal a document.body — escapa AppShell (overflow:hidden + transform:translateZ)
         y permite que break-after:page funcione con múltiples etiquetas */}
@@ -2479,6 +2610,6 @@ export function PickingScreen() {
       {/* Teléfono y handheld: las pestañas van abajo, al alcance del pulgar. */}
       {!isDesktop && <BarraInferior tab={rightTab} onTab={irAPestanaTelefono} onAyuda={() => setAyudaAbierta(true)} />}
     </div>
-    </>
+    </ProveedorPersonas>
   );
 }

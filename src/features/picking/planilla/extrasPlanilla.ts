@@ -29,9 +29,11 @@
 
 import { categoriaDeOrigin, esAuditoria } from '@/features/despacho/shared/aperturaOdoo';
 import { resolveStoreCode } from '@/features/picking/picking-utils';
+import { buscadorDeNombres, personaDeCuenta } from '@/features/picking/seguimiento/nombreDeCuenta';
 import { SECCIONES, type SeccionPlanilla } from './armarPlanilla';
 import type { FilaGuardada } from './conCorrecciones';
 import type { MovimientoOdoo } from './desdeOdoo';
+import type { EleccionDelNombre } from './nombreDePicking';
 
 /**
  * Qué es el movimiento. `Abastecimiento` es lo normal de una sección, pero de una tienda que ese
@@ -61,6 +63,14 @@ export interface ExtraPlanilla {
   origen?: 'corregido';
   /** Lo que decía Odoo antes de corregir. */
   pickerOdoo?: string;
+  /** La persona es de apoyo. Ver `MovimientoPlanilla.apoyo`. */
+  apoyo?: boolean;
+  /** El nombre salió de la tarjeta, con la hora y quién. Ver `nombreDePicking.ts`. */
+  elegido?: EleccionDelNombre;
+  /** La tanda de Odoo: todo extra pasó por una. Ver `MovimientoPlanilla.tanda`. */
+  tanda?: string;
+  /** La cuenta tuvo otra tanda en esta tienda ese día. Ver `MovimientoPlanilla.variasTandas`. */
+  variasTandas?: boolean;
 }
 
 export interface ExtrasDelDia {
@@ -131,6 +141,8 @@ export function extrasDesdeOdoo(
   const porTienda = new Map<string, ExtraPlanilla[]>();
   const fueraDelDia: ExtraPlanilla[] = [];
   const vistos = new Set<string>();
+  // La misma traducción que `movimientosDesdeOdoo`: una cuenta sin dueño sale con su nombre.
+  const buscar = buscadorDeNombres(nombres);
 
   for (const m of crudos) {
     const origin = String(m.origin ?? '');
@@ -173,11 +185,12 @@ export function extrasDesdeOdoo(
         ? 'Chocolates' : 'Seco',
       origin,
       registros: m.registros,
-      picker: m.responsable ? (nombres[m.responsable] ?? m.responsable) : '',
+      picker: m.responsable ? personaDeCuenta(buscar, m.responsable) : '',
       cuenta: m.responsable ?? '',
       estado: m.estado,
       asignadoEn: m.asignadoEn,
       validadoEn: m.validadoEn,
+      ...(m.tanda?.trim() ? { tanda: m.tanda.trim() } : {}),
     };
     if (delDia) {
       const lista = porTienda.get(cod);

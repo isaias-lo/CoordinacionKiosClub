@@ -47,11 +47,16 @@ export function rotuloDiaApertura(dia: string | null | undefined): string {
 
 /** Lo que la banda muestra: el título fijo y, si se sabe, de qué día vienen los movimientos. */
 export interface BandaApertura {
+  /** Lo que dice la banda: «Apertura Aseo 2», como el documento de origen de Odoo, o «APERTURA» a
+   *  secas cuando no se sabe qué movimiento lleva el pallet. */
   titulo: string;
   /** El rótulo chico de arriba. Vacío cuando no hay día que mostrar. */
   rotulo: string;
   /** «VIE 30/10», o vacío. */
   dia: string;
+  /** Qué movimientos de la apertura lleva el pallet, como los dice el origen: «Aseo 2». Vacío si no
+   *  se sabe. Ver `aperturaEnEtiqueta.ts`. */
+  movimientos: string;
 }
 
 /**
@@ -60,13 +65,23 @@ export interface BandaApertura {
  * Devolver `null` y no una banda vacía es a propósito: quien dibuja pregunta una sola cosa —«¿hay
  * banda?»— en vez de tener que saber qué campos mirar para decidir si pintarla.
  */
-export function bandaDeApertura(dia: string | null | undefined): BandaApertura | null {
+export function bandaDeApertura(
+  dia: string | null | undefined,
+  // Desde el 08/12/2026 la banda sale también cuando los MOVIMIENTOS del pallet son de apertura,
+  // aunque la tienda no haya entrado como adelanto: 66OSO se abrió con movimientos del mismo día y
+  // su etiqueta salía como una normal. Ver `aperturaEnEtiqueta.ts`.
+  apertura?: { movimientos: string } | null,
+): BandaApertura | null {
   const d = String(dia ?? '').trim();
-  if (!d) return null;
+  if (!d && !apertura) return null;
   const rotulado = rotuloDiaApertura(d);
+  const movimientos = apertura?.movimientos ?? '';
   return {
-    titulo: 'APERTURA',
+    // Con movimiento, la frase del origen —«Apertura Aseo 2»—, que es lo que se busca en Odoo. Sin
+    // él, el título de siempre: que es apertura es cierto igual.
+    titulo: movimientos ? `Apertura ${movimientos}` : 'APERTURA',
     rotulo: rotulado ? 'Movimientos de' : '',
     dia: rotulado,
+    movimientos,
   };
 }

@@ -68,6 +68,15 @@ describe('rendimientoPorPicker: los ritmos se calculan sobre lo medido', () => {
     expect(filas[0].units).toBe(1000);              // y las 1000 unidades
     expect(filas[0].avgSecondsPerLine).toBe(360);   // 60 min × 60 / 10 líneas medidas
     expect(filas[0].cph).toBe(100);                 // 100 unidades medidas en 1 h
+    expect(filas[0].lph).toBe(10);                  // 10 líneas medidas en 1 h, no 100
+  });
+
+  it('los SKU por hora salen exactos, sin el redondeo del tiempo por SKU', () => {
+    // 140 líneas en 2 h son 70 por hora. El tiempo por SKU, 51,4 s, se guarda como 51, y sacar
+    // el ritmo de ahí daría 3.600 / 51 = 70,6 → 71: un puesto de diferencia en un empate.
+    const { filas } = rendimientoPorPicker([op({ lines: 140, units: 1400, validadoEn: '2026-11-03 13:00:00' })]);
+    expect(filas[0].avgSecondsPerLine).toBe(51);
+    expect(filas[0].lph).toBe(70);
   });
 
   it('sin ninguna operación medida, los ritmos son 0 y no NaN ni Infinity', () => {
@@ -75,6 +84,7 @@ describe('rendimientoPorPicker: los ritmos se calculan sobre lo medido', () => {
     expect(filas[0].avgMinutesPerOp).toBe(0);
     expect(filas[0].avgSecondsPerLine).toBe(0);
     expect(filas[0].cph).toBe(0);
+    expect(filas[0].lph).toBe(0);
   });
 });
 
@@ -310,5 +320,55 @@ describe('rendimientoPorPicker: la persona del registro de olas', () => {
       op({ ...base, persona: 'Haisemberg Garmendia', peso: 0.5 }),
     ]);
     expect(sinMedir).toBe(1);
+  });
+});
+
+describe('rendimientoPorPicker: las unidades como la hoja del bono', () => {
+  it('sin `conPacks` la fila queda como antes: no trae unidades de la hoja', () => {
+    // Un cero ahí parecería un dato. Si no se pidieron, los campos no existen.
+    const { filas } = rendimientoPorPicker([op()]);
+    expect('unidadesHoja' in filas[0]).toBe(false);
+    expect('cphHoja' in filas[0]).toBe(false);
+  });
+
+  it('suma las unidades de la hoja y las de todos los packs', () => {
+    const { filas } = rendimientoPorPicker([
+      op({ unitsHoja: 10, unitsTodosLosPacks: 8 }),
+      op({ unitsHoja: 5, unitsTodosLosPacks: 5, asignadoEn: '2026-11-03 13:00:00', validadoEn: '2026-11-03 14:00:00' }),
+    ]);
+    expect(filas[0].unidadesHoja).toBe(15);
+    expect(filas[0].unidadesTodosLosPacks).toBe(13);
+  });
+
+  it('el ritmo de la hoja usa solo lo medido, como el `cph`', () => {
+    // Una hora medida con 30 unidades; la otra operación no tiene hora de asignación.
+    const { filas } = rendimientoPorPicker([
+      op({ unitsHoja: 30 }),
+      op({ unitsHoja: 100, asignadoEn: null }),
+    ]);
+    expect(filas[0].unidadesHoja).toBe(130);
+    expect(filas[0].cphHoja).toBe(30);
+  });
+
+  it('repartido: cada persona se lleva su parte de las unidades de la hoja', () => {
+    const { filas } = rendimientoPorPicker([
+      op({ unitsHoja: 40, unitsTodosLosPacks: 20, persona: 'Ana', peso: 0.5 }),
+      op({ unitsHoja: 40, unitsTodosLosPacks: 20, persona: 'Beto', peso: 0.5 }),
+    ]);
+    expect(filas.map(f => [f.name, f.unidadesHoja, f.unidadesTodosLosPacks])).toEqual([
+      ['Ana', 20, 10], ['Beto', 20, 10],
+    ]);
+  });
+});
+
+describe('rendimientoPorPicker: la marca de apoyo', () => {
+  it('la fila dice APOYO cuando lo anotado era un apoyo de otra área', () => {
+    const { filas } = rendimientoPorPicker([op({ persona: 'Geraldine Guerra', apoyo: true })]);
+    expect(filas[0].apoyo).toBe(true);
+  });
+
+  it('sin apoyo, la fila no trae la marca', () => {
+    const { filas } = rendimientoPorPicker([op()]);
+    expect('apoyo' in filas[0]).toBe(false);
   });
 });

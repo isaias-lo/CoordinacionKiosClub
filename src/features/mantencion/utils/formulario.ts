@@ -11,11 +11,18 @@ import type { SolicitudMant } from '../tipos';
  * El botón de enviar dice qué falta en vez de quedar gris sin explicación: en un celular, un botón
  * apagado sin motivo se lee como «la app no funciona».
  */
-export function faltaParaEnviar(f: { tienda: string; descripcion: string; fotos: number }): string[] {
+export function faltaParaEnviar(f: {
+  tienda: string; descripcion: string; fotos: number;
+  /** Lo que falta de las medidas del taller, si la categoría las pide (ver `piezaDesdeCampos`). */
+  medidas?: string | null;
+  /** Una visita de Mantención puede ir sin foto (ver `validarSolicitud.ts`). */
+  fotoOpcional?: boolean;
+}): string[] {
   const falta: string[] = [];
   if (!f.tienda.trim()) falta.push('elegir la tienda');
   if (!f.descripcion.trim()) falta.push('contar qué pasa');
-  if (f.fotos < MIN_FOTOS) falta.push('al menos una foto');
+  if (f.medidas) falta.push(f.medidas);
+  if (!f.fotoOpcional && f.fotos < MIN_FOTOS) falta.push('al menos una foto');
   if (f.fotos > MAX_FOTOS) falta.push(`quitar fotos (máximo ${MAX_FOTOS})`);
   return falta;
 }

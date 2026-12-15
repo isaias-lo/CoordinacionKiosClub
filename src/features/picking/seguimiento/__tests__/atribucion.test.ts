@@ -207,3 +207,160 @@ describe('resumenAtribucion', () => {
     ])).toEqual({ registro: { movimientos: 1, unidades: 100 }, repartido: { movimientos: 1, unidades: 40 } });
   });
 });
+
+describe('atribuir: lo anotado en Picking o en la Planilla va primero', () => {
+  // 41ANA Comida, 02/11: el registro dice Maria Camila Gonzalez con Pickers 1.
+  const op = { cuenta: 'Pickers 1', dia: '2026-11-02', cod: '41ANA', seccion: 'Comida' as const };
+  const anotado = (persona: string, extra: Partial<{ apoyo: boolean; en: 'picking' | 'planilla' }> = {}) =>
+    ({ persona, apoyo: false, en: 'planilla' as const, hora: '13:55', por: 'Erick Arcila', ...extra });
+
+  it('lo anotado manda sobre la fila de olas, y la fila de olas se devuelve para compararla', () => {
+    const anotados = new Map([['2026-11-02|41ANA__pickers 1', anotado('Geraldine Guerra', { apoyo: true })]]);
+    expect(atribuir(op, IDX, dueno, anotados)).toEqual([{
+      persona: 'Geraldine Guerra', peso: 1, via: 'anotado', apoyo: true,
+      anotado: { en: 'planilla', hora: '13:55', por: 'Erick Arcila' },
+      filaDeOlas: 'Maria Camila Gonzalez',
+    }]);
+  });
+
+  it('HOY, sin registro, lo anotado le gana al dueño de la cuenta', () => {
+    const hoy = { cuenta: 'Control Interno', dia: '2026-12-04', cod: '20CTC', seccion: 'Hogar' as const };
+    const anotados = new Map([['2026-12-04|20CTC__control interno', anotado('Geraldine Guerra', { apoyo: true })]]);
+    const [a] = atribuir(hoy, IDX, () => 'Martin Villarroel', anotados);
+    expect(a.persona).toBe('Geraldine Guerra');
+    expect(a.via).toBe('anotado');
+    expect(a.filaDeOlas).toBeUndefined();
+  });
+
+  it('un agregado de una cuenta compartida va a quien se anotó, en vez de repartirse', () => {
+    // El 02/11 congelados repartía entre Joe y Haisemberg; con lo anotado para esa tienda, no.
+    const agregado = { cuenta: 'Mario Patiño', dia: '2026-11-02', cod: '17MAI', seccion: null };
+    const anotados = new Map([['2026-11-02|17MAI__mario patiño', anotado('Joe Idrovo', { en: 'picking' })]]);
+    expect(atribuir(agregado, IDX, dueno, anotados)).toMatchObject([{ persona: 'Joe Idrovo', peso: 1, via: 'anotado' }]);
+  });
+
+  it('busca también el día de validación, como el registro', () => {
+    const tarde = { ...op, dia: '2026-11-01', diaValidado: '2026-11-02' };
+    const anotados = new Map([['2026-11-02|41ANA__pickers 1', anotado('Israel Bustos')]]);
+    expect(atribuir(tarde, IDX, dueno, anotados)[0].persona).toBe('Israel Bustos');
+  });
+
+  it('sin tienda resuelta no hay tarjeta: se sigue por el registro', () => {
+    const sinTienda = { ...op, cod: '' };
+    const anotados = new Map([['2026-11-02|41ANA__pickers 1', anotado('Geraldine Guerra')]]);
+    expect(atribuir(sinTienda, IDX, dueno, anotados)[0].via).not.toBe('anotado');
+  });
+
+  it('lo anotado para otra cuenta u otra tienda no se aplica', () => {
+    const anotados = new Map([
+      ['2026-11-02|41ANA__pickers 12', anotado('Geraldine Guerra')],
+      ['2026-11-02|17MAI__pickers 1', anotado('Geraldine Guerra')],
+    ]);
+    expect(atribuir(op, IDX, dueno, anotados)).toEqual([{ persona: 'Maria Camila Gonzalez', peso: 1, via: 'registro' }]);
+  });
+
+  it('sin índice de lo anotado, todo queda como antes', () => {
+    expect(atribuir(op, IDX, dueno)).toEqual([{ persona: 'Maria Camila Gonzalez', peso: 1, via: 'registro' }]);
+  });
+});
+
+describe('atribuir: dos personas con la misma cuenta en la misma tienda (66OSO, 08/12/2026)', () => {
+  // Lo real: la cuenta de Jefferson Negrete la usaron Javiera Gonzalez y Demian Sierra. En 66OSO
+  // Javiera hizo Comida 2 y Demian Aseo 2; la tarjeta de 66OSO dice Javiera (un nombre por tienda)
+  // y la hoja de olas, corregida a mano, una fila por sección.
+  const CUENTA = 'Jefferson Negrete';
+  const REG = indiceRegistro([
+    fila('2026-12-08', '66OSO', 'Comida', 'Javiera Gonzalez', CUENTA),
+    fila('2026-12-08', '66OSO', 'Aseo', 'Demian Sierra', CUENTA),
+    fila('2026-12-08', '11ILC', 'Comida', 'Demian Sierra', CUENTA),
+    fila('2026-12-08', '34SMB', 'Comida', 'Javiera Gonzalez', CUENTA),
+  ]);
+  const nota = (persona: string) => ({ persona, apoyo: false, en: 'planilla' as const, hora: '16:32', por: 'Nathaly Rubio' });
+  const ANOTADOS = new Map([
+    ['2026-12-08|66OSO__jefferson negrete', nota('Javiera Gonzalez')],
+    ['2026-12-08|11ILC__jefferson negrete', nota('Demian Sierra')],
+  ]);
+  const mov = (cod: string, seccion: 'Comida' | 'Aseo' | null, extra: object = {}) =>
+    ({ cuenta: CUENTA, dia: '2026-12-08', cod, seccion, ...extra });
+  const dueña = () => 'Javiera Gonzalez';
+
+  it('la hoja reparte la tienda: el Aseo 2 de 66OSO es de Demian, aunque la tarjeta diga Javiera', () => {
+    expect(atribuir(mov('66OSO', 'Aseo'), REG, dueña, ANOTADOS))
+      .toEqual([{ persona: 'Demian Sierra', peso: 1, via: 'registro' }]);
+  });
+
+  it('y la Comida 2 de la misma tienda sigue siendo de Javiera, por la tarjeta', () => {
+    expect(atribuir(mov('66OSO', 'Comida'), REG, dueña, ANOTADOS)).toMatchObject([
+      { persona: 'Javiera Gonzalez', via: 'anotado', filaDeOlas: 'Javiera Gonzalez' },
+    ]);
+  });
+
+  it('en una tienda que hizo una sola persona, manda la tarjeta como siempre (11ILC)', () => {
+    expect(atribuir(mov('11ILC', 'Comida'), REG, dueña, ANOTADOS)).toMatchObject([{ persona: 'Demian Sierra', via: 'anotado' }]);
+  });
+
+  it('si la hoja dice UNA persona para toda la tienda, manda la tarjeta: pudo corregirse después de registrar', () => {
+    const unaSola = indiceRegistro([
+      fila('2026-12-08', '66OSO', 'Comida', 'Javiera Gonzalez', CUENTA),
+      fila('2026-12-08', '66OSO', 'Aseo', 'Javiera Gonzalez', CUENTA),
+    ]);
+    const corregida = new Map([['2026-12-08|66OSO__jefferson negrete', nota('Demian Sierra')]]);
+    expect(atribuir(mov('66OSO', 'Aseo'), unaSola, dueña, corregida)).toMatchObject([
+      { persona: 'Demian Sierra', via: 'anotado', filaDeOlas: 'Javiera Gonzalez' },
+    ]);
+  });
+
+  it('un movimiento sin sección en una tienda repartida no se adivina por la hoja: sigue la tarjeta', () => {
+    expect(atribuir(mov('66OSO', null), REG, dueña, ANOTADOS)).toMatchObject([{ persona: 'Javiera Gonzalez', via: 'anotado' }]);
+  });
+
+  it('también cuando el registro quedó en el día de validación', () => {
+    const tarde = mov('66OSO', 'Aseo', { dia: '2026-12-07', diaValidado: '2026-12-08' });
+    expect(atribuir(tarde, REG, dueña, ANOTADOS)).toEqual([{ persona: 'Demian Sierra', peso: 1, via: 'registro' }]);
+  });
+});
+
+describe('atribuir: lo anotado por tanda (65POF, 10/12/2026)', () => {
+  // Con la cuenta de Jefferson Negrete, Demian Sierra hizo Aseo 2 en la tanda 73961 y Javiera
+  // Gonzalez Hogar 1 en la 73940. Desde el 11/12 cada tanda guarda su nombre.
+  const CUENTA = 'Jefferson Negrete';
+  const nota = (persona: string) => ({ persona, apoyo: false, en: 'planilla' as const, hora: '12:41', por: 'Erick Arcila' });
+  const ANOTADOS = new Map([
+    ['2026-12-10|65POF__jefferson negrete', nota('Javiera Gonzalez')],
+    ['2026-12-10|65POF__jefferson negrete|BATCH/DT/73961', nota('Demian Sierra')],
+  ]);
+  const mov = (seccion: 'Aseo' | 'Hogar', tanda: string, extra: object = {}) =>
+    ({ cuenta: CUENTA, dia: '2026-12-10', cod: '65POF', seccion, tanda, ...extra });
+  const dueña = () => 'Javiera Gonzalez';
+  const SIN_REGISTRO = indiceRegistro([]);
+
+  it('el movimiento de una tanda con su nombre va a esa persona', () => {
+    expect(atribuir(mov('Aseo', 'BATCH/DT/73961'), SIN_REGISTRO, dueña, ANOTADOS))
+      .toMatchObject([{ persona: 'Demian Sierra', via: 'anotado' }]);
+  });
+
+  it('una tanda sin nombre propio toma el de la tarjeta', () => {
+    expect(atribuir(mov('Hogar', 'BATCH/DT/73940'), SIN_REGISTRO, dueña, ANOTADOS))
+      .toMatchObject([{ persona: 'Javiera Gonzalez', via: 'anotado' }]);
+  });
+
+  it('lo anotado para la tanda manda aunque la hoja de olas reparta la tienda', () => {
+    const REG = indiceRegistro([
+      fila('2026-12-10', '65POF', 'Aseo', 'Javiera Gonzalez', CUENTA),
+      fila('2026-12-10', '65POF', 'Hogar', 'Demian Sierra', CUENTA),
+    ]);
+    expect(atribuir(mov('Aseo', 'BATCH/DT/73961'), REG, dueña, ANOTADOS))
+      .toMatchObject([{ persona: 'Demian Sierra', via: 'anotado', filaDeOlas: 'Javiera Gonzalez' }]);
+  });
+
+  it('también si quedó anotado en el día de validación', () => {
+    const tarde = mov('Aseo', 'BATCH/DT/73961', { dia: '2026-12-09', diaValidado: '2026-12-10' });
+    expect(atribuir(tarde, SIN_REGISTRO, dueña, ANOTADOS)).toMatchObject([{ persona: 'Demian Sierra', via: 'anotado' }]);
+  });
+
+  it('opParaAtribuir lleva la tanda', () => {
+    expect(opParaAtribuir({ cuenta: CUENTA, origin: 'Abastecimiento Apertura Aseo 2 65POF 10/12/2026',
+      programado: '2026-12-10 13:00:00', toLocation: '65POF/Stock', tanda: 'BATCH/DT/73961' }).tanda)
+      .toBe('BATCH/DT/73961');
+  });
+});

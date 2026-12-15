@@ -34,9 +34,14 @@
 //
 // ── LO QUE NO ALCANZA A MOSTRAR ───────────────────────────────────────────────────────────────
 //
-// Una auditoría validada DESPUÉS de medianoche no aparece en la planilla de su día: la consulta
-// trae lo del día, y esa quedó en el siguiente. Es el caso del 62PLD de arriba. No se inventa un
-// relleno: la celda sale sin auditor, igual que las siete de cada diez que no se auditan.
+// Una auditoría validada DESPUÉS de medianoche no aparecía en la planilla de su día: la consulta
+// traía lo del día, y esa quedó en el siguiente. Es el caso del 62PLD de arriba.
+//
+// Desde el 11/12/2026 la consulta pide TAMBIÉN las auditorías cuyo origen dice ese día
+// (`fechaParaOrigen`). Lo motivó 65POF: su apertura se pickeó el jueves 10/12 y sus 16 auditorías
+// se hicieron el viernes 11/12. La hoja del jueves no las pedía, porque se hicieron otro día, y la
+// del viernes las descartaba, porque el origen dice 10/12: no aparecían en ninguna. No se inventa
+// nada: el origen dice de qué día y de qué celda es cada una. Lo que no se audita sigue sin auditor.
 
 import { esAuditoria } from '@/features/despacho/shared/aperturaOdoo';
 import { categoriaDeOrigin } from '@/features/despacho/shared/aperturaOdoo';
@@ -52,8 +57,24 @@ export interface AuditorCelda {
   nombre: string;
   /** La cuenta cruda de Odoo. Es lo que permite comparar contra el picker sin ambigüedad. */
   cuenta: string;
-  /** Hora de validación, `HH:MM`. La auditoría no tiene hora de asignación: no hay lapso. */
+  /** Hora de validación, `HH:MM`. */
   hora: string | null;
+  /**
+   * Desde cuándo y hasta cuándo, en crudo de Odoo, para el reloj de la celda.
+   *
+   * Hasta el 07/12/2026 este archivo decía «la auditoría no tiene hora de asignación: no hay
+   * lapso». La tiene. Nace a nombre de Mario Patiño y él se la pasa al auditor; Odoo deja ese
+   * cambio en el historial pero no en `user_assigned_date`, que solo se escribe en la primera
+   * asignación. La hora del pase coincide al minuto con la creación de su TANDA —13 de 13 el
+   * 02/12—, y desde el #848 `planilla_dia` ya la manda en `asignadoEn` cuando Odoo no tiene otra
+   * (`horaDeAsignacion`). Se descartaba acá.
+   */
+  asignadoEn?: string | null;
+  validadoEn?: string | null;
+  /** `true` si alguien eligió en la Planilla quién auditó: ver `correccionAuditor.ts`. */
+  corregido?: boolean;
+  /** Con `corregido`, el nombre que decía Odoo antes de corregir (el dueño de la cuenta). */
+  nombreOdoo?: string;
 }
 
 /** La llave de una celda de la planilla. */
@@ -75,6 +96,20 @@ export function fechaDeOrigen(origin: string | null | undefined): string | null 
   const n = Number(mes);
   if (n < 1 || n > 12 || Number(d) < 1 || Number(d) > 31) return null;
   return `${a}-${mes}-${d}`;
+}
+
+/**
+ * La fecha como la escriben los orígenes —«10/12/2026»— para pedirle a Odoo las auditorías de los
+ * movimientos de ese día, se hayan hecho cuando se hayan hecho. `null` si la fecha no es válida.
+ * Es la contracara de `fechaDeOrigen`.
+ */
+export function fechaParaOrigen(fecha: string): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(fecha ?? '').trim());
+  if (!m) return null;
+  const [, a, mes, d] = m;
+  const n = Number(mes);
+  if (n < 1 || n > 12 || Number(d) < 1 || Number(d) > 31) return null;
+  return `${d}/${mes}/${a}`;
 }
 
 /**
@@ -111,18 +146,43 @@ export function auditoresPorCelda(
 
     const cuenta = (m.responsable ?? '').trim();
     if (!cuenta) continue;   // una auditoría sin responsable no dice quién auditó
+    // Sin validar y sin líneas no la está haciendo nadie: Odoo la tiene «En espera» (la «Comida 2»
+    // repetida de 65POF, 160081). Ver `porValidar` en `registroAuditoria.ts`.
+    if (m.estado !== 'done' && !(m.registros > 0)) continue;
 
     const clave = claveCelda(cod, cat as SeccionPlanilla);
     const lista = out.get(clave) ?? [];
     // La misma persona puede tener dos movimientos de auditoría sobre la misma celda —pasó el
-    // 18/11 en 62PLD Comida, con 37 y 31 líneas—. Es una sola persona y va una sola vez.
-    if (!lista.some(a => a.cuenta === cuenta)) {
-      lista.push({ nombre: nombres[cuenta] ?? cuenta, cuenta, hora: horaDe(m.validadoEn) });
+    // 18/11 en 62PLD Comida, con 37 y 31 líneas—. Es una sola persona y va una sola vez, con el
+    // lapso de las dos juntas: desde la primera asignación hasta la última validación, o en curso
+    // mientras una siga abierta.
+    const ya = lista.find(a => a.cuenta === cuenta);
+    if (!ya) {
+      // `||` y no `??`: una cuenta que está en la tabla SIN nombre —Mario Patiño, el 11/12/2026— trae
+      // un texto vacío, que no es `null`, y el auditor salía en blanco.
+      lista.push({ nombre: nombres[cuenta] || cuenta, cuenta, hora: horaDe(m.validadoEn),
+                   asignadoEn: m.asignadoEn ?? null, validadoEn: m.validadoEn ?? null });
+    } else {
+      ya.asignadoEn = primera(ya.asignadoEn ?? null, m.asignadoEn ?? null);
+      ya.validadoEn = ya.validadoEn && m.validadoEn ? ultima(ya.validadoEn, m.validadoEn) : null;
+      ya.hora = horaDe(ya.validadoEn);
     }
     out.set(clave, lista);
   }
 
   return out;
+}
+
+/** La más temprana de dos marcas de Odoo (`YYYY-MM-DD HH:MM:SS`, se ordenan como texto). */
+function primera(a: string | null, b: string | null): string | null {
+  if (!a) return b;
+  if (!b) return a;
+  return a <= b ? a : b;
+}
+
+/** La más tardía de dos marcas de Odoo. */
+function ultima(a: string, b: string): string {
+  return a >= b ? a : b;
 }
 
 /** `HH:MM` de una marca de Odoo, que viene en UTC sin zona. `null` si no hay. */

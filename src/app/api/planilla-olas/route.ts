@@ -27,9 +27,10 @@ import { supabaseServer } from '@/lib/supabaseServer';
 import { verifyActor } from '@/lib/apiAuth';
 import {
   BloqueNoEncontrado, SinPermisoDeEscritura, correoDeServicio, crearBloqueDia, escribirCeldas,
-  leerBloqueDia, leerColaHoja, resumenPorDia,
+  leerBloqueDia, leerColaHoja, leerNombresDelBono, resumenPorDia,
 } from '@/lib/olasSheet';
-import { planRegistro } from '@/features/picking/planilla/registroOlas';
+import { avisosFueraDelBono, nombresParaElBono } from '@/features/picking/planilla/nombresDelBono';
+import { nombresParaOlas, planRegistro } from '@/features/picking/planilla/registroOlas';
 import { colorAlternado, describirEsqueleto, filasEsqueleto }
   from '@/features/picking/planilla/esqueletoOlas';
 import { SECCIONES, type MovimientoPlanilla, type SeccionPlanilla }
@@ -100,10 +101,22 @@ export async function POST(request: NextRequest) {
     console.error('[planilla-olas] nombres', eNombres);
     return NextResponse.json({ error: 'No se pudieron leer los nombres' }, { status: 500 });
   }
-  const porPersona = new Map<string, string>();
-  for (const r of nombres ?? []) {
-    if (r.display_name && r.nombre_olas) porPersona.set(String(r.display_name), String(r.nombre_olas));
-  }
+  // La gente de «Pickers y apoyos» —apoyos y equipo sin cuenta propia— va con su nombre: ver
+  // `nombresParaOlas`. Si la tabla no se puede leer, el registro sigue igual: esos nombres salen como
+  // «sin nombre para esta planilla», que es un aviso a la vista y no una fila mal escrita.
+  const { data: personas, error: ePersonas } = await sb
+    .from('personas_picking')
+    .select('nombre, apoyo, activo');
+  if (ePersonas) console.error('[planilla-olas] personas', ePersonas);
+  // Y con el texto EXACTO de la fila del bono, espacios incluidos: el bono suma por ese texto y un
+  // espacio de diferencia lo deja en cero (ver `nombresDelBono.ts`). Si la hoja del bono no se puede
+  // leer, se registra con el nuestro, como antes. Los apoyos no están en el bono a propósito.
+  let delBono: string[] = [];
+  try { delBono = await leerNombresDelBono(); } catch (e) { console.error('[planilla-olas] nombres del bono', e); }
+  const apoyos = new Set((ePersonas ? [] : personas ?? [])
+    .filter(p => p.apoyo === true && p.activo !== false).map(p => String(p.nombre ?? '').trim()));
+  const { porPersona, fuera } = nombresParaElBono(
+    nombresParaOlas(nombres ?? [], ePersonas ? [] : personas ?? []), delBono, apoyos);
 
   // Las tiendas del día, en el orden del calendario: es lo que haría falta para armar el bloque
   // si todavía no existe.
@@ -156,7 +169,8 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const plan = planRegistro(movimientos, bloque.filas, porPersona);
+  const base = planRegistro(movimientos, bloque.filas, porPersona);
+  const plan = { ...base, avisos: [...base.avisos, ...avisosFueraDelBono(base.escrituras, fuera)] };
 
   // Sin confirmar: la vista previa. No se escribe nada.
   if (body.confirmar !== true) {

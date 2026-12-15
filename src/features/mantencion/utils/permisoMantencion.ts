@@ -28,3 +28,10 @@ export function veTodo(role: string | null | undefined): boolean {
 export function tiposDeComentario(role: string | null | undefined): TipoComentario[] {
   return veTodo(role) ? ['pregunta', 'nota_mantencion'] : ['respuesta'];
 }
+
+/** El técnico ve solo sus rutas: ni el Tablero ni las solicitudes de las tiendas. */
+export const ROL_TECNICO = 'tecnico-mantencion';
+
+export function esTecnico(role: string | null | undefined): boolean {
+  return role === ROL_TECNICO;
+}

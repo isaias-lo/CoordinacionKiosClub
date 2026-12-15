@@ -52,6 +52,13 @@ export interface OperacionCruda {
    *  `read_group` lo devuelve ausente en vez de dar error. Ver `unidadesDeOdoo.ts`. */
   units: number;
   lines: number;
+  /** Las unidades contadas COMO LA HOJA DEL BONO: cada pack cerrado vale 1. Solo vienen cuando la
+   *  pantalla las pide (`conPacks`), porque hace falta leer cada línea de Odoo. Ver
+   *  `unidadesComoLaHoja.ts`, donde está medido contra la hoja. */
+  unitsHoja?: number;
+  /** Las mismas, reconociendo TODOS los packs de la lista de materiales: también los que la hoja
+   *  cuenta de a uno por el código que tienen. La diferencia con `unitsHoja` es ese defecto. */
+  unitsTodosLosPacks?: number;
   /** Seco, chocolates o congelados, deducido del `origin`. Ver `especialidad.ts`.
    *
    *  No se usa acá: la pantalla pide el cálculo una vez por especialidad, filtrando antes. Está
@@ -73,6 +80,8 @@ export interface OperacionCruda {
   peso?: number;
   /** Cómo se supo quién fue. Se cuenta por fila, para poder mostrarlo. */
   via?: Via;
+  /** Lo anotado era un apoyo de otra área: la fila lo dice. Ver `anotado.ts`. */
+  apoyo?: boolean;
 }
 
 /** Lo que ya mostraba la pantalla, más sobre cuántas operaciones se calcularon los promedios. */
@@ -99,8 +108,6 @@ export interface RendimientoPicker extends PickerStatRow {
    * persona, y conviene que eso se vea: si no, el total sorprende al compararlo con Odoo.
    */
   cuentas: string[];
-  /** Cuántas operaciones entraron por cada vía de atribución (con su peso). Ver `atribucion.ts`. */
-  atribucion?: Partial<Record<Via, number>>;
 }
 
 export interface Rendimiento {
@@ -117,10 +124,15 @@ interface Acum {
   cuentas: Set<string>;
   ops: number; units: number; lines: number;
   opsMedidas: number; unitsMedidas: number; lineasMedidas: number;
+  /** Las unidades como la hoja, en total y sobre lo medido. `conPacks` dice si llegaron: sin
+   *  ellas la fila tiene que quedar exactamente como antes, sin un cero que parezca un dato. */
+  conPacks: boolean; unitsHoja: number; unitsHojaMedidas: number; unitsTodos: number;
   /** Las operaciones medidas, para sacar el tiempo POR TANDA al cerrar. No se suman minutos acá:
    *  tres pedidos de la misma tanda son un solo lapso de trabajo. Ver `tandasDeTrabajo.ts`. */
   medidas: OperacionConTanda[];
   via: Partial<Record<Via, number>>;
+  /** Alguna de sus operaciones se anotó como apoyo. */
+  apoyo: boolean;
 }
 
 /** Un decimal: con repartos, una persona puede llevarse media operación. */
@@ -165,16 +177,23 @@ export function rendimientoPorPicker(
     let u = porUsuario.get(persona);
     if (!u) {
       u = { name: persona, cuentas: new Set(), ops: 0, units: 0, lines: 0,
-            opsMedidas: 0, unitsMedidas: 0, lineasMedidas: 0, medidas: [], via: {} };
+            opsMedidas: 0, unitsMedidas: 0, lineasMedidas: 0, medidas: [], via: {},
+            conPacks: false, unitsHoja: 0, unitsHojaMedidas: 0, unitsTodos: 0, apoyo: false };
       porUsuario.set(persona, u);
     }
     u.cuentas.add(o.userName);
+    if (o.apoyo) u.apoyo = true;
     if (o.via) u.via[o.via] = (u.via[o.via] ?? 0) + w;
 
     // Totales: cuentan SIEMPRE, se haya podido medir el tiempo o no.
     u.ops += w;
     u.units += o.units * w;
     u.lines += o.lines * w;
+    if (typeof o.unitsHoja === 'number') {
+      u.conPacks = true;
+      u.unitsHoja += o.unitsHoja * w;
+      u.unitsTodos += (o.unitsTodosLosPacks ?? o.unitsHoja) * w;
+    }
 
     // `duracionMinutos` ya trunca los segundos, descarta los negativos y entiende el `false`
     // de Odoo. No hay techo: una operación larga es un dato.
@@ -184,6 +203,7 @@ export function rendimientoPorPicker(
     u.opsMedidas += w;
     u.unitsMedidas += o.units * w;
     u.lineasMedidas += o.lines * w;
+    if (typeof o.unitsHoja === 'number') u.unitsHojaMedidas += o.unitsHoja * w;
     // El tiempo NO se acumula acá. Se guarda la operación y al cerrar se mide por tanda: si se
     // sumara la duración de cada pedido, una tanda de tres se contaría tres veces.
     u.medidas.push({ tanda: o.tanda ?? null, asignadoEn: o.asignadoEn, validadoEn: o.validadoEn });
@@ -209,6 +229,19 @@ export function rendimientoPorPicker(
         avgSecondsPerLine: u.lineasMedidas > 0
           ? Math.round((minutos * 60) / u.lineasMedidas) : 0,
         cph: minutos > 0 ? Math.round((u.unitsMedidas / minutos) * 60) : 0,
+        // SKU por hora: la métrica con la que se ordena la tabla. Las mismas líneas MEDIDAS que
+        // el tiempo por SKU, sobre el mismo reloj; es su inverso exacto, sin el redondeo a
+        // segundos enteros que tendría sacarlo de `avgSecondsPerLine`.
+        lph: minutos > 0 ? Math.round((u.lineasMedidas / minutos) * 60) : 0,
+        // Las unidades como la hoja, solo si se pidieron. `cphHoja` es el `cph` que se puede
+        // comparar entre personas: con las unidades de Odoo, quien pickea bebidas en pack se lleva
+        // 24 por caja y quien pickea sueltos 1. Ver `unidadesComoLaHoja.ts`.
+        ...(u.conPacks ? {
+          unidadesHoja: Math.round(u.unitsHoja),
+          unidadesTodosLosPacks: Math.round(u.unitsTodos),
+          cphHoja: minutos > 0 ? Math.round((u.unitsHojaMedidas / minutos) * 60) : 0,
+        } : {}),
+        ...(u.apoyo ? { apoyo: true } : {}),
         ...(Object.keys(u.via).length
           ? { atribucion: Object.fromEntries(Object.entries(u.via).map(([k, v]) => [k, unDecimal(v)])) }
           : {}),

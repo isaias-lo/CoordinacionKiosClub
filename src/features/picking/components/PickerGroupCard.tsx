@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { Printer, RotateCcw, AlertTriangle, Package } from 'lucide-react';
 import { pesoTotalValido, avisoCantidad, cajasDelTipo, type TipoCaja, type PesoTotalGuardado } from '../pesoTotal';
 import { BarcodeCard } from '@/features/despacho/shared/BarcodeCard';
+import { aperturaDelPallet } from '@/features/despacho/shared/aperturaEnEtiqueta';
 import { cajaDeLaEtiqueta } from '@/features/despacho/shared/cajaEnLaEtiqueta';
 import type { PickerGroup, PickingOperation, PalletSlot, PickerType, PrintRecord, SectionFilter } from '../picking-types';
 import { tiposDeUnidad, type ClaveUnidad } from '../tiposUnidad';
@@ -14,6 +15,8 @@ import { categoriasDeSlotsManual, categoriasDelPallet } from '../picking-seccion
 import { fmtHoraChile } from '@/lib/fechaChile';
 import { PanelDetalle, type PanelDetalleProps } from './PanelDetalle';
 import { CuerpoTelefono } from './CuerpoTelefono';
+import { SelectorPersona } from './SelectorPersona';
+import { NombresPorTanda, type TandaDelEncargado } from './NombresPorTanda';
 
 // ─── StateBadge ───────────────────────────────────────────────────────────────
 
@@ -47,6 +50,8 @@ const UNIDADES: { tipo: ClaveUnidad; sigla: string; label: string }[] = [
 interface Props {
   group: PickerGroup;
   displayName: string;
+  /** «Cambiado en la Planilla a las 12:41», o `null` si el nombre lo eligieron acá. */
+  notaNombre?: string | null;
   palletsByTipo: Record<string, number>;
   onNameChange: (v: string) => void;
   /** Recibe la CLAVE de unidad (`CH:negra`, `CH:carton`, o el tipo pelado), no el tipo. Quien
@@ -97,15 +102,21 @@ interface Props {
   notaUnidades?: string | null;
   /** Botones extra al pie del panel (Anterior / Siguiente). */
   pie?: React.ReactNode;
+  /** Con dos o más tandas de la cuenta en la tienda: una fila por tanda, cada una con su nombre, en
+   *  vez del nombre único. Ver `planilla/nombrePorTanda.ts`. */
+  tandas?: TandaDelEncargado[];
+  onTandaNameChange?: (tanda: string, nombre: string) => void;
+  /** El nombre que lleva la etiqueta de cada pallet: el de su tanda. Sin esto, el de la tarjeta. */
+  nombreDelSlot?: (slot?: PalletSlot) => string;
 }
 
 export const PickerGroupCard = React.memo(function PickerGroupCard({
-  group, displayName, palletsByTipo, onNameChange, onTipoPalletsChange,
+  group, displayName, notaNombre, palletsByTipo, onNameChange, onTipoPalletsChange,
   onRefreshOp, onPrint, refreshingId, totalPickers, assignedNums,
   isPrinted, colsPerRow, onPrintSelected, slots, stickerBelow,
   lastPrint, myName, sectionFilter, isCongelados, adelanto, otroDia,
   batchValue, onBatchChange, pesoTotal, onPesoTotalChange, avisoOtraSeccion,
-  variante = 'tarjeta', unidades, notaUnidades, pie,
+  variante = 'tarjeta', unidades, notaUnidades, pie, tandas, onTandaNameChange, nombreDelSlot,
 }: Props) {
   // Dos cosas DISTINTAS que antes vivían en una sola variable (`allDone`):
   //  - odooConfirmado: para el badge verde "Realizado" — un grupo manual (sin operaciones de
@@ -189,12 +200,13 @@ export const PickerGroupCard = React.memo(function PickerGroupCard({
 
   if (variante === 'panel' || variante === 'telefono') {
     const detalle: PanelDetalleProps = {
-      group, displayName, palletsByTipo, onNameChange, onTipoPalletsChange, onRefreshOp, refreshingId,
+      group, displayName, notaNombre, palletsByTipo, onNameChange, onTipoPalletsChange, onRefreshOp, refreshingId,
       assignedNums, isPrinted, slots, lastPrint, myName, otroDia, batchValue, onBatchChange, pesoTotal,
       onPesoTotalChange, avisoOtraSeccion, notaUnidades, pie, totalPickers, adelanto,
       sinBloqueoOdoo, allCategories, refs, cats, pickerLabel, barcodePickerName, unidadesVisibles, bajar,
       selectedIndices, toggleIndex, setSelectedIndices, pendingDecrementTipo, setPendingDecrementTipo,
       confirmarReimpresion, setConfirmarReimpresion, yaImpresosDe, pedirImpresion, onPrint, handlePrintSelected,
+      tandas, onTandaNameChange, nombreDelSlot,
     };
     return variante === 'panel' ? <PanelDetalle {...detalle} /> : <CuerpoTelefono {...detalle} />;
   }
@@ -219,6 +231,10 @@ export const PickerGroupCard = React.memo(function PickerGroupCard({
           style={{ background: 'rgba(0,0,0,0.04)', color: '#475569' }}>{group.key}</span>
         {displayName && <span className="text-[14px] font-semibold text-slate-700 truncate flex-1">{displayName}</span>}
         {!displayName && <span className="flex-1" />}
+        {tandas && tandas.length > 1 && (
+          <span className="text-[11px] font-semibold px-2 py-0.5 rounded shrink-0"
+            style={{ background: '#EDE9FE', color: '#6D28D9' }}>{tandas.length} tandas</span>
+        )}
         {allCategories.map(c => (
           <span key={c} className="text-[11px] font-medium px-2 py-0.5 rounded shrink-0"
             style={{ background: 'rgba(0,0,0,0.04)', color: '#64748B' }}>{c}</span>
@@ -286,20 +302,33 @@ export const PickerGroupCard = React.memo(function PickerGroupCard({
             ))}
           </div>
 
-          {/* Nombre del picker */}
+          {/* Nombre del picker: uno, o uno por tanda si la cuenta tuvo varias en la tienda */}
+          {tandas && tandas.length > 1 && onTandaNameChange ? (
+            <div>
+              <div className="text-[12px] font-semibold text-text-3 uppercase tracking-wide mb-1.5">
+                Nombre del picker, por tanda <span className="text-amber-600 font-semibold">*</span>
+              </div>
+              <NombresPorTanda cuenta={group.key} tandas={tandas} onCambio={onTandaNameChange} grande />
+            </div>
+          ) : (
           <div>
             <label className="text-[12px] font-semibold text-text-3 uppercase tracking-wide block mb-1.5">
               Nombre del picker <span className="text-amber-600 font-semibold">*</span>
               <span className="ml-1 text-[11px] font-normal normal-case text-text-3">(se incluye en el código)</span>
             </label>
-            <input type="text" value={displayName} onChange={e => onNameChange(e.target.value)}
-              placeholder={`${group.key} — ingresa nombre real…`}
-              className="w-full border rounded-lg px-4 py-3 text-[16px] font-barlow text-text bg-white outline-none transition-colors"
-              style={{ borderColor: displayName ? 'rgba(22,163,74,0.5)' : 'rgba(217,119,6,0.5)' }} />
-            {!displayName && (
-              <div className="text-[12px] text-amber-600 mt-1"><AlertTriangle size={12} className="inline text-amber-600 mr-1" />Se usará &quot;{group.key}&quot; si no ingresas nombre</div>
-            )}
+            <SelectorPersona cuenta={group.key} valor={displayName} onCambio={onNameChange} grande
+              respaldo={<>
+                <input type="text" value={displayName} onChange={e => onNameChange(e.target.value)}
+                  placeholder={`${group.key} — ingresa nombre real…`}
+                  className="w-full border rounded-lg px-4 py-3 text-[16px] font-barlow text-text bg-white outline-none transition-colors"
+                  style={{ borderColor: displayName ? 'rgba(22,163,74,0.5)' : 'rgba(217,119,6,0.5)' }} />
+                {!displayName && (
+                  <div className="text-[12px] text-amber-600 mt-1"><AlertTriangle size={12} className="inline text-amber-600 mr-1" />Se usará &quot;{group.key}&quot; si no ingresas nombre</div>
+                )}
+              </>} />
+            {notaNombre && <div className="text-[12px] text-text-3 mt-1">{notaNombre}</div>}
           </div>
+          )}
 
           {/* Batch (Transferir Agrupación) manual — opcional, solo si no viene ya de Odoo */}
           {onBatchChange && !group.operations.some(o => o.batch) && (
@@ -569,15 +598,16 @@ export const PickerGroupCard = React.memo(function PickerGroupCard({
                           transition: 'outline 0.15s',
                         }}>
                         <BarcodeCard
-                          value={`${group.storeCod};${barcodePickerName};${refs};${slotTipo}${pNum};${cats}`}
+                          value={`${group.storeCod};${nombreDelSlot ? sanitizeForBarcode(nombreDelSlot(slot)) : barcodePickerName};${refs};${slotTipo}${pNum};${cats}`}
                           palletNum={pNum} total={tipoTotal}
-                          storeCod={group.storeCod} pickerLabel={pickerLabel}
+                          storeCod={group.storeCod} pickerLabel={nombreDelSlot?.(slot) ?? pickerLabel}
                           responsibleKey={group.key} allCategories={categoriasDelPallet(slot, allCategories)}
                           totalPickers={totalPickers} tipo={slotTipo}
                           slotId={slot?.id}
                           canonicalId={buildCanonicalId(slotTipo, pNum, group.storeCod, todayISO())}
                           adelanto={!!adelanto} adelantoFecha={adelanto?.fecha_despacho ?? null}
                           aperturaDia={adelanto?.dia_movimientos ?? null}
+                          apertura={aperturaDelPallet(group.operations, slot?.refs)}
                           caja={cajaDeLaEtiqueta(slotTipo, slot?.subtipo)}
                           compact
                         />

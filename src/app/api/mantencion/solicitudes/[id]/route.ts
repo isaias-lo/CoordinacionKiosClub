@@ -1,22 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyPersona } from '@/lib/apiAuth';
+import { copiarAHojaDespues } from '@/lib/mantencionHoja';
 import { supabaseServer } from '@/lib/supabaseServer';
 import { anotarEventos } from '@/lib/mantencionServer';
 import { veTodo } from '@/features/mantencion/utils/permisoMantencion';
 import { AccionSchema, efectoDeAccion, motivoParaNo } from '@/features/mantencion/utils/acciones';
-import { solicitudDeFila, type FilaSolicitud } from '@/features/mantencion/utils/filas';
+import { COLUMNAS_SOLICITUD, solicitudDeFila, type FilaSolicitud } from '@/features/mantencion/utils/filas';
 
 /**
  * PATCH /api/mantencion/solicitudes/:id — lo que decide Mantención sobre una solicitud:
- * clasificar, descartar, unir con la original o marcar «no es duplicado».
+ * clasificar, descartar, unir con la original, marcar «no es duplicado», poner o quitar en espera.
  *
  * Solo quien `veTodo`. La tienda nunca clasifica ni cierra: es regla del negocio, no de pantalla,
  * y por eso se corta acá aunque la pantalla de la tienda no tenga esos botones.
  */
 export const dynamic = 'force-dynamic';
-
-const COLUMNAS = 'id, codigo_tienda, categoria, descripcion, urgencia, estado, origen, duplicada_de, '
-  + 'espera_material, creada_por_nombre, created_at';
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const persona = await verifyPersona(request);
@@ -35,7 +33,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   try {
     const sb = supabaseServer();
     const ids = 'originalId' in accion ? [id, accion.originalId] : [id];
-    const { data, error } = await sb.from('mant_solicitudes').select(COLUMNAS).in('id', ids);
+    const { data, error } = await sb.from('mant_solicitudes').select(COLUMNAS_SOLICITUD).in('id', ids);
     if (error) throw new Error(`mant_solicitudes: ${error.message}`);
     const filas = (data ?? []) as unknown as FilaSolicitud[];
     const filaSol = filas.find(f => f.id === id);
@@ -53,6 +51,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       if (updErr) throw new Error(`update mant_solicitudes: ${updErr.message}`);
     }
     await anotarEventos(sb, persona, id, eventos);
+    if (Object.keys(cambios).length) copiarAHojaDespues(`decidir ${accion.accion}`);
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error('[mantencion/solicitudes PATCH]', err);

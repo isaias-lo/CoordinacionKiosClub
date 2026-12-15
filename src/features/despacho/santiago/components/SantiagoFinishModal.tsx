@@ -6,11 +6,11 @@ import { useSantiago, SANTIAGO_TERMINADO_KEY } from '../context/SantiagoContext'
 import { useApp } from '../../../../context/AppContext';
 import { sheetsSantiagoWrite } from '../utils/sheetsSantiago';
 import { getTiendaSantiagoByCod } from '../data/tiendasSantiago';
-import { todayStr } from '@/features/despacho/rutas/utils/helpers';
 import { logActividad } from '@/lib/actividad';
 import { marcarRegistro } from '@/features/despacho/shared/registroPorFecha';
 import { sincronizarYCruzar, AVISO_CRUCE } from '@/features/despacho/shared/avisarCruce';
-import { fechaDespachoBodega } from '@/features/despacho/shared/fechaLocal';
+import { fechasDelRegistro } from '@/features/despacho/shared/fechaLocal';
+import { diaDeTrabajoActual } from '@/features/despacho/shared/diaDeTrabajoActual';
 import { avisoNoRegistrado } from '@/features/despacho/shared/escribirPlanilla';
 import { AVISO_ERROR, AVISO_OK } from '../../shared/colorAviso';
 
@@ -41,14 +41,11 @@ export function SantiagoFinishModal({ open, onClose }: Props) {
     return { cod, nombre: tienda?.tienda ?? cod, pallets: p, bultos: b, contenedores: c, chocolates: ch };
   });
 
-  // Fecha de despacho = la elegida o mañana por defecto; armado = hoy. (Igual que StepResumen.)
-  // Fecha de ARMADO = HOY en horario LOCAL (Chile). NO usar toISOString() (da fecha UTC → de
-  // tarde en Chile rueda al día siguiente y el registro salía con la fecha de mañana).
-  const todayISO = todayStr();
-  // LA MISMA funcion que usa el boton por tienda. De esta fecha sale el `stamp` del id de cada
-  // fila, y de que los ids coincidan depende que registrar una tienda y despues el dia entero no
-  // duplique nada. Ver `fechaDespachoBodega`.
-  const fechaDespacho = fechaDespachoBodega(state.fechaDespacho);
+  // Armado = el DÍA QUE LA PANTALLA TRABAJA (no hoy: un día anterior se registra con su fecha);
+  // despacho = la elegida, o el día siguiente a ese. LA MISMA cuenta que el botón por tienda: de
+  // esta fecha sale el `stamp` del id de cada fila, y de que los ids coincidan depende que
+  // registrar una tienda y después el día entero no duplique nada. Ver `fechasDelRegistro`.
+  const { armado: armadoISO, despacho: fechaDespacho } = fechasDelRegistro(diaDeTrabajoActual(), state.fechaDespacho);
 
   const finish = async () => {
     setSaving(true);
@@ -66,7 +63,7 @@ export function SantiagoFinishModal({ open, onClose }: Props) {
     // con la sesión vencida o sin red el día quedaba registrado sin estar en la hoja. Ver
     // `escribirPlanilla`.
     try {
-      await sheetsSantiagoWrite(items, regimen!, fechaDespacho, todayISO);
+      await sheetsSantiagoWrite(items, regimen!, fechaDespacho, armadoISO);
     } catch (e) {
       console.error('[registrar-dia]', e);
       showToast(avisoNoRegistrado(e), AVISO_ERROR);
@@ -74,7 +71,7 @@ export function SantiagoFinishModal({ open, onClose }: Props) {
       return;
     }
     // Volcar la hoja a la base y rehacer el cruce del día. Ver `sincronizarYCruzar`.
-    sincronizarYCruzar(todayISO)
+    sincronizarYCruzar(armadoISO)
       .then(aviso => { if (aviso) showToast(aviso, '#D97706'); })
       .catch(() => showToast(AVISO_CRUCE, '#D97706'));
     showToast('✓ Registrado en Sheets', AVISO_OK);
@@ -95,7 +92,7 @@ export function SantiagoFinishModal({ open, onClose }: Props) {
     //
     // Y acá NO SE EMPUJABA NADA: el registro quedaba esperando al debounce de 2,5 s, así que
     // recargar o navegar antes lo perdía. El 30/09 pasó exactamente eso.
-    const registrosNuevos = marcarRegistro(state.registros, fechaDespachoBodega(state.fechaDespacho), true);
+    const registrosNuevos = marcarRegistro(state.registros, fechaDespacho, true);
     dispatch({ type: 'SET_REGISTRADO', payload: true });
     flushPending({ registrado: true, registros: registrosNuevos });
     logActividad({ accion: 'registrar_dia', fuente: 'rmcosta', tiendas: withItems.length, pallets: tp, bultos: tb });

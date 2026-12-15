@@ -29,7 +29,7 @@ export async function POST(request: NextRequest) {
   if (!await verifyAuth(request)) return UNAUTH();
   const body = await request.json() as {
     key: string; display_name: string; updated_by_name?: string;
-    accion?: 'nombre' | 'quitar' | 'olas';
+    accion?: 'nombre' | 'quitar' | 'olas' | 'auditoria';
   };
   const sb = supabaseServer();
 
@@ -44,6 +44,18 @@ export async function POST(request: NextRequest) {
     const { error } = await sb
       .from('picker_canonical_names')
       .update({ nombre_olas: newName || null, updated_by_name: byName,
+                updated_at: new Date().toISOString() })
+      .eq('key', body.key);
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ ok: true });
+  }
+
+  // `auditoria` es lo mismo para la planilla «Auditorias_KIOSCLUB»: el nombre de esa persona en
+  // sus listas (Operarios A y B), cuando difiere del nuestro. Ver `planilla/registroAuditoria.ts`.
+  if (body.accion === 'auditoria') {
+    const { error } = await sb
+      .from('picker_canonical_names')
+      .update({ nombre_auditoria: newName || null, updated_by_name: byName,
                 updated_at: new Date().toISOString() })
       .eq('key', body.key);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
@@ -69,7 +81,9 @@ export async function POST(request: NextRequest) {
     key: body.key, display_name: newName, updated_by_name: byName,
     updated_at: new Date().toISOString(),
   };
-  if (cambioDePersona) fila.nombre_olas = null;
+  // `nombre_auditoria` también es de la persona: mismo razonamiento, y en esa planilla además
+  // decide el bono de auditores.
+  if (cambioDePersona) { fila.nombre_olas = null; fila.nombre_auditoria = null; }
 
   const { error } = await sb
     .from('picker_canonical_names')

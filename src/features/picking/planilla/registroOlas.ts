@@ -49,6 +49,7 @@
 import type { MovimientoPlanilla, SeccionPlanilla } from './armarPlanilla';
 import { SECCIONES_A_MANO } from './esqueletoOlas';
 import { normalizar, parejasDeCelda, type Pareja } from './parejasCelda';
+import { avisoDeCuentaCompartida, cuentasCompartidas } from './cuentaCompartida';
 
 // `normalizar` vive en `parejasCelda` desde el 21/11/2026 —el esqueleto la necesita y no puede
 // importarla de acá sin armar un ciclo entre los dos módulos— y se reexporta para que nada de lo
@@ -80,7 +81,10 @@ export interface Escritura {
 /** Algo que el registro no pudo o no quiso hacer. Todo lo que no se escribe sale acá. */
 export interface Aviso {
   tipo: 'sin-nombre-olas' | 'sin-fila' | 'ya-escrita' | 'pickers-distintos' | 'fila-sin-dato'
-      | 'chocolates-no-calza' | 'sin-fila-libre';
+      | 'chocolates-no-calza' | 'sin-fila-libre' | 'no-esta-en-bono'
+      // No deja nada sin escribir: avisa que la hoja del bono le va a dar todo a una persona.
+      // La pantalla lo muestra aparte. Ver `cuentaCompartida.ts`.
+      | 'cuenta-compartida';
   detalle: string;
 }
 
@@ -138,6 +142,51 @@ function nombreOlas(persona: string, porPersona: ReadonlyMap<string, string>): s
   for (const [k, v] of porPersona) if (normalizar(k) === normalizar(persona)) return v;
   return null;
 }
+
+/**
+ * El nombre con que cada persona se escribe en F: `display_name → nombre_olas` de los dueños de
+ * cuenta, más la gente de «Pickers y apoyos» —apoyos y equipo sin cuenta propia— con su nombre.
+ *
+ * ── POR QUÉ LA GENTE DE LA LISTA VA CON SU NOMBRE ─────────────────────────────────────────────
+ *
+ * Un dueño sin `nombre_olas` no se adivina (ver la cabecera): F es lo que el bono cruza por nombre,
+ * y el string exacto que esa hoja espera solo lo sabe quien lo cargó. Un apoyo no es un picker del
+ * bono: basta con que diga quién fue. Decisión del coordinador, 01/12/2026: «que salga sin el
+ * (Apoyo), solo el nombre».
+ *
+ * El equipo sin cuenta propia entra desde el 08/12/2026. Hasta ese día quedaba fuera —«sin nombre
+ * para esta planilla»— por miedo a escribirlo con otra grafía que la de su fila del bono. Pero el
+ * #850 ya resuelve eso al registrar (`nombresParaElBono`): se escribe EL de la fila del bono, y si
+ * no tiene fila, se escribe igual y se avisa. Quedar vacío era peor: el 08/12 Javiera Gonzalez y
+ * Demian Sierra usaron la misma cuenta, el registro dejó vacía la fila de Demian, y hubo que
+ * llenarla a mano.
+ *
+ * Si un apoyo se llama igual que un dueño, manda el dueño: es la misma persona —`elegibles` las
+ * junta igual— y su `nombre_olas` es el que cruza. Si ese dueño no tiene `nombre_olas`, tampoco se
+ * le inventa uno con el nombre de la lista. Los valores de los dueños pasan sin recortar, como
+ * antes: un espacio de más ahí puede ser justamente lo que la hoja del bono tiene escrito.
+ */
+export function nombresParaOlas(
+  duenos: ReadonlyArray<{ display_name: string | null; nombre_olas: string | null }>,
+  personas: ReadonlyArray<{ nombre: string | null; apoyo?: boolean | null; activo?: boolean | null }>,
+): Map<string, string> {
+  const out = new Map<string, string>();
+  const deDuenos = new Set<string>();
+  for (const d of duenos) {
+    if (!d.display_name) continue;
+    deDuenos.add(normalizar(d.display_name));
+    if (d.nombre_olas) out.set(String(d.display_name), String(d.nombre_olas));
+  }
+  for (const p of personas) {
+    const nombre = (p.nombre ?? '').trim();
+    if (!nombre || p.activo === false || deDuenos.has(normalizar(nombre))) continue;
+    out.set(nombre, nombre);
+  }
+  return out;
+}
+
+/** Lo que se agrega al aviso de alguien sin nombre: dónde se arregla. */
+const DONDE_SE_COMPLETA = 'se completa en Ajustes › Pickers y apoyos';
 
 /** Un par con el nombre que le toca en esta planilla, o `null` si esa persona no tiene uno. */
 type ParConNombre = Pareja & { nombre: string | null };
@@ -234,7 +283,7 @@ export function planRegistro(
     for (const p of conNombre) {
       if (p.nombre !== null) continue;
       avisos.push({ tipo: 'sin-nombre-olas',
-        detalle: `${cod} ${seccion}: «${p.persona}» no tiene nombre para esta planilla` });
+        detalle: `${cod} ${seccion}: «${p.persona}» no tiene nombre para esta planilla — ${DONDE_SE_COMPLETA}` });
     }
 
     // 1. Las filas que ya tienen algo se reconocen PRIMERO. Así registrar dos veces no mueve a
@@ -301,7 +350,7 @@ export function planRegistro(
       const nombre = nombreOlas(persona, nombrePorPersona);
       if (nombre === null) {
         avisos.push({ tipo: 'sin-nombre-olas',
-          detalle: `Chocolates: «${persona}» no tiene nombre para esta planilla` });
+          detalle: `Chocolates: «${persona}» no tiene nombre para esta planilla — ${DONDE_SE_COMPLETA}` });
         return;
       }
       const yaF = f.pistolero.trim(), yaS = f.usuario.trim();
@@ -334,6 +383,12 @@ export function planRegistro(
   // En orden de fila. Las de una celda salen primero las reconocidas y después las libres, y la
   // vista previa mostraría la fila 12 antes que la 11; para la API el orden da igual.
   escrituras.sort((a, b) => a.fila - b.fila || a.columna.localeCompare(b.columna));
+
+  // Una cuenta con dos personas en el día: cada una queda en su fila, pero la hoja del bono le
+  // abona todo a la primera. Se avisa antes de registrar. Ver `cuentaCompartida.ts`.
+  for (const c of cuentasCompartidas(filas, escrituras, porFila)) {
+    avisos.push({ tipo: 'cuenta-compartida', detalle: avisoDeCuentaCompartida(c) });
+  }
 
   return { escrituras, avisos, filasAEscribir: tocadas.size };
 }

@@ -152,3 +152,49 @@ describe('POST /api/mantencion/solicitudes', () => {
     expect((inserts('mant_fotos')[0].datos as { solicitud_id: string }[]).every(f => f.solicitud_id === 'ya-esta')).toBe(true);
   });
 });
+
+describe('POST · visita de Mantención y piezas del taller', () => {
+  const jesus = { id: 'u-jesus', role: 'encargado-mantencion', name: 'Jesús' };
+
+  it('una visita de Mantención entra sin fotos: no sube ni registra fotos', async () => {
+    persona = jesus;
+    const r = await post(cuerpo({ origen: 'visita', fotos: [] }));
+    expect(r.status).toBe(200);
+    expect(ops.map(o => o.tipo === 'insert' ? `insert:${o.tabla}` : o.tipo))
+      .toEqual(['insert:mant_solicitudes', 'insert:mant_eventos']);
+    expect((inserts('mant_solicitudes')[0].datos as { origen: string }).origen).toBe('visita');
+  });
+
+  it('el supervisor no puede saltarse la foto diciendo «visita»: el origen queda app y pide foto', async () => {
+    const r = await post(cuerpo({ origen: 'visita', fotos: [] }));
+    expect(r.status).toBe(400);
+    expect(ops).toEqual([]);
+  });
+
+  it('las piezas se registran después de las fotos, con sus medidas', async () => {
+    const r = await post(cuerpo({ categoria: 'Ranurados y pallets', piezas: [{ altoCm: 128, anchoCm: 82, cantidad: 2 }] }));
+    const { id } = await r.json();
+    expect(ops.map(o => o.tipo === 'insert' ? `insert:${o.tabla}` : o.tipo)).toEqual([
+      'upload', 'upload', 'insert:mant_solicitudes', 'insert:mant_fotos', 'insert:mant_piezas', 'insert:mant_eventos',
+    ]);
+    expect(inserts('mant_piezas')[0].datos).toEqual([
+      { solicitud_id: id, alto_cm: 128, ancho_cm: 82, cantidad: 2, ganchos: 0, sin_medida: false },
+    ]);
+  });
+
+  it('la categoría del taller sin piezas deja una sin medida, para que no se pierda', async () => {
+    await post(cuerpo({ categoria: 'Ranurados y pallets' }));
+    expect(inserts('mant_piezas')[0].datos).toMatchObject([{ alto_cm: null, ancho_cm: null, sin_medida: true }]);
+  });
+
+  it('otra categoría sin piezas no registra ninguna', async () => {
+    await post(cuerpo({ categoria: 'Eléctrico' }));
+    expect(inserts('mant_piezas')).toEqual([]);
+  });
+
+  it('una pieza inválida: 400, sin subir nada', async () => {
+    const r = await post(cuerpo({ categoria: 'Ranurados y pallets', piezas: [{ altoCm: 128.5, anchoCm: 82 }] }));
+    expect(r.status).toBe(400);
+    expect(ops).toEqual([]);
+  });
+});

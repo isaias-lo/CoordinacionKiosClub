@@ -6,6 +6,7 @@ import { BodegaHeader } from '../shared/BodegaHeader';
 import type { ActividadRow, FuenteActividad } from '@/lib/actividad';
 import { fechaChile } from '@/lib/fechaChile';
 import { opcionesDeFiltro, filtrarVisibles, avisoDeCorte, tipoDeActividad } from './utils/feedActividad';
+import { RankingBono } from './RankingBono';
 
 // El día del CD. Este es el "Hoy" que mostraba mañana cuando se miraba después de las 21:00.
 const localDate = fechaChile;
@@ -43,7 +44,44 @@ function detalleOf(r: ActividadRow) {
   };
 }
 
+type Vista = 'registros' | 'ranking';
+
+/**
+ * Actividad tiene dos vistas: el feed de siempre («quién hizo qué») y el ranking de bono de los
+ * asistentes. La vista va en la URL (`?vista=ranking`) para poder dejar el ranking abierto o
+ * mandarlo como link.
+ */
 export function ActividadScreen() {
+  const [vista, setVista] = useState<Vista>('registros');
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('vista') === 'ranking') setVista('ranking');
+  }, []);
+  const cambiarVista = (v: Vista) => {
+    setVista(v);
+    const url = new URL(window.location.href);
+    if (v === 'ranking') url.searchParams.set('vista', 'ranking'); else url.searchParams.delete('vista');
+    window.history.replaceState(null, '', url.toString());
+  };
+
+  return (
+    <div className="fixed inset-0 flex flex-col bg-bg overflow-hidden">
+      <BodegaHeader />
+      <div role="tablist" aria-label="Vista de Actividad" className="flex gap-1 px-3 pt-2 bg-white border-b border-bg-2 flex-shrink-0">
+        {([['registros', 'Registros'], ['ranking', 'Ranking bono']] as const).map(([v, label]) => (
+          <button key={v} type="button" role="tab" aria-selected={vista === v} onClick={() => cambiarVista(v)}
+            className={`px-4 py-2 text-[14px] font-semibold border-none bg-transparent cursor-pointer border-b-[3px] -mb-px min-h-[40px] ${
+              vista === v ? 'text-navy border-solid border-[#1E40AF]' : 'text-text-3 hover:text-navy border-transparent'}`}
+            style={{ borderBottomWidth: 3, borderBottomStyle: 'solid', borderBottomColor: vista === v ? '#1E40AF' : 'transparent' }}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {vista === 'ranking' ? <RankingBono /> : <FeedActividad />}
+    </div>
+  );
+}
+
+function FeedActividad() {
   const [rows, setRows]       = useState<ActividadRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [fecha, setFecha]     = useState(localDate());
@@ -103,10 +141,7 @@ export function ActividadScreen() {
   const aviso = avisoDeCorte(rows.length, total);
 
   return (
-    <div className="fixed inset-0 flex flex-col bg-bg overflow-hidden">
-      {/* El banner navy "BODEGA" se eliminó (más espacio); el contador "N reg." pasó a la fila de filtros. */}
-      <BodegaHeader />
-
+    <>
       {/* Filtros */}
       <div className="flex flex-wrap items-center gap-2 px-3 py-2 bg-white border-b border-bg-2 flex-shrink-0">
         <input type="date" value={fecha} onChange={e => setFecha(e.target.value)}
@@ -208,6 +243,6 @@ export function ActividadScreen() {
           </table>
         )}
       </div>
-    </div>
+    </>
   );
 }

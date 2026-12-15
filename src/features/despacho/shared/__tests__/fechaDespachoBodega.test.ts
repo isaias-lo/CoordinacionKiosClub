@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { fechaDespachoBodega } from '../fechaLocal';
+import { fechaDespachoBodega, fechasDelRegistro } from '../fechaLocal';
 
 describe('fechaDespachoBodega — de acá sale el id de cada fila', () => {
   it('si hay una fecha elegida, manda esa', () => {
@@ -27,5 +27,30 @@ describe('fechaDespachoBodega — de acá sale el id de cada fila', () => {
 
   it('una cadena vacía cuenta como "no elegida"', () => {
     expect(fechaDespachoBodega('', new Date('2026-09-30T12:00:00-03:00'))).toBe('2026-10-01');
+  });
+});
+
+describe('fechasDelRegistro — un día anterior se registra con SU fecha', () => {
+  it('armado es el día que se trabaja y el despacho, el siguiente', () => {
+    expect(fechasDelRegistro('2026-12-04')).toEqual({ armado: '2026-12-04', despacho: '2026-12-05' });
+  });
+
+  it('una fecha de despacho elegida a mano manda', () => {
+    expect(fechasDelRegistro('2026-11-11', '2026-11-11')).toEqual({ armado: '2026-11-11', despacho: '2026-11-11' });
+  });
+
+  it('cruza el fin de mes y de año', () => {
+    expect(fechasDelRegistro('2026-11-30').despacho).toBe('2026-12-01');
+    expect(fechasDelRegistro('2026-12-31').despacho).toBe('2027-01-01');
+  });
+
+  it('da los MISMOS ids que el registro de ese día, aunque se registre días después', () => {
+    // El 04/12 se registró con sello 05/12. Volver a registrarlo el 07/12 tiene que dar ese
+    // mismo sello, o cada pallet ya registrado sale con una segunda fila.
+    expect(fechasDelRegistro('2026-12-04').despacho).toBe(fechaDespachoBodega(null, new Date('2026-12-04T15:00:00-03:00')));
+  });
+
+  it('una fecha elegida vacía cuenta como no elegida', () => {
+    expect(fechasDelRegistro('2026-12-04', '').despacho).toBe('2026-12-05');
   });
 });

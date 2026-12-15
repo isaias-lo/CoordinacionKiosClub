@@ -45,6 +45,25 @@ export function fechaDespachoBodega(elegida?: string | null, hoy?: Date): string
 }
 
 /**
+ * Las dos fechas con que Bodega REGISTRA un día: la de ARMADO —la columna FECHA— y la de DESPACHO,
+ * que sella el id de cada fila. Las dos salen del DÍA QUE LA PANTALLA TRABAJA, no de hoy.
+ *
+ * Desde el #734 (14/10/2026) se puede volver a trabajar un día anterior (`?dia=`), y
+ * `diaDeTrabajo.ts` dejó escrito que el despacho se calcula desde ese día «o el registro
+ * estrenaría un sello distinto y duplicaría las filas». El botón por tienda y los contextos se
+ * ajustaron; los dos modales del día siguieron con HOY. Registrar el 04/12 el 07/12 desde el
+ * modal habría sellado las 94 unidades con el 08/12 y escrito FECHA 07/12: una segunda fila para
+ * cada pallet ya registrado. Pasó el 28/11 en Nacional con 9 filas del 25/11.
+ *
+ * La pestaña que queda abierta de un día para otro —el motivo para preferir hoy, el 01/10— ya
+ * no escribe en silencio: la avisa `AvisoDiaViejo` (#722), y lo que tiene en pantalla es la
+ * carga de su día, así que su fecha es la que corresponde.
+ */
+export function fechasDelRegistro(diaDeTrabajo: string, elegida?: string | null): { armado: string; despacho: string } {
+  return { armado: diaDeTrabajo, despacho: fechaDespachoBodega(elegida, mediodiaDe(diaDeTrabajo)) };
+}
+
+/**
  * El `Date` del MEDIODÍA de un día ISO. Es la base con que se le pide a `fechaDespachoBodega` que
  * calcule desde un día que no es hoy.
  *

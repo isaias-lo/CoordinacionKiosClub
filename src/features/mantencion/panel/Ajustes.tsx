@@ -1,7 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { agregarCategoria, cambiarCategoria, guardarAjustes, type DatosAjustes } from '../apiCliente';
+import { agregarCategoria, cambiarCategoria, guardarAjustes, reescribirHoja, type DatosAjustes } from '../apiCliente';
+import { URL_HOJA_MANTENCION, resumenHoja } from '../utils/hojaRegistro';
 import { AjustesSchema, CAMPOS_AJUSTE, nombreCategoria } from '../utils/ajustes';
 import type { ConfigMant } from '../utils/tablero';
 import { Aviso, BotonSecundario, Tarjeta, estiloCampo } from '../ui';
@@ -13,7 +14,50 @@ export function Ajustes({ datos, alGuardar }: { datos: DatosAjustes; alGuardar: 
     <div className="grid gap-4 lg:grid-cols-2">
       <Umbrales datos={datos} alGuardar={alGuardar} />
       <Categorias datos={datos} alGuardar={alGuardar} />
+      <HojaGoogle />
     </div>
+  );
+}
+
+/**
+ * La copia a la planilla «Mantención KiosClub — Registro». Corre sola tras cada cambio; el botón es
+ * para la primera carga y para ponerla al día si Google falló (ver `lib/mantencionHoja.ts`).
+ */
+function HojaGoogle() {
+  const [estado, setEstado] = useState<{ tono: 'ok' | 'error'; texto: string } | null>(null);
+  const [copiando, setCopiando] = useState(false);
+
+  const reescribir = async () => {
+    setCopiando(true);
+    setEstado(null);
+    try {
+      setEstado({ tono: 'ok', texto: resumenHoja(await reescribirHoja()) });
+    } catch (e) {
+      setEstado({ tono: 'error', texto: e instanceof Error ? e.message : 'No se pudo escribir en la hoja' });
+    } finally {
+      setCopiando(false);
+    }
+  };
+
+  return (
+    <Tarjeta className="space-y-3">
+      <div>
+        <h2 className="text-base font-bold">Hoja de Google</h2>
+        <p className="text-sm" style={{ color: 'var(--color-text-sub)' }}>
+          Cada cambio se copia solo a «Mantención KiosClub — Registro», en las pestañas Solicitudes y Taller.
+          Reescribirla la pone al día si algo no llegó; solo cambia lo que está distinto.
+        </p>
+      </div>
+      {estado && <Aviso tono={estado.tono}>{estado.texto}</Aviso>}
+      <div className="flex flex-wrap items-center gap-3">
+        <BotonSecundario onClick={() => void reescribir()} disabled={copiando}>
+          {copiando ? 'Escribiendo…' : 'Reescribir la hoja'}
+        </BotonSecundario>
+        <a href={URL_HOJA_MANTENCION} target="_blank" rel="noreferrer" className="text-sm font-semibold underline">
+          Abrir la hoja
+        </a>
+      </div>
+    </Tarjeta>
   );
 }
 

@@ -1,9 +1,9 @@
 'use client';
 
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useRef } from 'react';
 import { RotateCcw, Printer, BarChart3 } from 'lucide-react';
-import type { PickerStatRow, StatsCache } from '../picking-types';
-import { periodoAnterior } from '../seguimiento/tendencia';
+import type { PedidoDeEstadisticas, PickerStatRow, StatsCache } from '../picking-types';
+import { periodoAnterior, previoVigente } from '../seguimiento/tendencia';
 import { STATS_CACHE_KEY } from '../picking-types';
 import { rangoDe, diaLocal } from '../seguimiento/estadisticas';
 import { fmtDuration, fmtSecs, isAllowedPicker, buildPickerKeyList } from '../picking-utils';
@@ -81,6 +81,9 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
     catch { return null; }
   });
   const [cache, setCache] = useState<StatsCache | null>(cacheInicial);
+  /** Los pedidos del período, para el desglose por persona: se piden recién al abrirlo y se guardan
+   *  por período. Ver `pedirPedidos`. */
+  const pedidosRef = useRef<{ clave: string; promesa: Promise<PedidoDeEstadisticas[]> } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error,   setError]   = useState<string | null>(null);
   const [sortKey, setSortKey] = useState<SortKey>('name');
@@ -104,8 +107,9 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
     const from = fromOverride ?? dateFrom;
     const to   = toOverride   ?? dateTo;
     try {
-      // Los DOS períodos a la vez: el que se mira y el anterior del mismo largo (`periodoAnterior`),
-      // que es con el que se dice si cada persona subió o bajó. En paralelo y no uno después del
+      // Los DOS períodos a la vez: el que se mira y el anterior (`periodoAnterior`: del mismo largo,
+      // o los mismos días del mes anterior si es un mes), que es con el que se dice si cada persona
+      // subió o bajó. En paralelo y no uno después del
       // otro: son dos consultas pesadas y en serie la pantalla tardaría el doble.
       const previo = periodoAnterior(from, to);
       const pedir = (d: string, h: string) => fetch('/api/odoo', {
@@ -120,7 +124,9 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
       ]);
       const data = (await res.json()) as {
         stats?: PickerStatRow[]; error?: string; sinMedir?: number; truncado?: boolean;
-        unidadesDudosas?: boolean; porEspecialidad?: Record<string, PickerStatRow[]> };
+        unidadesDudosas?: boolean; porEspecialidad?: Record<string, PickerStatRow[]>;
+        /** `false` = la hoja de olas no respondió y los nombres son los dueños actuales. */
+        registroOlas?: boolean };
       if (!res.ok || data.error) throw new Error(data.error ?? 'Error Odoo');
       // Si el período anterior falla, la pantalla sigue andando SIN tendencia. Es un dato de
       // contexto: que falte no puede dejar sin ver los números del período que se pidió.
@@ -128,10 +134,13 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
         ? await resPrevio.json().catch(() => null) as { stats?: PickerStatRow[]; porEspecialidad?: Record<string, PickerStatRow[]> } | null
         : null;
       const newCache: StatsCache = { cachedAt: new Date().toISOString(), rows: data.stats ?? [], desde: from, hasta: to,
-        rowsPrevio: dPrevio?.stats ?? undefined,
+        rowsPrevio: dPrevio?.stats ?? undefined, previoDesde: previo.desde, previoHasta: previo.hasta,
         sinMedir: data.sinMedir, truncado: data.truncado, unidadesDudosas: data.unidadesDudosas,
-        porEspecialidad: data.porEspecialidad };
+        porEspecialidad: data.porEspecialidad, porEspecialidadPrevio: dPrevio?.porEspecialidad ?? undefined,
+        registroOlas: data.registroOlas };
       setCache(newCache);
+      // Números nuevos: el desglose guardado ya no es el de esta tabla.
+      pedidosRef.current = null;
       localStorage.setItem(STATS_CACHE_KEY, JSON.stringify(newCache));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Error desconocido');
@@ -175,10 +184,18 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
   );
 
   // El período anterior se filtra IGUAL. Comparar filas filtradas contra filas sin filtrar
-  // metía en el resumen «▲ subieron / ▼ bajaron» a gente que la tabla no muestra.
+  // metía en el resumen «▲ subieron / ▼ bajaron» a gente que la tabla no muestra. Y solo si es
+  // el período que hoy corresponde (`previoVigente`): un cache viejo puede traer el de otra regla.
   const previoFiltrado = useMemo(
-    () => (cache?.rowsPrevio ? repartirPorListaDePickers(cache.rowsPrevio, esDePickers).dentro : null),
+    () => (cache?.rowsPrevio && previoVigente(cache)
+      ? repartirPorListaDePickers(cache.rowsPrevio, esDePickers).dentro : null),
     [cache, esDePickers],
+  );
+  // Con un chip puesto, la flecha compara contra la MISMA especialidad del período anterior (ver
+  // `previoDelChip`). Sin el filtro de pickers, igual que las filas del chip que se muestran.
+  const porEspecialidadPrevio = useMemo(
+    () => (cache?.porEspecialidadPrevio && previoVigente(cache) ? cache.porEspecialidadPrevio : null),
+    [cache],
   );
 
   const sorted = useMemo(() => {
@@ -262,12 +279,34 @@ footer{margin-top:10px;font-size:10px;color:#999;text-align:right}
     win.document.close();
   }
 
+  // El desglose por persona: los pedidos del período con a quién se contó cada uno. Se pide recién
+  // al abrirlo —un mes son miles de pedidos y no hacen falta para mirar la tabla— y se guarda por
+  // período, así abrir a otra persona no lo vuelve a pedir. Un error no se guarda: se reintenta.
+  const pedirPedidos = useCallback((): Promise<PedidoDeEstadisticas[]> => {
+    const clave = `${dateFrom}|${dateTo}`;
+    if (pedidosRef.current?.clave === clave) return pedidosRef.current.promesa;
+    const promesa = fetch('/api/odoo', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'picking_stats_range', dateFrom, dateTo, detalle: true }),
+      signal: AbortSignal.timeout(90_000),
+    }).then(async r => {
+      const d = await r.json().catch(() => ({})) as { pedidos?: PedidoDeEstadisticas[]; error?: string };
+      if (!r.ok || d.error) throw new Error(d.error ?? `No se pudo traer el detalle (error ${r.status})`);
+      return d.pedidos ?? [];
+    });
+    promesa.catch(() => { if (pedidosRef.current?.clave === clave) pedidosRef.current = null; });
+    pedidosRef.current = { clave, promesa };
+    return promesa;
+  }, [dateFrom, dateTo]);
+
   // ─── Render ────────────────────────────────────────────────────────────────
 
   if (escritorio) {
     return (
       <VistaEstadisticas rows={sorted} rowsPrevio={previoFiltrado} onAbrirConfig={onAbrirConfig}
-        porEspecialidad={cache?.porEspecialidad}
+        pedirPedidos={pedirPedidos}
+        porEspecialidad={cache?.porEspecialidad} porEspecialidadPrevio={porEspecialidadPrevio}
         canonicalNames={canonicalNames} desde={dateFrom} hasta={dateTo}
         onPeriodo={(desde, hasta) => {
           // Lo mismo que «Aplicar» con fechas a mano: el período nuevo reemplaza al guardado.
@@ -278,6 +317,7 @@ footer{margin-top:10px;font-size:10px;color:#999;text-align:right}
         onActualizar={() => void loadStats()} onImprimir={exportStats}
         cargando={loading} hayDatos={!!cache} actualizado={cachedAt} error={error} sinMedir={cache?.sinMedir ?? 0}
         truncado={cache?.truncado} unidadesDudosas={cache?.unidadesDudosas}
+        registroOlas={cache?.registroOlas}
         fueraDeLista={reparto}
         sinOdoo={hasOdoo ? null : avisoOdoo(motivoOdoo(odooDesactivado), 'no se pueden cargar las estadísticas')} />
     );

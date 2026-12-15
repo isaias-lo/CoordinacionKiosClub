@@ -26,9 +26,11 @@
 // normal sumaría dos veces: sus movimientos de hoy y los del día de la apertura.
 
 import { resolveStoreCode } from '@/features/picking/picking-utils';
+import { buscadorDeNombres, personaDeCuenta } from '@/features/picking/seguimiento/nombreDeCuenta';
 import type { MovimientoPlanilla } from './armarPlanilla';
 import { indiceRegistros, resolverOrigen } from './backorders';
 import { seccionDePlanilla } from './seccionDePlanilla';
+import { movimientoDeApertura } from '@/features/despacho/shared/aperturaEnEtiqueta';
 
 /** Un movimiento tal como lo devuelve la acción `planilla_dia`. */
 export interface MovimientoOdoo {
@@ -50,6 +52,32 @@ export interface MovimientoOdoo {
   /** Si pasó por una tanda (`batch_id`). Lo que no, no es trabajo de picking medible: ver
    *  `extrasPlanilla.ts`. Opcional solo para no tocar los tests que no lo usan. */
   enTanda?: boolean;
+  /** Cuál tanda (`batch_id`): el nombre va por tanda cuando la cuenta tuvo varias en la tienda.
+   *  Ver `nombrePorTanda.ts`. */
+  tanda?: string | null;
+  /** `scheduled_date`: lo manda solo `auditorias_dia`, para saber qué día se hizo una auditoría
+   *  que todavía no se valida. Ver `auditadoDeOtrosDias`. */
+  programadoEn?: string | null;
+}
+
+/**
+ * ¿El movimiento sigue a nombre de la cuenta que lo creó, sin habérsele dado a nadie?
+ *
+ * Una apertura nace a nombre de «Abastecimiento» —la cuenta que crea los movimientos— y sin tanda.
+ * Hasta que se le pasa a una pistola, la Planilla mostraba «Abastecimiento» como si fuera una
+ * persona (64PTE, 02/12/2026). No lo es: desde octubre esa cuenta no tiene NINGÚN movimiento en
+ * tanda ni validó ninguno de las cuatro secciones; lo que valida a su nombre son Agregados FC.
+ *
+ * La regla no nombra la cuenta. Un movimiento con responsable, sin hora de asignación (`asignadoEn`
+ * ya trae la de su tanda: ver `horaDeAsignacion`) y fuera de toda tanda todavía no se le dio a
+ * nadie. Medido del 01/11 al 02/12/2026: ningún movimiento de las cuatro secciones, asignado o
+ * validado, estaba así al revisarlo; los de 64PTE lo estuvieron solo hasta que se los dieron.
+ *
+ * Uno validado se deja como está: si alguien lo cerró sin tanda, su nombre es el de quien lo
+ * cerró. Y `enTanda` tiene que venir en `false`: sin el dato no se adivina.
+ */
+export function aunSinDar(m: Pick<MovimientoOdoo, 'responsable' | 'asignadoEn' | 'enTanda' | 'estado'>): boolean {
+  return !!m.responsable && !m.asignadoEn && m.enTanda === false && m.estado !== 'done';
 }
 
 /**
@@ -57,6 +85,11 @@ export interface MovimientoOdoo {
  *
  * `nombres` es el mapa de `picker_canonical_names` («Pickers 15» → «Cristobal Labra»); una cuenta
  * que no esté sale con su nombre crudo, para que se vea cuál falta configurar en vez de desaparecer.
+ * Lo mismo una cuenta que está pero SIN dueño: hasta el 02/12/2026 se traducía con
+ * `nombres[c] ?? c`, y un nombre vacío no es `null`, así que «Isaac Henriquez» —sin dueño desde esa
+ * mañana— salía en blanco y la celda se leía «sin asignar» teniendo cuenta. Ahora se traduce con
+ * `personaDeCuenta`, la misma regla de Estadísticas, que además no depende de las mayúsculas
+ * («Control Interno» en Odoo, «control interno» en la tabla).
  *
  * `diaPorTienda` es `cod → día de sus movimientos`, como lo arma `agruparConsultasPorDia`. Una
  * tienda que no esté ahí no es de esta hoja.
@@ -70,6 +103,7 @@ export function movimientosDesdeOdoo(
   // suele estar `done`, pero puede estar `cancel` y entonces no llega a la hoja. Armándolo
   // después del descarte, la etiqueta quedaría sin su número justo en esos casos.
   const indice = indiceRegistros(crudos);
+  const buscar = buscadorDeNombres(nombres);
 
   const out: MovimientoPlanilla[] = [];
   for (const m of crudos) {
@@ -81,22 +115,26 @@ export function movimientosDesdeOdoo(
     if (!cod) continue;
     const suDia = diaPorTienda.get(cod);
     if (!suDia || suDia !== m.dia) continue;
+    // A nombre de quien lo creó y sin dárselo a nadie: es trabajo sin asignar, no de esa cuenta.
+    const sinDar = aunSinDar(m);
     out.push({
       ref: m.ref,
       cod,
       seccion,
       registros: m.registros,
-      picker: m.responsable ? (nombres[m.responsable] ?? m.responsable) : '',
+      picker: m.responsable && !sinDar ? personaDeCuenta(buscar, m.responsable) : '',
       // La cuenta cruda, además del nombre: la hoja de olas la necesita como llave del cruce
       // del bono, y una vez traducida no se puede volver atrás (dos cuentas pueden compartir
       // persona, así que el nombre no identifica la cuenta).
-      cuenta: m.responsable || undefined,
+      cuenta: (!sinDar && m.responsable) || undefined,
       asignadoEn: m.asignadoEn,
       validadoEn: m.validadoEn,
       estado: m.estado,
       // `?? undefined` y no el `null` que devuelve `resolverOrigen`: el campo es opcional, y un
       // `null` explícito pasaría los chequeos de `!= null` de la pantalla como si fuera un dato.
       backorderDe: resolverOrigen(m.backorderDe, indice) ?? undefined,
+      tanda: m.tanda?.trim() || undefined,
+      aperturaTexto: movimientoDeApertura(m.origin)?.texto,
     });
   }
   return out;

@@ -37,20 +37,24 @@ import { SECCIONES, totalesDeFilas, type FilaPlanilla, type MovimientoPlanilla, 
   from './armarPlanilla';
 import { COLOR_ZONA, ZONAS, type ZonaPlanilla } from './zonaPlanilla';
 import { flatCode } from '../picking-utils';
+import { describirEstados, estadoDeTienda, type EstadoTienda } from './estadoTienda';
 
 export interface FiltroPlanilla {
   /** Lo escrito en el buscador. Calza contra el código y el nombre de la tienda. */
   texto: string;
   /** Las zonas elegidas. **Vacío = todas.** */
   zonas: ReadonlySet<ZonaPlanilla>;
+  /** En qué va la tienda: lista, en curso, sin empezar. **Vacío o ausente = todas.** Ver
+   *  `estadoTienda.ts`. Opcional para que un filtro armado sin él siga siendo válido. */
+  estados?: ReadonlySet<EstadoTienda>;
 }
 
 /** El estado inicial: la hoja completa del día. */
-export const FILTRO_VACIO: FiltroPlanilla = { texto: '', zonas: new Set() };
+export const FILTRO_VACIO: FiltroPlanilla = { texto: '', zonas: new Set(), estados: new Set() };
 
 /** `true` si no hay nada filtrando y la hoja es la del día entero. */
 export function sinFiltro(f: FiltroPlanilla): boolean {
-  return f.texto.trim() === '' && f.zonas.size === 0;
+  return f.texto.trim() === '' && f.zonas.size === 0 && (f.estados?.size ?? 0) === 0;
 }
 
 /** Contra qué se compara el texto buscado, para una fila o un movimiento. */
@@ -107,10 +111,11 @@ export function filtrarPlanilla(
   nombrePorCod?: ReadonlyMap<string, string>,
 ): Planilla {
   if (sinFiltro(f)) return p;
+  const estados = f.estados ?? new Set<EstadoTienda>();
   const filas = p.filas.filter(fila => calza(f, {
     cod: fila.cod, zona: fila.zona, nombre: nombrePorCod?.get(fila.cod),
     pickers: pickersDeFila(fila),
-  }));
+  }) && (estados.size === 0 || estados.has(estadoDeTienda(fila) as EstadoTienda)));
   return { ...p, filas, totales: totalesDeFilas(filas) };
 }
 
@@ -120,12 +125,15 @@ export function filtrarMovimientos(
   f: FiltroPlanilla,
   zonaPorCod: ReadonlyMap<string, ZonaPlanilla>,
   nombrePorCod?: ReadonlyMap<string, string>,
+  /** El estado de cada tienda (`estadoPorCod`): el filtro de estado es por TIENDA, también acá. */
+  estadoDeCod?: ReadonlyMap<string, EstadoTienda>,
 ): MovimientoPlanilla[] {
   if (sinFiltro(f)) return movimientos;
+  const estados = f.estados ?? new Set<EstadoTienda>();
   return movimientos.filter(m => calza(f, {
     cod: m.cod, zona: zonaPorCod.get(m.cod), nombre: nombrePorCod?.get(m.cod),
     pickers: m.picker ? [m.picker] : [],
-  }));
+  }) && (estados.size === 0 || estados.has(estadoDeCod?.get(m.cod) as EstadoTienda)));
 }
 
 /**
@@ -145,6 +153,7 @@ export function describirFiltro(f: FiltroPlanilla): string {
   }
   const q = f.texto.trim();
   if (q) partes.push(`«${q}»`);
+  if (f.estados?.size) partes.push(describirEstados(f.estados));
   return partes.join(' · ');
 }
 

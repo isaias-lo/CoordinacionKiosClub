@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { auditoresPorCelda, claveCelda, fechaDeOrigen, seAuditoSolo } from '../auditores';
+import { auditoresPorCelda, claveCelda, fechaDeOrigen, fechaParaOrigen, seAuditoSolo } from '../auditores';
 import type { MovimientoOdoo } from '../desdeOdoo';
 
 const HOY = '2026-11-19';
@@ -47,11 +47,29 @@ describe('fechaDeOrigen', () => {
   });
 });
 
+describe('fechaParaOrigen: la fecha como la escribe el origen', () => {
+  it('65POF: las auditorías del viernes dicen «10/12/2026», el día de la apertura', () => {
+    expect(fechaParaOrigen('2026-12-10')).toBe('10/12/2026');
+  });
+
+  it('es la contracara de fechaDeOrigen', () => {
+    expect(fechaDeOrigen(`AUDITORIA Abastecimiento Apertura Comida 1 - 65POF ${fechaParaOrigen('2026-12-10')}`))
+      .toBe('2026-12-10');
+  });
+
+  it('una fecha mal formada no pide nada', () => {
+    expect(fechaParaOrigen('10/12/2026')).toBeNull();
+    expect(fechaParaOrigen('2026-13-01')).toBeNull();
+    expect(fechaParaOrigen('')).toBeNull();
+  });
+});
+
 describe('auditoresPorCelda', () => {
   it('el caso real del 19/11: Josué auditó lo que pickeó Christian Flores', () => {
     const m = auditoresPorCelda([crudo({})], NOMBRES, dias());
     expect(m.get(claveCelda('53VAL', 'Comida'))).toEqual([
-      { nombre: 'Josué Suazo', cuenta: 'Movimiento interno', hora: '13:38' },
+      { nombre: 'Josué Suazo', cuenta: 'Movimiento interno', hora: '13:38',
+        asignadoEn: null, validadoEn: '2026-11-19 16:38:03' },
     ]);
   });
 
@@ -99,6 +117,36 @@ describe('auditoresPorCelda', () => {
       crudo({ responsable: 'Laura Roiatti Finato', registros: 31, ref: '99REC/DT/153106' }),
     ], NOMBRES, dias());
     expect(m.get(claveCelda('53VAL', 'Comida'))).toHaveLength(1);
+  });
+
+  it('trae desde cuándo y hasta cuándo, para el reloj de la celda', () => {
+    // La hora de asignación de una auditoría es la creación de su tanda: `planilla_dia` ya la
+    // manda en `asignadoEn` (`horaDeAsignacion`, #848).
+    const m = auditoresPorCelda([crudo({ asignadoEn: '2026-11-19 16:10:00' })], NOMBRES, dias());
+    const [a] = m.get(claveCelda('53VAL', 'Comida')) ?? [];
+    expect(a.asignadoEn).toBe('2026-11-19 16:10:00');
+    expect(a.validadoEn).toBe('2026-11-19 16:38:03');
+  });
+
+  it('dos auditorías de la misma persona: desde la primera asignación hasta la última validación', () => {
+    const m = auditoresPorCelda([
+      crudo({ responsable: 'Laura Roiatti Finato', asignadoEn: '2026-11-19 15:00:00', validadoEn: '2026-11-19 15:40:00' }),
+      crudo({ responsable: 'Laura Roiatti Finato', asignadoEn: '2026-11-19 14:30:00', validadoEn: '2026-11-19 16:05:00', ref: '99REC/DT/153106' }),
+    ], NOMBRES, dias());
+    const [a] = m.get(claveCelda('53VAL', 'Comida')) ?? [];
+    expect(a.asignadoEn).toBe('2026-11-19 14:30:00');
+    expect(a.validadoEn).toBe('2026-11-19 16:05:00');
+    expect(a.hora).toBe('13:05');
+  });
+
+  it('si una de las dos sigue abierta, la auditoría está en curso', () => {
+    const m = auditoresPorCelda([
+      crudo({ responsable: 'Laura Roiatti Finato', asignadoEn: '2026-11-19 15:00:00', validadoEn: '2026-11-19 15:40:00' }),
+      crudo({ responsable: 'Laura Roiatti Finato', asignadoEn: '2026-11-19 15:50:00', validadoEn: null, estado: 'assigned', ref: '99REC/DT/153106' }),
+    ], NOMBRES, dias());
+    const [a] = m.get(claveCelda('53VAL', 'Comida')) ?? [];
+    expect(a.validadoEn).toBeNull();
+    expect(a.hora).toBeNull();
   });
 
   it('dos auditores distintos sí salen los dos', () => {
@@ -154,5 +202,17 @@ describe('seAuditoSolo', () => {
 
   it('una celda sin picker no se marca', () => {
     expect(seAuditoSolo([], auditor)).toBe(false);
+  });
+});
+
+describe('auditoresPorCelda: sin validar y sin líneas no es un auditor', () => {
+  it('la «Comida 2» repetida de 65POF (160081, «En espera», 0 líneas) no se suma a la celda', () => {
+    const m = auditoresPorCelda([crudo({ estado: 'confirmed', registros: 0, validadoEn: null, responsable: 'Mario Patiño' })],
+      NOMBRES, dias());
+    expect(m.size).toBe(0);
+  });
+  it('una sin validar con líneas sí: la están haciendo', () => {
+    const m = auditoresPorCelda([crudo({ estado: 'assigned', registros: 89, validadoEn: null })], NOMBRES, dias());
+    expect(m.get(claveCelda('53VAL', 'Comida'))).toHaveLength(1);
   });
 });
