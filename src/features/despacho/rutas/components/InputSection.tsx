@@ -135,6 +135,8 @@ interface Props {
   onMapaAbierto?: (abierto: boolean) => void;
   /** [Despacho unificado] Pallets pesados y por pesar por tienda, desde Picking. Solo tablero Seco. */
   pesaje?: Record<string, PesajeTienda>;
+  /** [Despacho unificado] Abre la lupa de una tienda (lo que lleva). Solo tablero Seco. */
+  onVerDetalle?: (cod: string) => void;
   /** [Vista nueva] Sin la fila de pestañas y botones: la dibuja `MarcoEnrutador` arriba, y la fase
    *  la muestra su banda (por eso tampoco va el indicador dentro del tablero). */
   sinBarra?: boolean;
@@ -201,6 +203,7 @@ export default function InputSection({
   mapaAbierto,
   onMapaAbierto,
   pesaje,
+  onVerDetalle,
   sinBarra = false,
   flotaSub,
   onResumenFlota,
@@ -545,7 +548,7 @@ export default function InputSection({
                   cerrarSel={cerrarSel} onToggleCerrarSel={onToggleCerrarSel} onCerrarVarios={onCerrarVarios} esCerrada={esCerrada}
                   zonasCfg={zonasCfg}
                   onAsignar={onAsignar} onReasignarTodo={onReasignarTodo} iaLoading={iaLoading} onToggleFlota={onToggleFlota} ordenActivacion={ordenActivacion} onCerrarCamion={onCerrarCamion} onVerManifiesto={onVerManifiesto} onReabrirCamion={onReabrirCamion} hideCalcular
-                  terminadas={terminadas} pesaje={pesaje} />
+                  terminadas={terminadas} pesaje={pesaje} onVerDetalle={onVerDetalle} />
               </div>
             )}
             {modo === 'man' && (
@@ -718,6 +721,7 @@ export default function InputSection({
                 hideCalcular
                 terminadas={terminadas}
                 pesaje={pesaje}
+                onVerDetalle={onVerDetalle}
               />
             </div>
           )}

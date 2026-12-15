@@ -1,7 +1,7 @@
 'use client';
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Sparkles, Loader2, Truck, Check, RefreshCw } from 'lucide-react';
+import { Sparkles, Loader2, Truck, Check, RefreshCw, Search } from 'lucide-react';
 import { nn } from '../utils/routing';
 import { dkm, formatCod } from '../utils/helpers';
 import { agruparCamionesPorEmpresa } from '../utils/empresaFlota';
@@ -134,6 +134,9 @@ interface Props {
    *  la tienda gris anticipa su carga y la verde avisa si quedó algo sin pesar. No entra a la
    *  capacidad, al arrastre ni al registro (ver `utils/pesajePicking.ts`). */
   pesaje?: Record<string, PesajeTienda>;
+  /** [Despacho unificado, 15 dic 2026] Abre la lupa con lo que lleva la tienda (pallets por tipo,
+   *  bultos con su producto, web, chocolates). Sin esto no se dibuja la lupa. */
+  onVerDetalle?: (cod: string) => void;
 }
 
 function estimarKm(stores: StoreTag[], gps: Record<string, number[]>, cd: number[]): number {
@@ -217,6 +220,7 @@ export default function ManualDispatch({
   zonasCfg,
   terminadas,
   pesaje,
+  onVerDetalle,
   vistaA = false,
   frio = false,
   vuelta,
@@ -951,6 +955,7 @@ export default function ManualDispatch({
                       onTouchStart={lista ? e => handleTouchStart(e, t, 'pool') : undefined}
                       onRemove={null}
                       fila={A}
+                      onLupa={A && onVerDetalle ? () => onVerDetalle(t.c) : undefined}
                     />
                   );
                 };
@@ -1388,6 +1393,7 @@ export default function ManualDispatch({
                         onRemove={() => removeStore(v.p, t.c)}
                         requireConfirm
                         fila={A}
+                        onLupa={A && onVerDetalle ? () => onVerDetalle(t.c) : undefined}
                       />
                     );
                     return (
@@ -1665,7 +1671,7 @@ function ParadaTagComp({ parada, isDragging, selected, onToggleSelect, onDragSta
   );
 }
 
-function StoreTagComp({ store, tiendas, isDragging, selected, onToggleSelect, onDragStart, onDragEnd, onTouchStart, onRemove, requireConfirm, pendienteTerminar, fila, palletsMostrar, porPesar }: {
+function StoreTagComp({ store, tiendas, isDragging, selected, onToggleSelect, onDragStart, onDragEnd, onTouchStart, onRemove, requireConfirm, pendienteTerminar, fila, palletsMostrar, porPesar, onLupa }: {
   store: StoreTag; tiendas: Record<string, TiendaInfo>; isDragging: boolean;
   selected?: boolean; onToggleSelect?: () => void;
   onDragStart: (e: React.DragEvent) => void;
@@ -1685,6 +1691,8 @@ function StoreTagComp({ store, tiendas, isDragging, selected, onToggleSelect, on
   palletsMostrar?: number;
   /** [Despacho unificado] Cuántos pallets faltan por pesar. `undefined` = no se sabe (sin Picking). */
   porPesar?: number;
+  /** [Despacho unificado] Abre el detalle de la carga (la lupa). Solo en el renglón. */
+  onLupa?: () => void;
 }) {
   const info = tiendas[store.c];
   // Tipo de tienda (Mall / Strip / Street / …) para el badge del chip — mismo helper que el Planificador.
@@ -1771,6 +1779,18 @@ function StoreTagComp({ store, tiendas, isDragging, selected, onToggleSelect, on
             <span className={`text-rotulo tracking-normal whitespace-nowrap ${porPesar ? 'font-semibold text-amber-700' : 'font-medium text-kmuted'}`}>{detalle}</span>
           )}
         </span>
+        {onLupa && (
+          // Se puede abrir aunque la tienda siga en Bodega: es justo cuando más sirve saber qué viene.
+          <button
+            onClick={e => { e.stopPropagation(); onLupa(); }}
+            onMouseDown={e => e.stopPropagation()} onTouchStart={e => e.stopPropagation()}
+            draggable={false}
+            aria-label={`Ver lo que lleva ${formatCod(store.c)}`}
+            title="Ver lo que lleva"
+            className="w-9 h-9 -my-1 rounded-full flex items-center justify-center text-kmuted hover:text-knavy hover:bg-knavy/[0.06] active:bg-knavy/[0.1] flex-shrink-0 cursor-pointer">
+            <Search size={17} strokeWidth={2.4} aria-hidden="true" />
+          </button>
+        )}
         {onRemove && (
           <button
             onClick={e => { e.stopPropagation(); if (requireConfirm) setConfirmOpen(true); else onRemove(); }}

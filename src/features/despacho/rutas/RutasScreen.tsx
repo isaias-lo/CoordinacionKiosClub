@@ -10,6 +10,9 @@ import MarcoEnrutador, { AccionMenu } from './components/MarcoEnrutador';
 import { useVistaEnrutador } from './utils/vistaEnrutador';
 import { detalleTipo, type TipoDespacho } from './utils/despachoUnificado';
 import { pesajePorTienda, type PesajeTienda, type FilaPesaje } from './utils/pesajePicking';
+import { detallesPorTienda, type DetalleTienda, type FilaPickingDetalle } from './utils/detalleCarga';
+import { DetalleTiendaPanel } from './components/DetalleTiendaPanel';
+import { TIENDAS as TIENDAS_NACIONAL } from '../regiones/data/tiendas';
 import { bandaTablero, bandaCongelados, bandaSegundaVuelta, bandaCalendario, FUENTES_CALENDARIO, type FuenteCalendario, bandaFlota, bandaPlan, SUBS_FLOTA, type SubFlota, type ResumenPlan, fechaCabecera, diaSemana, type Banda, type AccionBanda } from './utils/bandaEnrutador';
 import { useIsMobile } from './utils/useIsMobile';
 import MapSection     from './components/MapSection';
@@ -2751,6 +2754,37 @@ export default function RutasScreen() {
     return () => { vivo = false; clearInterval(id); window.removeEventListener('enrutador-refresh', cargar); };
   }, [vista, modo, fecha]);
 
+  // [Despacho unificado, 15 dic 2026] La lupa de cada tienda: qué lleva, unidad por unidad (ver
+  // `utils/detalleCarga.ts`). Se lee al abrirla, no en cada minuto: es el estado completo de Bodega
+  // de los dos espejos y solo hace falta cuando alguien pregunta.
+  const [lupaCod, setLupaCod] = useState<string | null>(null);
+  const [detalles, setDetalles] = useState<Record<string, DetalleTienda> | null>(null);
+  const [lupaCargando, setLupaCargando] = useState(false);
+  const [lupaError, setLupaError] = useState<string | null>(null);
+  const cargarDetalles = useCallback(async () => {
+    setLupaCargando(true); setLupaError(null);
+    try {
+      const [santiago, regiones, pk] = await Promise.all([
+        fetchSessionState('santiago', fecha),
+        fetchSessionState('regiones', fecha),
+        fetch(`/api/picking-pallets?date=${encodeURIComponent(fecha)}`)
+          .then(r => (r.ok ? r.json() : null)).catch(() => null) as Promise<{ data?: FilaPickingDetalle[] } | null>,
+      ]);
+      const porNombre = new Map(Object.entries(tiendas).map(([c, t]) => [norm(t.n ?? ''), c]));
+      setDetalles(detallesPorTienda({
+        santiago, regiones, picking: pk?.data ?? [], norm,
+        codDeNombre: n => TIENDAS_NACIONAL[n]?.cod ?? porNombre.get(norm(n)),
+      }));
+    } catch {
+      setLupaError('No se pudo leer Bodega. Prueba con Actualizar.');
+    } finally {
+      setLupaCargando(false);
+    }
+  }, [fecha, tiendas]);
+  useEffect(() => { if (lupaCod) void cargarDetalles(); }, [lupaCod, cargarDetalles]);
+  // Otro día, otros datos: lo leído para la fecha anterior no sirve.
+  useEffect(() => { setDetalles(null); }, [fecha]);
+
   const faseInfoV2 = useMemo(() => {
     const delDia = asignacionesV2[v2Fecha] ?? {};
     const asignadas = new Set(Object.values(delDia).flat().map(s => s.c));
@@ -3704,6 +3738,7 @@ export default function RutasScreen() {
             mapaAbierto={vista === 'nueva' ? mapaAbierto : undefined}
             onMapaAbierto={vista === 'nueva' ? setMapaAbierto : undefined}
             pesaje={vista === 'nueva' ? pesaje : undefined}
+            onVerDetalle={vista === 'nueva' ? setLupaCod : undefined}
             flotaSub={vista === 'nueva' ? flotaSub : undefined}
             onResumenFlota={vista === 'nueva' ? setResumenFlota : undefined}
             onResumenPlan={vista === 'nueva' ? setResumenPlan : undefined}
@@ -3944,6 +3979,18 @@ export default function RutasScreen() {
         fecha={fecha}
         zonasCfg={zonasCfg}
       />
+
+      {lupaCod && (
+        <DetalleTiendaPanel
+          cod={lupaCod}
+          nombre={tiendas[lupaCod]?.n}
+          detalle={detalles ? (detalles[lupaCod] ?? null) : undefined}
+          cargando={lupaCargando}
+          error={lupaError}
+          onCerrar={() => setLupaCod(null)}
+          onRecargar={() => void cargarDetalles()}
+        />
+      )}
 
       <ParadasAdicionales
         isOpen={paradasOpen}
