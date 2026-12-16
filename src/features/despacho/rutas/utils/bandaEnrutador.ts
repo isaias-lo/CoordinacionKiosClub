@@ -219,8 +219,10 @@ export function diaSemana(iso: string): string {
 }
 
 /** Las secciones de Flota, como las nombra la vista nueva. */
-export type SubFlota = 'gestionar' | 'vehiculos' | 'personal' | 'salidas';
+export type SubFlota = 'dia' | 'gestionar' | 'vehiculos' | 'personal' | 'salidas';
 export const SUBS_FLOTA: { id: SubFlota; texto: string }[] = [
+  // 16 dic 2026: los camiones se habilitan acá, con su conductor y pionetas. Ver CamionesDeHoy.
+  { id: 'dia',       texto: 'Camiones de hoy' },
   { id: 'gestionar', texto: 'Quién maneja' },
   { id: 'vehiculos', texto: 'Vehículos' },
   { id: 'personal',  texto: 'Personal' },
@@ -246,6 +248,12 @@ export function listaPatentes(ps: string[], max = 3): string {
 
 /** Flota: qué falta en la sección abierta. Lo que más importa es que nadie salga sin conductor. */
 export function bandaFlota(i: BandaFlotaInput): Banda {
+  if (i.sub === 'dia') {
+    return {
+      paso: null, accion: null, titular: 'Camiones de hoy',
+      subtitulo: 'Habilita cada camión y ponle conductor y pioneta: sin eso se puede cargar, pero no cerrar',
+    };
+  }
   if (i.sub === 'vehiculos') {
     return {
       paso: null, accion: null,

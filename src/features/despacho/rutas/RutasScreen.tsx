@@ -12,6 +12,13 @@ import { detalleTipo, type TipoDespacho } from './utils/despachoUnificado';
 import { pesajePorTienda, type PesajeTienda, type FilaPesaje } from './utils/pesajePicking';
 import { detallesPorTienda, type DetalleTienda, type FilaPickingDetalle } from './utils/detalleCarga';
 import { DetalleTiendaPanel } from './components/DetalleTiendaPanel';
+import CamionesDeHoy from './components/CamionesDeHoy';
+import { TripulacionEditor, useCatalogoPersonal } from './components/TripulacionCampos';
+import {
+  vacia as tripulacionVacia, parseTripulacion, mergeTripulacion, mismaTripulacion, conCampo, deCamion,
+  conTripulacion, faltantes, bloqueadas, avisoBloqueadas,
+  type TripulacionDia, type TableroTripulacion, type CampoTripulacion,
+} from './utils/tripulacion';
 import { TIENDAS as TIENDAS_NACIONAL } from '../regiones/data/tiendas';
 import { bandaTablero, bandaCongelados, bandaSegundaVuelta, bandaCalendario, FUENTES_CALENDARIO, type FuenteCalendario, bandaFlota, bandaPlan, SUBS_FLOTA, type SubFlota, type ResumenPlan, fechaCabecera, diaSemana, type Banda, type AccionBanda } from './utils/bandaEnrutador';
 import { useIsMobile } from './utils/useIsMobile';
@@ -254,7 +261,7 @@ export default function RutasScreen() {
   const [vista, setVista] = useVistaEnrutador();
   // [Vista nueva · Flota] La sección de Flota se elige en la banda, y «Quién maneja» le cuenta
   // a la banda qué rutas siguen sin conductor.
-  const [flotaSub, setFlotaSub] = useState<SubFlota>('gestionar');
+  const [flotaSub, setFlotaSub] = useState<SubFlota>('dia');
   // [Vista nueva · Calendario] Seco o Congelados se elige en la banda; el calendario que muestra
   // la pestaña le dice a la banda cuántas tiendas reparte el día que sale.
   const [calFuente, setCalFuente] = useState<FuenteCalendario>('despacho');
@@ -1405,6 +1412,69 @@ export default function RutasScreen() {
       serializarSeleccion(next), userId, fecha);
   };
 
+  // [Tripulación · 16 dic 2026] Conductor y pionetas de cada camión, por día y por tablero. Se
+  // ponen en Flota → Camiones de hoy (o desde la tarjeta del camión) y sin ellos no se cierra.
+  // Ver `utils/tripulacion.ts`. Se sincroniza entre equipos como la selección de camiones: lo
+  // remoto se JUNTA por camión (gana el cambio más nuevo) y, si lo mío tenía algo que el servidor
+  // no, se vuelve a escribir para que no lo revierta el próximo evento.
+  const [tripulacion, setTripulacion] = useState<TripulacionDia>(tripulacionVacia);
+  const tripRef = useRef<TripulacionDia>(tripulacionVacia());
+  useEffect(() => {
+    let vivo = true;
+    tripRef.current = tripulacionVacia();
+    setTripulacion(tripRef.current);
+    const aplicar = (estado: unknown) => {
+      if (!vivo) return;
+      const remota = parseTripulacion(estado);
+      const fusion = mergeTripulacion(tripRef.current, remota);
+      tripRef.current = fusion;
+      setTripulacion(fusion);
+      if (!mismaTripulacion(fusion, remota)) void pushSessionState('tripulacion', fusion, userId, fecha);
+    };
+    fetchSessionState('tripulacion', fecha).then(aplicar).catch(() => {});
+    const u = subscribeToSessionState('tripulacion', userId ?? '', aplicar, undefined, fecha);
+    return () => { vivo = false; u(); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fecha]);
+  const cambiarTripulacion = useCallback((tablero: TableroTripulacion, patente: string, campo: CampoTripulacion, valor: string) => {
+    const next = conCampo(tripRef.current, tablero, patente, campo, valor, Date.now());
+    tripRef.current = next;
+    setTripulacion(next);
+    void pushSessionState('tripulacion', next, userId, fecha);
+  }, [userId, fecha]);
+  /** El vehículo con la gente del día, o `null` y un aviso si le falta algo para cerrar. */
+  const conGenteParaCerrar = (tablero: TableroTripulacion, v: Vehiculo): Vehiculo | null => {
+    const t = deCamion(tripRef.current, tablero, v.p);
+    if (faltantes(t).length > 0) {
+      const aviso = avisoBloqueadas(bloqueadas([v.p], tripRef.current, tablero));
+      if (aviso) setErrors(prev => prev.includes(aviso) ? prev : [...prev, aviso]);
+      return null;
+    }
+    return conTripulacion(v, t);
+  };
+  const catalogoPersonal = useCatalogoPersonal();
+  const [tableroFlota, setTableroFlota] = useState<TableroTripulacion>('seco');
+  const [editandoGente, setEditandoGente] = useState<{ tablero: TableroTripulacion; patente: string } | null>(null);
+  const irAFlota = (t: TableroTripulacion) => { setTableroFlota(t); setFlotaSub('dia'); setModo('flota'); setCamionSeleccionado(null); };
+  // Isaias (16 dic): la gente se puede cambiar siempre, por si hay un problema con el chofer o un
+  // pioneta. Abierto, en su ventana; cerrado, en «Quién maneja», que edita la ruta ya guardada
+  // (rutas_despacho) — cambiar acá no tocaría un manifiesto ya emitido.
+  const camionCerrado = (t: TableroTripulacion, p: string) =>
+    t === 'seco' ? isCerrada(cerradasV1, p) : t === 'cong' ? isCerrada(cerradasCong, p) : false;
+  const editarGente = (t: TableroTripulacion, p: string) => {
+    if (camionCerrado(t, p)) { setFlotaSub('gestionar'); setModo('flota'); setCamionSeleccionado(null); return; }
+    setEditandoGente({ tablero: t, patente: p });
+  };
+  const tripulacionDe = (t: TableroTripulacion) => (patente: string) => deCamion(tripulacion, t, patente);
+  /** Del grupo, los que se pueden cerrar; el resto queda avisado en una sola línea. */
+  const cerrablesConGente = (tablero: TableroTripulacion, patentes: string[]): string[] => {
+    const b = bloqueadas(patentes, tripRef.current, tablero);
+    const aviso = avisoBloqueadas(b);
+    if (aviso) setErrors(prev => prev.includes(aviso) ? prev : [...prev, aviso]);
+    const fuera = new Set(b.map(x => x.patente));
+    return patentes.filter(p => !fuera.has(p));
+  };
+
   const pushCerradasCong = (next: Set<string>) => {
     const estado = { patentes: next, marcas: marcasCongRef.current };
     const json = firmaEstadoCierres(estado);
@@ -1862,7 +1932,9 @@ export default function RutasScreen() {
   function cerrarCamionV2(fecha: string, patente: string, lote?: { rutas: Ruta[]; cods: Set<string> }) {
     const stores = asignacionesV2[fecha]?.[patente] || [];
     if (!stores.length) return;
-    const vehicle = flota.find(v => v.p === patente);
+    const delCatalogo = flota.find(v => v.p === patente);
+    if (!delCatalogo) return;
+    const vehicle = conGenteParaCerrar('v2', delCatalogo);
     if (!vehicle) return;
     const conductor = vehicle.ch || '';
     const grupoPorCod = (cod: string): Grupo | undefined =>
@@ -1946,7 +2018,7 @@ export default function RutasScreen() {
     // es exactamente lo que se cerró: un manifiesto con todas las rutas y UNA escritura de
     // pendientes con la unión de los códigos.
     const lote = { rutas: [] as Ruta[], cods: new Set<string>() };
-    patentes.forEach(p => cerrarCamionV2(v2Fecha, p, lote));
+    cerrablesConGente('v2', patentes).forEach(p => cerrarCamionV2(v2Fecha, p, lote));
     setCerrarSelV2(new Set());
     if (lote.cods.size) void savePendientesV2(v2Fecha, [], lote.cods);
     if (lote.rutas.length) setManifiestoV2({ rutas: lote.rutas, fechaOrigen: v2Fecha });
@@ -1967,7 +2039,7 @@ export default function RutasScreen() {
       body: JSON.stringify({
         fecha, supervisor, totalTiendas, totalPallets, totalBultos, totalRutas, kmTotal,
         resumen: rutas.map(r => ({
-          patente: r.v.p, conductor: r._choferAsignado || r.v.ch,
+          patente: r.v.p, conductor: deCamion(tripRef.current, 'seco', r.v.p)?.ch || r._choferAsignado || r.v.ch,
           tiendas: r.ts.map(t => t.c), pallets: r.tp, bultos: r.tb,
         })),
       }),
@@ -1983,8 +2055,11 @@ export default function RutasScreen() {
   // desde las asignaciones crudas. Sin override, usa la ruta ya calculada de `results`.
   function cerrarCamionV1(patente: string, rutaOverride?: Ruta, skipPush = false) {
     if (isCerrada(cerradasV1Ref.current, patente)) return; // ya cerrado → idempotente, no re-escribir
-    const ruta = rutaOverride ?? results?.rutas.find(r => normPatente(r.v.p) === normPatente(patente));
-    if (!ruta || ruta.ts.length === 0) return;
+    const rutaBase = rutaOverride ?? results?.rutas.find(r => normPatente(r.v.p) === normPatente(patente));
+    if (!rutaBase || rutaBase.ts.length === 0) return;
+    const vConGente = conGenteParaCerrar('seco', rutaBase.v);
+    if (!vConGente) return;
+    const ruta: Ruta = { ...rutaBase, v: vConGente };
 
     const conductor = ruta._choferAsignado || ruta.v.ch || '';
     const empresa   = ruta.v.empresa || 'Luis Fica';
@@ -2074,7 +2149,9 @@ export default function RutasScreen() {
     if (isCerrada(cerradasCongRef.current, patente)) return;  // idempotente
     const stores = asignacionesCong[patente] || [];
     if (!stores.length) return;
-    const vehicle = flota.find(v => normPatente(v.p) === normPatente(patente));
+    const delCatalogo = flota.find(v => normPatente(v.p) === normPatente(patente));
+    if (!delCatalogo) return;
+    const vehicle = conGenteParaCerrar('cong', delCatalogo);
     if (!vehicle) return;
 
     // [Fondo/cola] Si alguien ordenó este camión a mano, su orden MANDA: recalcular acá borraría
@@ -2138,7 +2215,7 @@ export default function RutasScreen() {
   }
 
   const cerrarVariosCongelados = (patentes: string[]) => {
-    patentes.forEach(p => cerrarCamionCongelados(p, true));
+    cerrablesConGente('cong', patentes).forEach(p => cerrarCamionCongelados(p, true));
     pushCerradasCong(cerradasCongRef.current);
     setCerrarSelCong(new Set());
   };
@@ -2178,7 +2255,7 @@ export default function RutasScreen() {
   // Cierra todos los camiones seleccionados de una (cerrarCamionV1Board ya es idempotente; los que
   // no tienen tiendas o exceden capacidad simplemente no se cierran adentro).
   const cerrarVariosCamiones = (patentes: string[]) => {
-    patentes.forEach(p => cerrarCamionV1Board(p, true)); // skipPush: acumulan en el ref
+    cerrablesConGente('seco', patentes).forEach(p => cerrarCamionV1Board(p, true)); // skipPush: acumulan en el ref
     pushCerradasV1(cerradasV1Ref.current);               // un solo push con TODAS las cerradas
     setCerrarSel(new Set());
   };
@@ -2757,7 +2834,10 @@ export default function RutasScreen() {
   // [Despacho unificado, 15 dic 2026] La lupa de cada tienda: qué lleva, unidad por unidad (ver
   // `utils/detalleCarga.ts`). Se lee al abrirla, no en cada minuto: es el estado completo de Bodega
   // de los dos espejos y solo hace falta cuando alguien pregunta.
-  const [lupaCod, setLupaCod] = useState<string | null>(null);
+  // La fecha viaja con la tienda: en 2ª vuelta es la del día en que quedó pendiente, no la de hoy.
+  const [lupa, setLupa] = useState<{ cod: string; fecha: string } | null>(null);
+  const lupaCod = lupa?.cod ?? null;
+  const lupaFecha = lupa?.fecha ?? fecha;
   const [detalles, setDetalles] = useState<Record<string, DetalleTienda> | null>(null);
   const [lupaCargando, setLupaCargando] = useState(false);
   const [lupaError, setLupaError] = useState<string | null>(null);
@@ -2765,9 +2845,9 @@ export default function RutasScreen() {
     setLupaCargando(true); setLupaError(null);
     try {
       const [santiago, regiones, pk] = await Promise.all([
-        fetchSessionState('santiago', fecha),
-        fetchSessionState('regiones', fecha),
-        fetch(`/api/picking-pallets?date=${encodeURIComponent(fecha)}`)
+        fetchSessionState('santiago', lupaFecha),
+        fetchSessionState('regiones', lupaFecha),
+        fetch(`/api/picking-pallets?date=${encodeURIComponent(lupaFecha)}`)
           .then(r => (r.ok ? r.json() : null)).catch(() => null) as Promise<{ data?: FilaPickingDetalle[] } | null>,
       ]);
       const porNombre = new Map(Object.entries(tiendas).map(([c, t]) => [norm(t.n ?? ''), c]));
@@ -2780,10 +2860,10 @@ export default function RutasScreen() {
     } finally {
       setLupaCargando(false);
     }
-  }, [fecha, tiendas]);
+  }, [lupaFecha, tiendas]);
   useEffect(() => { if (lupaCod) void cargarDetalles(); }, [lupaCod, cargarDetalles]);
   // Otro día, otros datos: lo leído para la fecha anterior no sirve.
-  useEffect(() => { setDetalles(null); }, [fecha]);
+  useEffect(() => { setDetalles(null); }, [lupaFecha]);
 
   const faseInfoV2 = useMemo(() => {
     const delDia = asignacionesV2[v2Fecha] ?? {};
@@ -3070,6 +3150,12 @@ export default function RutasScreen() {
   // ── Save history ──────────────────────────────────────────────────
   async function handleGuardarHistorial(): Promise<boolean> {
     if (!results) { setHistorialStatus('warn'); setHistorialMsg('⚠️ No hay rutas calculadas.'); return false; }
+    // [Tripulación] Registrar el día cierra todos los camiones: ninguno sin su gente.
+    {
+      const pendientes = rutasNoCerradas(results.rutas, cerradasV1).map(r => r.v.p);
+      const aviso = avisoBloqueadas(bloqueadas(pendientes, tripRef.current, 'seco'));
+      if (aviso) { setHistorialStatus('warn'); setHistorialMsg(`⚠️ ${aviso}`); return false; }
+    }
 
     // Guard: tiendas armadas en Bodega (con carga) que NO quedaron en ninguna ruta se perderían del
     // registro EN SILENCIO (fue lo que pasó con 02SCL/05LP/30PHU/56PZA el 04/08 y de nuevo el 10/08
@@ -3118,7 +3204,7 @@ export default function RutasScreen() {
           fecha, supervisor, totalTiendas, totalPallets, totalBultos, totalRutas, kmTotal,
           resumen: results.rutas.map(r => ({
             patente:   r.v.p,
-            conductor: r._choferAsignado || r.v.ch,
+            conductor: deCamion(tripRef.current, 'seco', r.v.p)?.ch || r._choferAsignado || r.v.ch,
             tiendas:   r.ts.map(t => t.c),
             pallets:   r.tp,
             bultos:    r.tb,
@@ -3146,13 +3232,14 @@ export default function RutasScreen() {
 
     // 2. SECONDARY (fire-and-forget): actualiza conductor/ruta en despacho_rm y picking_pallets
     const routingUpdates = rutasReg.flatMap((ruta, ri) => {
-      const conductor = ruta._choferAsignado || ruta.v.ch || '';
+      const gente     = deCamion(tripRef.current, 'seco', ruta.v.p);
+      const conductor = gente?.ch || ruta._choferAsignado || ruta.v.ch || '';
       const patente   = ruta.v.p;
       const empresa   = ruta.v.empresa || 'Luis Fica';
       const rutaNum   = String(ri + 1);
       const vuelta    = ruta.v.tlbd ? 2 : 1;
-      const pioneta_1 = ruta.v.p1 ?? null;
-      const pioneta_2 = ruta.v.p2 ?? null;
+      const pioneta_1 = gente?.p1 || ruta.v.p1 || null;
+      const pioneta_2 = gente?.p2 || ruta.v.p2 || null;
       return ruta.ts.map(ts => ({ cod: ts.c, conductor, patente, transporte: empresa, ruta: rutaNum, supervisor, vuelta, pioneta_1, pioneta_2 }));
     });
     // #9: separar por grupo → RM/Costa a despacho_rm, Regiones a despacho_regiones
@@ -3193,7 +3280,7 @@ export default function RutasScreen() {
       fechaLeg,
       supervisor,
       r.v.p,
-      r._choferAsignado || r.v.ch || '',
+      deCamion(tripRef.current, 'seco', r.v.p)?.ch || r._choferAsignado || r.v.ch || '',
       r.v.tlbd ? '2' : '1',
       r.ts.length,
       r.tp,
@@ -3738,7 +3825,29 @@ export default function RutasScreen() {
             mapaAbierto={vista === 'nueva' ? mapaAbierto : undefined}
             onMapaAbierto={vista === 'nueva' ? setMapaAbierto : undefined}
             pesaje={vista === 'nueva' ? pesaje : undefined}
-            onVerDetalle={vista === 'nueva' ? setLupaCod : undefined}
+            onVerDetalle={vista === 'nueva' ? (c: string) => setLupa({ cod: c, fecha }) : undefined}
+            tripulacionDe={(t, p) => deCamion(tripulacion, t, p)}
+            onEditarTripulacion={editarGente}
+            onIrAFlota={irAFlota}
+            panelCamionesDeHoy={vista === 'nueva' ? (
+              <CamionesDeHoy
+                flota={flota}
+                tablero={tableroFlota} onTablero={setTableroFlota}
+                habilitado={(t, v) => t === 'seco' ? (selSeco ? selSeco.has(v.p) : v.on)
+                  : t === 'cong' ? (selCong ? selCong.has(v.p) : v.on) : v.on}
+                onAlternar={(t, v) => {
+                  if (t === 'seco') toggleSeleccion('seco')(v.p);
+                  else if (t === 'cong') toggleSeleccion('congelados')(v.p);
+                  else handleToggleFlota(flota.findIndex(x => x.p === v.p));
+                }}
+                tripulacion={tripulacion}
+                onCambio={cambiarTripulacion}
+                tiendasDe={(t, p) => (t === 'seco' ? manualAsignaciones[p] : t === 'cong' ? asignacionesCong[p] : asignacionesV2[v2Fecha]?.[p])?.length ?? 0}
+                cerradoDe={camionCerrado}
+                onIrAQuienManeja={() => setFlotaSub('gestionar')}
+                catalogo={catalogoPersonal}
+              />
+            ) : undefined}
             flotaSub={vista === 'nueva' ? flotaSub : undefined}
             onResumenFlota={vista === 'nueva' ? setResumenFlota : undefined}
             onResumenPlan={vista === 'nueva' ? setResumenPlan : undefined}
@@ -3871,6 +3980,11 @@ export default function RutasScreen() {
                       onToggleFlota={handleToggleFlota}
                       hideCalcular={true}
                       scrollContainerRef={v2ScrollRef}
+                      // [16 dic 2026] Lupa también acá: lo que lleva la tienda, del día en que quedó.
+                      onVerDetalle={vista === 'nueva' && v2Fecha ? (c: string) => setLupa({ cod: c, fecha: v2Fecha }) : undefined}
+                      tripulacionDe={tripulacionDe('v2')}
+                      onEditarTripulacion={p => editarGente('v2', p)}
+                      onIrAFlota={vista === 'nueva' ? () => irAFlota('v2') : undefined}
                     />
                   </>
                 )}
@@ -3980,6 +4094,16 @@ export default function RutasScreen() {
         zonasCfg={zonasCfg}
       />
 
+      {editandoGente && (
+        <TripulacionEditor
+          patente={editandoGente.patente}
+          valor={deCamion(tripulacion, editandoGente.tablero, editandoGente.patente)}
+          catalogo={catalogoPersonal}
+          onCambio={(c, v) => cambiarTripulacion(editandoGente.tablero, editandoGente.patente, c, v)}
+          onCerrar={() => setEditandoGente(null)}
+        />
+      )}
+
       {lupaCod && (
         <DetalleTiendaPanel
           cod={lupaCod}
@@ -3987,7 +4111,7 @@ export default function RutasScreen() {
           detalle={detalles ? (detalles[lupaCod] ?? null) : undefined}
           cargando={lupaCargando}
           error={lupaError}
-          onCerrar={() => setLupaCod(null)}
+          onCerrar={() => setLupa(null)}
           onRecargar={() => void cargarDetalles()}
         />
       )}
