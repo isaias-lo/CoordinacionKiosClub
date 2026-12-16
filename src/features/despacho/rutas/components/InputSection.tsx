@@ -1,6 +1,7 @@
 'use client';
 import type { PesajeTienda } from '../utils/pesajePicking';
-import { useState, useRef, useEffect } from 'react';
+import type { TableroTripulacion, Tripulacion } from '../utils/tripulacion';
+import { useState, useRef, useEffect, type ReactNode } from 'react';
 import { Target, Truck, Users, ClipboardList, RotateCcw, Send, CalendarDays, Map as MapIcon, Flag, Snowflake, Radio } from 'lucide-react';
 type LIcon = React.ComponentType<{ size?: number; color?: string; strokeWidth?: number }>;
 import ManualMode     from './ManualMode';
@@ -137,6 +138,13 @@ interface Props {
   pesaje?: Record<string, PesajeTienda>;
   /** [Despacho unificado] Abre la lupa de una tienda (lo que lleva). Solo tablero Seco. */
   onVerDetalle?: (cod: string) => void;
+  /** [Tripulación · 16 dic 2026] Gente del día por tablero, abrir su ventana, e ir a Flota a
+   *  habilitar camiones. Ver `utils/tripulacion.ts` y `CamionesDeHoy.tsx`. */
+  tripulacionDe?: (tablero: TableroTripulacion, patente: string) => Tripulacion | undefined;
+  onEditarTripulacion?: (tablero: TableroTripulacion, patente: string) => void;
+  onIrAFlota?: (tablero: TableroTripulacion) => void;
+  /** [Vista nueva · Flota] El contenido de «Camiones de hoy». */
+  panelCamionesDeHoy?: ReactNode;
   /** [Vista nueva] Sin la fila de pestañas y botones: la dibuja `MarcoEnrutador` arriba, y la fase
    *  la muestra su banda (por eso tampoco va el indicador dentro del tablero). */
   sinBarra?: boolean;
@@ -204,6 +212,10 @@ export default function InputSection({
   onMapaAbierto,
   pesaje,
   onVerDetalle,
+  tripulacionDe,
+  onEditarTripulacion,
+  onIrAFlota,
+  panelCamionesDeHoy,
   sinBarra = false,
   flotaSub,
   onResumenFlota,
@@ -218,6 +230,11 @@ export default function InputSection({
   const faseCongVista = sinBarra ? undefined : faseCong;
   const [flotaSubTabPropio, setFlotaSubTab] = useState<SubFlota>('gestionar');
   const flotaSubTab = flotaSub ?? flotaSubTabPropio;
+  const gente = (t: TableroTripulacion) => ({
+    tripulacionDe: tripulacionDe ? (p: string) => tripulacionDe(t, p) : undefined,
+    onEditarTripulacion: onEditarTripulacion ? (p: string) => onEditarTripulacion(t, p) : undefined,
+    onIrAFlota: onIrAFlota && sinBarra ? () => onIrAFlota(t) : undefined,
+  });
   // Fuente del calendario del tab CALENDARIO: Central (Seco) por defecto, o Congelados.
   const [calSourcePropio, setCalSource] = useState<FuenteCalendario>('despacho');
   const calSource = calFuente ?? calSourcePropio;
@@ -419,7 +436,9 @@ export default function InputSection({
         </button>
       </div>}
       <div className="flex-1 overflow-y-auto">
-        {sinBarra && flotaSubTab !== 'gestionar' ? (
+        {sinBarra && flotaSubTab === 'dia' ? (
+          <div className="p-3 md:p-4 bg-kbg min-h-full">{panelCamionesDeHoy}</div>
+        ) : sinBarra && flotaSubTab !== 'gestionar' ? (
           // Vista nueva: las otras tres subsecciones van sobre el mismo fondo gris y con el mismo
           // margen que «Quién maneja», cada una con sus tarjetas del diseño A.
           <div className="p-3 md:p-4 bg-kbg min-h-full flex flex-col">
@@ -529,7 +548,7 @@ export default function InputSection({
                 onToggleCerrarSel={onToggleCerrarSelCong}
                 onCerrarVarios={onCerrarVariosCong}
                 esCerrada={esCerradaCong}
-                zonasCfg={zonasCfg} />
+                zonasCfg={zonasCfg} {...gente('cong')} />
             </div>
           </div>
         ) : rightPanelContent ? (
@@ -548,7 +567,7 @@ export default function InputSection({
                   cerrarSel={cerrarSel} onToggleCerrarSel={onToggleCerrarSel} onCerrarVarios={onCerrarVarios} esCerrada={esCerrada}
                   zonasCfg={zonasCfg}
                   onAsignar={onAsignar} onReasignarTodo={onReasignarTodo} iaLoading={iaLoading} onToggleFlota={onToggleFlota} ordenActivacion={ordenActivacion} onCerrarCamion={onCerrarCamion} onVerManifiesto={onVerManifiesto} onReabrirCamion={onReabrirCamion} hideCalcular
-                  terminadas={terminadas} pesaje={pesaje} onVerDetalle={onVerDetalle} />
+                  terminadas={terminadas} pesaje={pesaje} onVerDetalle={onVerDetalle} {...gente('seco')} />
               </div>
             )}
             {modo === 'man' && (
@@ -670,7 +689,7 @@ export default function InputSection({
               onToggleCerrarSel={onToggleCerrarSelCong}
               onCerrarVarios={onCerrarVariosCong}
               esCerrada={esCerradaCong}
-              zonasCfg={zonasCfg} />
+              zonasCfg={zonasCfg} {...gente('cong')} />
           </div>
         </div>
       ) : rightPanelContent ? (
@@ -722,6 +741,7 @@ export default function InputSection({
                 terminadas={terminadas}
                 pesaje={pesaje}
                 onVerDetalle={onVerDetalle}
+                {...gente('seco')}
               />
             </div>
           )}

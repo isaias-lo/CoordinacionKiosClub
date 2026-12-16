@@ -26,6 +26,7 @@ import type { FaseInfo } from '../utils/faseEnrutador';
 import { estadoDeCarga, acomodarSegunRuta, moverEnLista, textoEstadoCarga } from '../utils/ordenCarga';
 import { estadoCamion } from '../utils/estadoCamion';
 import { palletsVisibles, type PesajeTienda } from '../utils/pesajePicking';
+import { faltantes, textoFaltan, textoTripulacion, type Tripulacion } from '../utils/tripulacion';
 
 interface StoreTag { c: string; p: number; b: number; }
 
@@ -137,6 +138,14 @@ interface Props {
   /** [Despacho unificado, 15 dic 2026] Abre la lupa con lo que lleva la tienda (pallets por tipo,
    *  bultos con su producto, web, chocolates). Sin esto no se dibuja la lupa. */
   onVerDetalle?: (cod: string) => void;
+  /** [Tripulación · 16 dic 2026] Conductor y pionetas del día de cada camión. Con esto la tarjeta
+   *  los muestra y, si falta lo obligatorio, el botón de cerrar lleva a completarlos en vez de
+   *  cerrar. Ver `utils/tripulacion.ts`. */
+  tripulacionDe?: (patente: string) => Tripulacion | undefined;
+  onEditarTripulacion?: (patente: string) => void;
+  /** [Vista A] Los camiones se habilitan en Flota: en vez de «+ Sumar camión», un botón que lleva
+   *  allá. Sin esto queda la tira de siempre. */
+  onIrAFlota?: () => void;
 }
 
 function estimarKm(stores: StoreTag[], gps: Record<string, number[]>, cd: number[]): number {
@@ -221,6 +230,9 @@ export default function ManualDispatch({
   terminadas,
   pesaje,
   onVerDetalle,
+  tripulacionDe,
+  onEditarTripulacion,
+  onIrAFlota,
   vistaA = false,
   frio = false,
   vuelta,
@@ -1026,7 +1038,14 @@ export default function ManualDispatch({
             {tiendasConsol > 0 ? ` · ${tiendasConsol} a Regiones sin ruta` : ''}
           </span>
           <div className="flex-1" />
-          {onToggleFlota && flota.length > 0 && (
+          {onIrAFlota ? (
+            // [16 dic 2026] Isaias: los camiones se suman en Flota, donde además se les pone la
+            // gente. Acá solo se lleva allá.
+            <button type="button" onClick={onIrAFlota}
+              className="min-h-[36px] px-3 rounded-[10px] border border-black/[0.14] bg-white text-apoyo font-semibold text-knavy hover:border-knavy/40 transition-colors">
+              Habilitar {furgon ? 'furgones' : 'camiones'} en Flota
+            </button>
+          ) : onToggleFlota && flota.length > 0 && (
             <button type="button" onClick={() => setVerActivos(v => !v)} aria-expanded={verActivos}
               className="min-h-[36px] px-3 rounded-[10px] border border-black/[0.14] bg-white text-apoyo font-semibold text-knavy hover:border-knavy/40 transition-colors">
               {verActivos ? 'Listo' : `+ Sumar ${vehiculo}`}
@@ -1034,7 +1053,7 @@ export default function ManualDispatch({
           )}
         </div>
       )}
-      {onToggleFlota && flota.length > 0 && (!A || verActivos) && (
+      {onToggleFlota && flota.length > 0 && (!A || (verActivos && !onIrAFlota)) && (
         <div className="rounded-[14px] border border-black/[0.09] bg-white px-3 py-2.5">
           <div className="flex items-center gap-2 mb-2">
             <Truck size={13} className="text-kmuted" aria-hidden="true" />
@@ -1141,7 +1160,9 @@ export default function ManualDispatch({
           // referencia, no una ley física — un pallet chico va encima de otro y entra. Ver
           // utils/sobreCapacidad.
           const exceso = excesoDe(m.tp, m.cap);
-          const puedeCerrar = !!onCerrarCamion && stores.length > 0 && !cerrado;
+          // [Tripulación] Lo que le falta para poder cerrar («Falta conductor»), o null.
+          const faltaGente = tripulacionDe && !cerrado ? textoFaltan(faltantes(tripulacionDe(v.p))) : null;
+          const puedeCerrar = !!onCerrarCamion && stores.length > 0 && !cerrado && !faltaGente;
           // Vehículo de prueba: se marca, no se esconde ni se bloquea (ver utils/vehiculoPrueba).
           const esPrueba = esVehiculoDePrueba(v.p, v.empresa);
           // El cartel tiene que hablar del MISMO criterio que decide qué se ve acá. Con selección
@@ -1266,6 +1287,33 @@ export default function ManualDispatch({
                   );
                 })()}
               </div>
+
+              {/* ── Tripulación del día. Sin lo obligatorio no se cierra (ver utils/tripulacion.ts). ── */}
+              {tripulacionDe && !fueraDeEsteTablero && (() => {
+                const gente = tripulacionDe(v.p);
+                const falta = textoFaltan(faltantes(gente));
+                const texto = textoTripulacion(gente);
+                return (
+                  <div className={A ? 'px-3.5 pb-2' : 'px-2.5 py-1 border-b border-black/[0.06]'}>
+                    <button type="button"
+                      // Cerrado también: un chofer que se enferma después de cerrar se cambia en
+                      // «Quién maneja», sobre la ruta ya guardada. Quien abre decide adónde llevar.
+                      onClick={e => { e.stopPropagation(); onEditarTripulacion?.(v.p); }}
+                      onMouseDown={e => e.stopPropagation()}
+                      disabled={!onEditarTripulacion}
+                      className={`w-full text-left rounded-[10px] px-2.5 py-1.5 min-h-[36px] flex items-center gap-2 text-apoyo ${
+                        falta && !cerrado ? 'bg-amber-50 border border-dashed border-amber-400 text-amber-800 hover:border-amber-600'
+                        : 'bg-kbg text-ktext2 border border-transparent hover:border-black/[0.12]'}`}>
+                      <span className="text-[13px]" aria-hidden="true">👤</span>
+                      <span className="flex-1 min-w-0 truncate">
+                        {texto || <span className="text-kmuted">Sin conductor ni pionetas</span>}
+                      </span>
+                      {falta && !cerrado && <span className="font-bold whitespace-nowrap">{falta}</span>}
+                      {!falta && onEditarTripulacion && <span className="text-kmuted text-rotulo tracking-normal whitespace-nowrap">{cerrado ? 'Cambiar en Quién maneja' : 'Cambiar'}</span>}
+                    </button>
+                  </div>
+                );
+              })()}
 
               {/* ── Métricas: carga + km (compacto) ── */}
               <div className={A ? 'px-3.5 pb-2.5 space-y-1.5' : 'px-2.5 py-1.5 border-b border-black/[0.06] space-y-1'}>
@@ -1474,6 +1522,8 @@ export default function ManualDispatch({
                     onClick={e => {
                       e.stopPropagation();
                       if (cerrado) { onVerManifiesto?.(v.p); return; }
+                      // Sin conductor o pioneta no se cierra: el botón lleva a ponerlos.
+                      if (faltaGente) { onEditarTripulacion?.(v.p); return; }
                       // Sobre capacidad se pregunta, con los números reales y aclarando que el
                       // conteo no se toca — que es justo la duda de quien cierra.
                       if (exceso && !confirm(confirmacionSobreCapacidad(v.p, exceso))) return;
@@ -1483,10 +1533,11 @@ export default function ManualDispatch({
                     title={cerrado ? (onVerManifiesto ? 'Abrir su manifiesto para verlo o imprimirlo' : undefined) : exceso ? `Lleva ${exceso.pallets} y caben ${exceso.capacidad}. Se registra tal cual.` : undefined}
                     className={`flex-1 min-w-0 ${A ? 'min-h-[44px] text-apoyo' : 'h-[38px] text-[12px]'} rounded-[10px] font-bold flex items-center justify-center gap-1.5 transition-all ${
                       cerrado ? `bg-green-50 text-green-700 border-[1.5px] border-green-500/40 ${onVerManifiesto ? 'hover:bg-green-100 active:scale-[0.98]' : 'cursor-default'}`
+                      : faltaGente ? 'bg-white text-amber-800 border-[1.5px] border-dashed border-amber-400 active:scale-[0.98]'
                       : exceso ? 'bg-amber-500 text-white active:scale-[0.98]'
                       : `${furgon ? 'bg-[#0E7490]' : deVuelta ? 'bg-[#5B21B6]' : 'bg-knavy'} text-white active:scale-[0.98]`}`}
                   >
-                    {cerrado ? (onVerManifiesto ? '✓ Cerrado · ver manifiesto' : '✓ Cerrado') : furgon && !exceso ? 'Cerrar furgón y manifiesto' : textoBotonCerrar(!!exceso)}
+                    {cerrado ? (onVerManifiesto ? '✓ Cerrado · ver manifiesto' : '✓ Cerrado') : faltaGente ? `${faltaGente} para cerrar` : furgon && !exceso ? 'Cerrar furgón y manifiesto' : textoBotonCerrar(!!exceso)}
                   </button>
                   {/* Reabrir: secundario y al lado, no en lugar de «ver manifiesto». Lo de un camión
                       cerrado que más se usa es mirar su manifiesto; reabrir es la excepción. */}
