@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   faltantes, textoFaltan, textoTripulacion, conTripulacion, conCampo, deCamion, parseTripulacion,
-  mergeTripulacion, mismaTripulacion, bloqueadas, avisoBloqueadas, vacia, OBLIGATORIOS,
+  mergeTripulacion, mismaTripulacion, vacia, pendientesDeTripulacion, rangoPendientes, tituloPendientes, OBLIGATORIOS,
 } from '../tripulacion';
 import type { Vehiculo } from '../../data/flota';
 
@@ -70,13 +70,37 @@ describe('parse y merge', () => {
   });
 });
 
-describe('bloqueadas', () => {
-  it('lista solo las incompletas y arma el aviso', () => {
-    const d = conCampo(conCampo(vacia(), 'seco', 'A', 'ch', 'Juan', 1), 'seco', 'A', 'p1', 'Ana', 2);
-    const b = bloqueadas(['A', 'B'], d, 'seco');
-    expect(b).toEqual([{ patente: 'B', falta: ['ch', 'p1'] }]);
-    expect(avisoBloqueadas(b)).toBe('No se cerró B (falta conductor y pioneta 1). Complétalo con conductor y pionetas para poder cerrar.');
-    expect(avisoBloqueadas([])).toBeNull();
-    expect(avisoBloqueadas(bloqueadas(['X', 'Y'], d, 'seco'))).toMatch(/^No se cerró X \(falta conductor y pioneta 1\) ni Y/);
+describe('pendientesDeTripulacion', () => {
+  it('el rango va de 14 días atrás a ayer, nunca antes del 16 dic', () => {
+    expect(rangoPendientes('2026-12-17')).toEqual({ desde: '2026-12-16', hasta: '2026-12-16' });
+    expect(rangoPendientes('2027-01-10')).toEqual({ desde: '2026-12-27', hasta: '2027-01-09' });
+  });
+
+  it('junta por día lo que quedó sin conductor o pioneta 1; hoy y lo completo no avisan', () => {
+    const d = pendientesDeTripulacion([
+      { fecha: '2026-12-16', patente: 'rgzj70', chofer: 'Sin asignar', pioneta_1: null },
+      { fecha: '2026-12-16', patente: 'TYKK42', chofer: 'Manuel', pioneta_1: '' },
+      { fecha: '2026-12-16', patente: 'RWVD46', chofer: 'Ana', pioneta_1: 'Luis', pioneta_2: null },
+      { fecha: '2026-12-17', patente: 'TYKK42', chofer: 'Manuel', pioneta_1: null },
+      { fecha: '2026-12-18', patente: 'HOY', chofer: null },
+      { fecha: '2026-12-15', patente: 'VIEJO', chofer: null },
+    ], '2026-12-18');
+    expect(d).toEqual([
+      { fecha: '2026-12-17', camiones: [{ patente: 'TYKK42', falta: ['p1'] }] },
+      { fecha: '2026-12-16', camiones: [
+        { patente: 'RGZJ70', falta: ['ch', 'p1'] },
+        { patente: 'TYKK42', falta: ['p1'] },
+      ] },
+    ]);
+    expect(tituloPendientes(d)).toBe('Falta conductor o pioneta en 3 camiones de 2 días');
+    expect(tituloPendientes([d[0]])).toBe('Falta conductor o pioneta en 1 camión del 17/12');
+  });
+
+  it('un camión con dos rutas el mismo día sale una vez, con todo lo que le falta', () => {
+    const d = pendientesDeTripulacion([
+      { fecha: '2026-12-16', patente: 'A', chofer: 'X', pioneta_1: null },
+      { fecha: '2026-12-16', patente: 'A', chofer: null, pioneta_1: 'Y' },
+    ], '2026-12-17');
+    expect(d[0].camiones).toEqual([{ patente: 'A', falta: ['ch', 'p1'] }]);
   });
 });

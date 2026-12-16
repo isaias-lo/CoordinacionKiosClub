@@ -3,6 +3,7 @@ import { verifyAuth } from '@/lib/apiAuth';
 import { google } from 'googleapis';
 import { supabaseServer } from '@/lib/supabaseServer';
 import { fechaChile } from '@/lib/fechaChile';
+import { pendientesDeTripulacion, rangoPendientes } from '@/features/despacho/rutas/utils/tripulacion';
 
 const SPREADSHEET_ID = process.env.GOOGLE_SPREADSHEET_ID ?? '16UHW1UoeX1egZ5WK2CzbaVYy6_INyIqTY3cxdkySuHU';
 
@@ -22,6 +23,21 @@ function isoToFecha(iso: string): string {
 export async function GET(request: NextRequest) {
   if (!await verifyAuth(request))
     return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
+  // ?pendientes=1 → el recordatorio del día siguiente: rutas de días anteriores que quedaron sin
+  // conductor o pioneta 1 (ver pendientesDeTripulacion). El día lo pone el servidor en hora Chile.
+  if (request.nextUrl.searchParams.get('pendientes')) {
+    const hoy = fechaChile();
+    const { desde, hasta } = rangoPendientes(hoy);
+    if (hasta < desde) return NextResponse.json({ dias: [] });
+    const { data, error } = await supabaseServer()
+      .from('rutas_despacho')
+      .select('id, fecha, patente, chofer, pioneta_1, pioneta_2')
+      .gte('fecha', desde)
+      .lte('fecha', hasta)
+      .limit(1000);
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ dias: pendientesDeTripulacion(data ?? [], hoy) });
+  }
   const fecha = request.nextUrl.searchParams.get('fecha') ?? fechaChile();
   const { data, error } = await supabaseServer()
     .from('rutas_despacho')

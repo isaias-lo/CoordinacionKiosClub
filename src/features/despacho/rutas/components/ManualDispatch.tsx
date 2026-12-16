@@ -1160,9 +1160,9 @@ export default function ManualDispatch({
           // referencia, no una ley física — un pallet chico va encima de otro y entra. Ver
           // utils/sobreCapacidad.
           const exceso = excesoDe(m.tp, m.cap);
-          // [Tripulación] Lo que le falta para poder cerrar («Falta conductor»), o null.
-          const faltaGente = tripulacionDe && !cerrado ? textoFaltan(faltantes(tripulacionDe(v.p))) : null;
-          const puedeCerrar = !!onCerrarCamion && stores.length > 0 && !cerrado && !faltaGente;
+          // [Tripulación] La gente ya no bloquea el cierre (Isaias, 16 dic): se asigna a la mañana
+          // siguiente y lo que falte sale en la campana. Ver utils/tripulacion.ts.
+          const puedeCerrar = !!onCerrarCamion && stores.length > 0 && !cerrado;
           // Vehículo de prueba: se marca, no se esconde ni se bloquea (ver utils/vehiculoPrueba).
           const esPrueba = esVehiculoDePrueba(v.p, v.empresa);
           // El cartel tiene que hablar del MISMO criterio que decide qué se ve acá. Con selección
@@ -1288,7 +1288,7 @@ export default function ManualDispatch({
                 })()}
               </div>
 
-              {/* ── Tripulación del día. Sin lo obligatorio no se cierra (ver utils/tripulacion.ts). ── */}
+              {/* ── Tripulación del día. Lo que falte no bloquea: se avisa al día siguiente (utils/tripulacion.ts). ── */}
               {tripulacionDe && !fueraDeEsteTablero && (() => {
                 const gente = tripulacionDe(v.p);
                 const falta = textoFaltan(faltantes(gente));
@@ -1522,8 +1522,6 @@ export default function ManualDispatch({
                     onClick={e => {
                       e.stopPropagation();
                       if (cerrado) { onVerManifiesto?.(v.p); return; }
-                      // Sin conductor o pioneta no se cierra: el botón lleva a ponerlos.
-                      if (faltaGente) { onEditarTripulacion?.(v.p); return; }
                       // Sobre capacidad se pregunta, con los números reales y aclarando que el
                       // conteo no se toca — que es justo la duda de quien cierra.
                       if (exceso && !confirm(confirmacionSobreCapacidad(v.p, exceso))) return;
@@ -1533,11 +1531,10 @@ export default function ManualDispatch({
                     title={cerrado ? (onVerManifiesto ? 'Abrir su manifiesto para verlo o imprimirlo' : undefined) : exceso ? `Lleva ${exceso.pallets} y caben ${exceso.capacidad}. Se registra tal cual.` : undefined}
                     className={`flex-1 min-w-0 ${A ? 'min-h-[44px] text-apoyo' : 'h-[38px] text-[12px]'} rounded-[10px] font-bold flex items-center justify-center gap-1.5 transition-all ${
                       cerrado ? `bg-green-50 text-green-700 border-[1.5px] border-green-500/40 ${onVerManifiesto ? 'hover:bg-green-100 active:scale-[0.98]' : 'cursor-default'}`
-                      : faltaGente ? 'bg-white text-amber-800 border-[1.5px] border-dashed border-amber-400 active:scale-[0.98]'
                       : exceso ? 'bg-amber-500 text-white active:scale-[0.98]'
                       : `${furgon ? 'bg-[#0E7490]' : deVuelta ? 'bg-[#5B21B6]' : 'bg-knavy'} text-white active:scale-[0.98]`}`}
                   >
-                    {cerrado ? (onVerManifiesto ? '✓ Cerrado · ver manifiesto' : '✓ Cerrado') : faltaGente ? `${faltaGente} para cerrar` : furgon && !exceso ? 'Cerrar furgón y manifiesto' : textoBotonCerrar(!!exceso)}
+                    {cerrado ? (onVerManifiesto ? '✓ Cerrado · ver manifiesto' : '✓ Cerrado') : furgon && !exceso ? 'Cerrar furgón y manifiesto' : textoBotonCerrar(!!exceso)}
                   </button>
                   {/* Reabrir: secundario y al lado, no en lugar de «ver manifiesto». Lo de un camión
                       cerrado que más se usa es mirar su manifiesto; reabrir es la excepción. */}
