@@ -613,12 +613,14 @@ function DensityToggle({ value, onChange }: { value: Density; onChange: (d: Dens
 /** Lo que la vista nueva del Enrutador dice en su banda. `rutas: null` mientras cargan. */
 export interface ResumenControlFlota { rutas: number | null; sinConductor: string[] }
 
-export function ControlFlotaPanel({ onResumen, vistaA = false }: {
+export function ControlFlotaPanel({ onResumen, vistaA = false, fechaInicial }: {
   onResumen?: (r: ResumenControlFlota) => void;
+  /** Día con que abre (el recordatorio de gente pendiente lleva al día que falta). */
+  fechaInicial?: string;
   /** [Vista nueva del Enrutador] «Quién maneja» como tabla (diseño A). Mismo guardado. */
   vistaA?: boolean;
 } = {}) {
-  const [fecha,        setFecha]       = useState(() => fechaChile());
+  const [fecha,        setFecha]       = useState(() => fechaInicial ?? fechaChile());
   const [rutas,        setRutas]       = useState<Ruta[]>([]);
   const [pionetas,     setPionetas]    = useState<Pioneta[]>([]);
   const [conductores,  setConductores] = useState<Conductor[]>([]);

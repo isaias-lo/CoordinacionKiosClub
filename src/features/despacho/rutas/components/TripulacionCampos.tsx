@@ -118,7 +118,7 @@ export function TripulacionEditor({ patente, valor, catalogo, onCambio, onCerrar
           <div className="flex-1 min-w-0">
             <div className="font-mono font-bold text-[20px] text-ktext">{patente}</div>
             <div className={`text-apoyo mt-0.5 ${falta ? 'text-amber-700 font-semibold' : 'text-kmuted'}`}>
-              {falta ? `${falta}. Sin eso se puede cargar, pero no cerrar.` : 'Listo para cerrar.'}
+              {falta ? `${falta}. Se puede cerrar igual; si queda sin completar, mañana sale el aviso.` : 'Completo.'}
             </div>
           </div>
           <button type="button" onClick={cerrar} aria-label="Cerrar"

@@ -124,8 +124,9 @@ export function DetalleTiendaPanel({ cod, nombre, detalle, cargando, error, onCe
               <h3 className="text-rotulo font-bold uppercase text-kmuted">En Picking, todavía sin guardar en Bodega · {sinGuardar.length}</h3>
               <ul className="mt-1.5 flex flex-col gap-1">
                 {sinGuardar.map((s, i) => (
-                  <li key={i} className="text-apoyo text-ktext2">
-                    <span className="font-semibold">{s.texto}</span>{s.contenido ? ` · ${s.contenido}` : ''}
+                  <li key={i} className="text-apoyo text-ktext2 flex gap-2">
+                    <span className="flex-1 min-w-0"><span className="font-semibold">{s.texto}</span>{s.contenido ? ` · ${s.contenido}` : ''}</span>
+                    {s.peso ? <span className="font-bold whitespace-nowrap">{kg(s.peso)}</span> : null}
                   </li>
                 ))}
               </ul>

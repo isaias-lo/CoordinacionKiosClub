@@ -10,13 +10,13 @@ import MarcoEnrutador, { AccionMenu } from './components/MarcoEnrutador';
 import { useVistaEnrutador } from './utils/vistaEnrutador';
 import { detalleTipo, type TipoDespacho } from './utils/despachoUnificado';
 import { pesajePorTienda, type PesajeTienda, type FilaPesaje } from './utils/pesajePicking';
-import { detallesPorTienda, type DetalleTienda, type FilaPickingDetalle } from './utils/detalleCarga';
+import { detallesPorTienda, type DetalleTienda, type FilaPickingDetalle, type FilaRegistroDetalle } from './utils/detalleCarga';
 import { DetalleTiendaPanel } from './components/DetalleTiendaPanel';
 import CamionesDeHoy from './components/CamionesDeHoy';
 import { TripulacionEditor, useCatalogoPersonal } from './components/TripulacionCampos';
 import {
   vacia as tripulacionVacia, parseTripulacion, mergeTripulacion, mismaTripulacion, conCampo, deCamion,
-  conTripulacion, faltantes, bloqueadas, avisoBloqueadas,
+  conTripulacion, tituloPendientes, type DiaPendiente,
   type TripulacionDia, type TableroTripulacion, type CampoTripulacion,
 } from './utils/tripulacion';
 import { TIENDAS as TIENDAS_NACIONAL } from '../regiones/data/tiendas';
@@ -1442,19 +1442,29 @@ export default function RutasScreen() {
     setTripulacion(next);
     void pushSessionState('tripulacion', next, userId, fecha);
   }, [userId, fecha]);
-  /** El vehículo con la gente del día, o `null` y un aviso si le falta algo para cerrar. */
-  const conGenteParaCerrar = (tablero: TableroTripulacion, v: Vehiculo): Vehiculo | null => {
-    const t = deCamion(tripRef.current, tablero, v.p);
-    if (faltantes(t).length > 0) {
-      const aviso = avisoBloqueadas(bloqueadas([v.p], tripRef.current, tablero));
-      if (aviso) setErrors(prev => prev.includes(aviso) ? prev : [...prev, aviso]);
-      return null;
-    }
-    return conTripulacion(v, t);
-  };
+  /**
+   * El vehículo con la gente del día. Ya no bloquea (Isaias, 16 dic): la gente se asigna a la
+   * mañana siguiente, y lo que falte sale en la campana al otro día (ver utils/tripulacion.ts).
+   */
+  const conGenteParaCerrar = (tablero: TableroTripulacion, v: Vehiculo): Vehiculo | null =>
+    conTripulacion(v, deCamion(tripRef.current, tablero, v.p));
   const catalogoPersonal = useCatalogoPersonal();
   const [tableroFlota, setTableroFlota] = useState<TableroTripulacion>('seco');
   const [editandoGente, setEditandoGente] = useState<{ tablero: TableroTripulacion; patente: string } | null>(null);
+  // Recordatorio: rutas de días anteriores que quedaron sin conductor o pioneta 1.
+  const [gentePendiente, setGentePendiente] = useState<DiaPendiente[]>([]);
+  const [fechaQuienManeja, setFechaQuienManeja] = useState<string | undefined>(undefined);
+  const cargarGentePendiente = useCallback(() => {
+    fetch('/api/control-flota?pendientes=1')
+      .then(r => (r.ok ? r.json() : null))
+      .then((j: { dias?: DiaPendiente[] } | null) => { if (j?.dias) setGentePendiente(j.dias); })
+      .catch(() => {});
+  }, []);
+  // Al entrar, y cada vez que «Quién maneja» vuelve a leer sus rutas (p. ej. después de guardar).
+  useEffect(() => { cargarGentePendiente(); }, [cargarGentePendiente, resumenFlota]);
+  const completarGente = (f: string) => {
+    setFechaQuienManeja(f); setFlotaSub('gestionar'); setModo('flota'); setCamionSeleccionado(null);
+  };
   const irAFlota = (t: TableroTripulacion) => { setTableroFlota(t); setFlotaSub('dia'); setModo('flota'); setCamionSeleccionado(null); };
   // Isaias (16 dic): la gente se puede cambiar siempre, por si hay un problema con el chofer o un
   // pioneta. Abierto, en su ventana; cerrado, en «Quién maneja», que edita la ruta ya guardada
@@ -1466,14 +1476,8 @@ export default function RutasScreen() {
     setEditandoGente({ tablero: t, patente: p });
   };
   const tripulacionDe = (t: TableroTripulacion) => (patente: string) => deCamion(tripulacion, t, patente);
-  /** Del grupo, los que se pueden cerrar; el resto queda avisado en una sola línea. */
-  const cerrablesConGente = (tablero: TableroTripulacion, patentes: string[]): string[] => {
-    const b = bloqueadas(patentes, tripRef.current, tablero);
-    const aviso = avisoBloqueadas(b);
-    if (aviso) setErrors(prev => prev.includes(aviso) ? prev : [...prev, aviso]);
-    const fuera = new Set(b.map(x => x.patente));
-    return patentes.filter(p => !fuera.has(p));
-  };
+  /** Del grupo, los que se cierran: todos (la gente ya no bloquea, ver conGenteParaCerrar). */
+  const cerrablesConGente = (_tablero: TableroTripulacion, patentes: string[]): string[] => patentes;
 
   const pushCerradasCong = (next: Set<string>) => {
     const estado = { patentes: next, marcas: marcasCongRef.current };
@@ -2844,15 +2848,19 @@ export default function RutasScreen() {
   const cargarDetalles = useCallback(async () => {
     setLupaCargando(true); setLupaError(null);
     try {
-      const [santiago, regiones, pk] = await Promise.all([
+      const [santiago, regiones, pk, reg] = await Promise.all([
         fetchSessionState('santiago', lupaFecha),
         fetchSessionState('regiones', lupaFecha),
         fetch(`/api/picking-pallets?date=${encodeURIComponent(lupaFecha)}`)
           .then(r => (r.ok ? r.json() : null)).catch(() => null) as Promise<{ data?: FilaPickingDetalle[] } | null>,
+        // Lo registrado ese día de armado: respaldo para tiendas que Bodega ya no tiene (días
+        // pasados, como el de origen de la 2ª vuelta). Ver detalleCarga.ts.
+        fetch(`/api/detalle-carga?fecha=${encodeURIComponent(lupaFecha)}`)
+          .then(r => (r.ok ? r.json() : null)).catch(() => null) as Promise<{ data?: FilaRegistroDetalle[] } | null>,
       ]);
       const porNombre = new Map(Object.entries(tiendas).map(([c, t]) => [norm(t.n ?? ''), c]));
       setDetalles(detallesPorTienda({
-        santiago, regiones, picking: pk?.data ?? [], norm,
+        santiago, regiones, picking: pk?.data ?? [], registro: reg?.data ?? [], norm,
         codDeNombre: n => TIENDAS_NACIONAL[n]?.cod ?? porNombre.get(norm(n)),
       }));
     } catch {
@@ -3150,13 +3158,6 @@ export default function RutasScreen() {
   // ── Save history ──────────────────────────────────────────────────
   async function handleGuardarHistorial(): Promise<boolean> {
     if (!results) { setHistorialStatus('warn'); setHistorialMsg('⚠️ No hay rutas calculadas.'); return false; }
-    // [Tripulación] Registrar el día cierra todos los camiones: ninguno sin su gente.
-    {
-      const pendientes = rutasNoCerradas(results.rutas, cerradasV1).map(r => r.v.p);
-      const aviso = avisoBloqueadas(bloqueadas(pendientes, tripRef.current, 'seco'));
-      if (aviso) { setHistorialStatus('warn'); setHistorialMsg(`⚠️ ${aviso}`); return false; }
-    }
-
     // Guard: tiendas armadas en Bodega (con carga) que NO quedaron en ninguna ruta se perderían del
     // registro EN SILENCIO (fue lo que pasó con 02SCL/05LP/30PHU/56PZA el 04/08 y de nuevo el 10/08
     // con PHU/NUC/LP). Pasa cuando se arma una tienda en Bodega DESPUÉS del último "Calcular": queda
@@ -3588,6 +3589,32 @@ export default function RutasScreen() {
         </div>
       )}
 
+      {/* Recordatorio: camiones de días anteriores que cerraron sin conductor o pioneta 1. Isaias
+          (16 dic): se carga en la tarde y la gente se asigna a la mañana siguiente. */}
+      {vista === 'nueva' && gentePendiente.length > 0 && (
+        <EnCampana id="enrutador-gente-pendiente" nivel="aviso" titulo={tituloPendientes(gentePendiente)}>
+        <div className="mx-3 mt-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3">
+          <div className="text-[13px] font-bold text-amber-900">{tituloPendientes(gentePendiente)}</div>
+          <div className="text-[12px] text-amber-700 mt-0.5">
+            Se cerraron sin su gente. Complétalos en <b>Quién maneja</b>: queda en la ruta, el registro y la planilla.
+          </div>
+          <div className="flex flex-col gap-1.5 mt-2">
+            {gentePendiente.map(d => (
+              <div key={d.fecha} className="flex items-center gap-2 flex-wrap">
+                <button type="button" onClick={() => { cerrarCampana(); completarGente(d.fecha); }}
+                  className="min-h-[36px] px-3 rounded-lg bg-amber-500 text-white text-[12px] font-bold hover:bg-amber-400 active:scale-95 transition-all">
+                  📅 {d.fecha.split('-').reverse().join('/')} · completar
+                </button>
+                <span className="text-[12px] text-amber-800">
+                  {d.camiones.map(c => `${c.patente} (${c.falta.map(f => (f === 'ch' ? 'conductor' : 'pioneta 1')).join(' y ')})`).join(' · ')}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+        </EnCampana>
+      )}
+
       {/* Aviso: días pasados con asignaciones que quedaron SIN registrar (recuperación) */}
       {unregisteredDays.length > 0 && (
         <EnCampana id="enrutador-dias-sin-registrar" nivel="aviso"
@@ -3849,6 +3876,7 @@ export default function RutasScreen() {
               />
             ) : undefined}
             flotaSub={vista === 'nueva' ? flotaSub : undefined}
+            fechaQuienManeja={fechaQuienManeja}
             onResumenFlota={vista === 'nueva' ? setResumenFlota : undefined}
             onResumenPlan={vista === 'nueva' ? setResumenPlan : undefined}
             calFuente={vista === 'nueva' ? calFuente : undefined}

@@ -10,6 +10,11 @@
 // Isaias pidió (16 dic) que el camión se habilite en Flota, que ahí se le ponga conductor y
 // pionetas, y que sin esos datos se pueda cargar con tiendas pero NO cerrar.
 //
+// El mismo 16 dic, después de hablar con los de carga, lo cambió: se carga y se cierra en la tarde,
+// y los choferes y pionetas recién se asignan a la mañana siguiente. Así que ya NO bloquea el
+// cierre: el camión cierra sin gente y al día siguiente sale un aviso en la campana del Enrutador
+// con lo que quedó sin completar (ver `pendientesDeTripulacion`), que se llena en «Quién maneja».
+//
 // ── DÓNDE VIVE ──────────────────────────────────────────────────────────────────────────────────
 //
 // En `shared_session_state`, fuente 'tripulacion', una fila por día de armado, separada por
@@ -37,8 +42,8 @@ export type CampoTripulacion = 'ch' | 'p1' | 'p2';
 export const NOMBRE_CAMPO: Record<CampoTripulacion, string> = { ch: 'conductor', p1: 'pioneta 1', p2: 'pioneta 2' };
 
 /**
- * Lo que hace falta para cerrar. Isaias eligió la regla el 16 dic 2026; si cambia, se cambia acá
- * y nada más.
+ * Lo que tiene que quedar puesto: conductor y pioneta 1 (pioneta 2 es opcional). Isaias eligió la
+ * regla el 16 dic 2026. No bloquea el cierre: lo que falte se avisa al día siguiente.
  */
 export const OBLIGATORIOS: readonly CampoTripulacion[] = ['ch', 'p1'];
 
@@ -132,22 +137,74 @@ function ordenada(d: TripulacionDia) {
     Object.keys(d[tb]).sort().map(p => [p, d[tb][p].ch ?? '', d[tb][p].p1 ?? '', d[tb][p].p2 ?? '', d[tb][p].en ?? 0]));
 }
 
+// ── Recordatorio del día siguiente ──────────────────────────────────────────────────────────────
+
 /**
- * Los camiones de una lista que no se pueden cerrar, con lo que les falta. Para el cierre en
- * grupo y el registro del día: se cierra lo que está completo y se avisa el resto.
+ * Desde cuándo se avisa. Antes de este día ninguna ruta llevaba gente (las 184 del 15 nov al 16
+ * dic dicen «Sin asignar»): avisarlas todas sería ruido que nadie va a completar.
  */
-export function bloqueadas(
-  patentes: readonly string[], dia: TripulacionDia | null | undefined, tablero: TableroTripulacion,
-): { patente: string; falta: CampoTripulacion[] }[] {
-  return patentes
-    .map(p => ({ patente: p, falta: faltantes(deCamion(dia, tablero, p)) }))
-    .filter(x => x.falta.length > 0);
+export const AVISAR_DESDE = '2026-12-16';
+
+/** Cuántos días hacia atrás se mira: lo más viejo ya no se va a completar de memoria. */
+export const DIAS_HACIA_ATRAS = 14;
+
+/** Una ruta guardada (`rutas_despacho`), lo justo para el aviso. */
+export interface RutaConGente {
+  id?: number;
+  fecha: string;
+  patente: string;
+  chofer?: string | null;
+  pioneta_1?: string | null;
+  pioneta_2?: string | null;
 }
 
-/** «No se cerró TYKK42 (falta conductor) ni VSDR91 (falta pioneta 1): complétalos en Flota». */
-export function avisoBloqueadas(b: ReturnType<typeof bloqueadas>): string | null {
-  if (b.length === 0) return null;
-  const partes = b.map(x => `${x.patente} (${textoFaltan(x.falta)!.replace(/^Falta /, 'falta ')})`);
-  const lista = partes.length === 1 ? partes[0] : `${partes.slice(0, -1).join(', ')} ni ${partes[partes.length - 1]}`;
-  return `No se cerró ${lista}. ${b.length === 1 ? 'Complétalo' : 'Complétalos'} con conductor y pionetas para poder cerrar.`;
+export interface DiaPendiente {
+  fecha: string;
+  camiones: { patente: string; falta: CampoTripulacion[] }[];
+}
+
+/** Al cerrar sin conductor, la ruta guarda «Sin asignar»: eso es que falta, no un nombre. */
+const vacioDeVerdad = (s?: string | null) => {
+  const t = limpio(s);
+  return !t || t.toLowerCase() === 'sin asignar';
+};
+
+/** El rango que se consulta: [desde, hasta], los dos inclusive. Hoy no entra: se completa mañana. */
+export function rangoPendientes(hoy: string): { desde: string; hasta: string } {
+  const d = new Date(`${hoy}T12:00:00Z`);
+  const menos = (n: number) => new Date(d.getTime() - n * 86_400_000).toISOString().slice(0, 10);
+  const atras = menos(DIAS_HACIA_ATRAS);
+  return { desde: atras > AVISAR_DESDE ? atras : AVISAR_DESDE, hasta: menos(1) };
+}
+
+/**
+ * Las rutas de días anteriores a `hoy` que quedaron sin conductor o pioneta 1, juntas por día (el
+ * más reciente primero). Un camión con dos rutas el mismo día sale una vez.
+ */
+export function pendientesDeTripulacion(rutas: readonly RutaConGente[], hoy: string): DiaPendiente[] {
+  const { desde, hasta } = rangoPendientes(hoy);
+  const porDia = new Map<string, Map<string, CampoTripulacion[]>>();
+  for (const r of rutas) {
+    const f = String(r.fecha ?? '').slice(0, 10);
+    if (!f || f < desde || f > hasta) continue;
+    const falta = OBLIGATORIOS.filter(c => vacioDeVerdad(c === 'ch' ? r.chofer : c === 'p1' ? r.pioneta_1 : r.pioneta_2));
+    if (falta.length === 0) continue;
+    const dia = porDia.get(f) ?? new Map<string, CampoTripulacion[]>();
+    porDia.set(f, dia);
+    const p = limpio(r.patente).toUpperCase();
+    const antes = dia.get(p) ?? [];
+    dia.set(p, OBLIGATORIOS.filter(c => antes.includes(c) || falta.includes(c)));
+  }
+  return [...porDia.entries()]
+    .sort((a, b) => b[0].localeCompare(a[0]))
+    .map(([fecha, m]) => ({ fecha, camiones: [...m.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([patente, falta]) => ({ patente, falta })) }));
+}
+
+/** «Faltan conductor o pioneta en 5 camiones de 2 días». */
+export function tituloPendientes(dias: readonly DiaPendiente[]): string {
+  const n = dias.reduce((s, d) => s + d.camiones.length, 0);
+  const camiones = n === 1 ? '1 camión' : `${n} camiones`;
+  return dias.length === 1
+    ? `Falta conductor o pioneta en ${camiones} del ${dias[0].fecha.split('-').reverse().slice(0, 2).join('/')}`
+    : `Falta conductor o pioneta en ${camiones} de ${dias.length} días`;
 }

@@ -151,6 +151,8 @@ interface Props {
   /** [Vista nueva] La sección de Flota la elige la banda de arriba. Sin esto, InputSection la
    *  maneja sola, como en la vista clásica. */
   flotaSub?: SubFlota;
+  /** Día que «Quién maneja» abre, cuando se llega desde el recordatorio de gente pendiente. */
+  fechaQuienManeja?: string;
   /** [Vista nueva] Lo que «Quién maneja» tiene cargado, para la banda. */
   onResumenFlota?: (r: ResumenControlFlota) => void;
   /** [Vista nueva] Lo que el Planificador tiene armado, para la banda. */
@@ -218,6 +220,7 @@ export default function InputSection({
   panelCamionesDeHoy,
   sinBarra = false,
   flotaSub,
+  fechaQuienManeja,
   onResumenFlota,
   onResumenPlan,
   calFuente,
@@ -465,7 +468,7 @@ export default function InputSection({
           <div className="p-3 md:p-4 grid gap-4 items-start grid-cols-1 cq-xl:grid-cols-[300px_minmax(0,1fr)]">
             {!isMobile && <div className="order-2 cq-xl:order-none min-w-0"><VehiculosDeHoy flota={flota} onToggle={onToggleFlota} /></div>}
             <div className="rounded-[16px] overflow-hidden border border-black/[0.09] bg-white min-w-0 flex flex-col">
-              <ControlFlotaPanel onResumen={onResumenFlota} vistaA />
+              <ControlFlotaPanel key={fechaQuienManeja ?? 'hoy'} onResumen={onResumenFlota} vistaA fechaInicial={fechaQuienManeja} />
             </div>
           </div>
           </div>
