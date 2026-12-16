@@ -191,10 +191,10 @@ describe('hoja de Chocolates', () => {
     expect(html).not.toContain('size: letter landscape');
   });
 
-  it('las columnas: #, Tienda, Registros, Picker, Auditor y Peso (kg)', () => {
+  it('las columnas: #, Tienda, Zona, Registros, Picker, Auditor y Peso (kg)', () => {
     const cab = html.slice(html.indexOf('<thead>'), html.indexOf('</thead>'));
     const rotulos = [...cab.matchAll(/<th[^>]*>([^<]*)<\/th>/g)].map(m => m[1]);
-    expect(rotulos).toEqual(['#', 'Tienda', 'Registros', 'Picker', 'Auditor', 'Peso (kg)']);
+    expect(rotulos).toEqual(['#', 'Tienda', 'Zona', 'Registros', 'Picker', 'Auditor', 'Peso (kg)']);
   });
 
   it('cada fila trae sus registros, el picker entero, el auditor y la casilla del peso en blanco', () => {
@@ -214,7 +214,7 @@ describe('hoja de Chocolates', () => {
   });
 
   it('el total es el de Chocolates y deja su peso en blanco para escribirlo', () => {
-    expect(html).toMatch(/TOTAL<\/td>\s*<td class="der">62<\/td>/);
+    expect(html).toMatch(/TOTAL<\/td><td><\/td>\s*<td class="der">62<\/td>/);
     expect(html).toContain('2 tiendas · 62 registros');
   });
 
@@ -226,10 +226,11 @@ describe('hoja de Chocolates', () => {
   });
 
   it('Picker y Auditor miden lo que el nombre más largo, no el resto de la hoja', () => {
-    // «Valentina Conejera» es lo más largo: 18 letras → 111 px. # 26 + Tienda 50 + Registros 62 + Peso 76.
+    // «Valentina Conejera» es lo más largo: 18 letras → 111 px. # 26 + Tienda 50 + Zona 64 + Registros 62
+    // + Peso 76 + 2 × 111 = 500.
     expect(html).toContain('<th style="width:111px">Picker</th>');
     expect(html).toContain('<th class="aud" style="width:111px">Auditor</th>');
-    expect(html).toContain('<table class="choc" style="width:436px">');
+    expect(html).toContain('<table class="choc" style="width:500px">');
   });
 
   it('un día sin chocolates imprime la hoja diciendo por qué está vacía', () => {
@@ -246,6 +247,59 @@ describe('hoja de Chocolates', () => {
 
   it('una hoja filtrada lo dice arriba, igual que la de Seco', () => {
     expect(htmlChocolates(planillaLunes, '2026-12-14', new Map(), 'Ruta Norte')).toContain('HOJA PARCIAL');
+  });
+});
+
+// ── La zona en palabras (16/12/2026): la hoja sale en blanco y negro y los colores no se distinguen ──
+
+describe('la columna Zona, para cuando la hoja sale en blanco y negro', () => {
+  // Una tienda de cada zona: los cinco rótulos de la leyenda de la pantalla.
+  const unaPorZona: Array<{ cod: string; zona: ZonaPlanilla }> = [
+    { cod: '41ANA', zona: 'norte' }, { cod: '47PTV', zona: 'sur' }, { cod: '08RNC', zona: 'costa' },
+    { cod: '16PQA', zona: 'mall' }, { cod: '05LP', zona: 'rm' },
+  ];
+  const movs = unaPorZona.flatMap(t => [
+    mov({ cod: t.cod, registros: 20 }), mov({ cod: t.cod, seccion: 'Chocolates', registros: 5, picker: 'Diego Farr' }),
+  ]);
+  const p = armarPlanilla(movs, unaPorZona);
+  const esperado = ['Ruta Norte', 'Ruta Sur', 'Costa', 'Mall RM', 'Stripcenter'];
+
+  it('en la de Seco va al lado del código, con el rótulo de su zona', () => {
+    const html = htmlPlanilla(p, '2026-12-14', new Map());
+    expect(html).toContain('<th style="width:50px">Tienda</th><th style="width:64px">Zona</th>');
+    filasDeTienda(html).forEach((fila, i) => {
+      expect(fila).toContain(`<td class="zona">${esperado[i]}</td>`);
+    });
+  });
+
+  it('en la de Chocolates, igual', () => {
+    const html = htmlChocolates(p, '2026-12-14', new Map());
+    expect(html).toContain('<th style="width:50px">Tienda</th><th style="width:64px">Zona</th>');
+    filasDeTienda(html).forEach((fila, i) => {
+      expect(fila).toContain(`<td class="zona">${esperado[i]}</td>`);
+    });
+  });
+
+  it('los colores no cambian: el código sigue con el color de su zona', () => {
+    const filas = filasDeTienda(htmlChocolates(p, '2026-12-14', new Map()));
+    expect(filas[3]).toContain(`background:${COLOR_ZONA.mall.bg}`);
+    expect(filas[3]).toContain(`border-left:3px solid ${COLOR_ZONA.mall.border}`);
+  });
+
+  it('la zona no se parte en dos líneas', () => {
+    expect(htmlPlanilla(p, '2026-12-14', new Map())).toContain('td.zona { font-size: 9px; white-space: nowrap; }');
+  });
+
+  it('las dos notas al pie lo explican', () => {
+    expect(NOTA_PLANILLA).toContain('la columna Zona la dice en');
+    expect(NOTA_CHOCOLATES).toContain('la columna Zona la dice en palabras');
+    expect(NOTA_PLANILLA).toContain('blanco y negro');
+  });
+
+  it('el total deja vacía la celda de la zona en las dos hojas', () => {
+    expect(htmlPlanilla(p, '2026-12-14', new Map()))
+      .toMatch(/<td style="font-size:8px;font-weight:800">TOTAL<\/td><td><\/td><td class="der">100<\/td>/);
+    expect(htmlChocolates(p, '2026-12-14', new Map())).toMatch(/TOTAL<\/td><td><\/td>\s*<td class="der">25<\/td>/);
   });
 });
 

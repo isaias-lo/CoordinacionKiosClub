@@ -59,6 +59,9 @@ const CSS_IMPRESION = `
        letter-spacing: .03em; border-color: #111827; }
   .der { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
   .cod { font-family: ui-monospace, monospace; font-weight: 700; }
+  /* La zona en palabras, al lado del código (ver celdasDeTienda). Sin partir: «Ruta Norte» en
+     dos líneas se lee como dos datos. */
+  td.zona { font-size: 9px; white-space: nowrap; }
   /* Filas intercaladas, una blanca y una gris suave, para seguir cada tienda con la vista a lo
      largo de las 14 columnas. Pedido y aprobado por el coordinador sobre el mockup el 02/12/2026.
      La franja va por CLASE en la fila y no con :nth-child: así no se corre si algún día entra a la
@@ -131,7 +134,8 @@ function cabecera(fecha: string, titulo: string, resumen: string, recorte = ''):
  *  quien recibe la hoja no vio el mockup. */
 export const NOTA_PLANILLA = `Una fila por tienda, intercaladas en blanco y gris suave para seguir
   cada una con la vista. Cuando una sección tiene dos movimientos van apilados en la misma celda.
-  El color de la tienda es su zona, el mismo del calendario impreso. Las celdas en gris oscuro no
+  El color de la tienda es su zona, el mismo del calendario impreso; la columna Zona la dice en
+  palabras, para cuando la hoja sale en blanco y negro. Las celdas en gris oscuro no
   llevan carga. <strong>↳4</strong> = esa línea es el resto de un movimiento que ya se validó con
   4 registros; Odoo lo creó solo al validar, no es trabajo sin empezar.`;
 
@@ -149,6 +153,23 @@ const NOTA_DETALLE = `Una fila por tienda. Cuando una sección tiene
  */
 function notaAlPie(nota: string, ancho?: number): string {
   return `<div class="nota"${ancho ? ` style="max-width:${ancho}px"` : ''}>${nota}</div>`;
+}
+
+/**
+ * Las tres primeras celdas de una fila, iguales en las dos hojas: el número, el código con el color
+ * de su zona y la zona en palabras.
+ *
+ * La zona en palabras es del 16/12/2026, pedido del coordinador: la hoja casi siempre se imprime en
+ * blanco y negro, y ahí los cinco colores de zona salen casi del mismo gris. Los colores se quedan
+ * —en pantalla y en una impresión a color se leen igual— y en papel manda la palabra. Son los
+ * rótulos de la leyenda de la pantalla (`COLOR_ZONA`): Ruta Norte, Ruta Sur, Costa, Mall RM y
+ * Stripcenter.
+ */
+function celdasDeTienda(f: FilaPlanilla, i: number): string {
+  const c = COLOR_ZONA[f.zona];
+  return `<td class="idx" style="text-align:center;font-size:7.5px;color:#6B7280">${i + 1}</td>`
+    + `<td class="cod" style="background:${c.bg};color:${c.text};border-left:3px solid ${c.border}">${esc(f.cod)}</td>`
+    + `<td class="zona">${esc(c.label)}</td>`;
 }
 
 /** Las secciones de la hoja de Seco: todas menos Chocolates, que sale en su propia hoja. */
@@ -172,26 +193,27 @@ export function conCargaDeSeco(filas: readonly FilaPlanilla[]): number {
  *
  * La cuenta, para que se pueda rehacer si cambia algo (carta apaisada, margen de 10 mm):
  *
- *     ancho útil .................................... 980 px
- *     fijas: # 26 + Tienda 50 + 3 secciones × 40 .... 196 px
- *     quedan para las 6 columnas de nombre .......... 784 px → ~130 px cada una
+ *     ancho útil .......................................... 980 px
+ *     fijas: # 26 + Tienda 50 + Zona 64 + 3 secciones × 40 .. 260 px
+ *     quedan para las 6 columnas de nombre ................ 720 px → 120 px cada una
  *     lo más largo que cae ahí, con el nombre entero:
- *       «↳118 Ariana Nikol Velazco», 25 caracteres .. ~115 px
+ *       «↳118 Ariana Nikol Velazco», 25 caracteres ........ ~115 px
  *
  * Hasta el 15/12/2026 eran 8 columnas de nombre de 93 px —también estaba Chocolates— y el nombre
  * se abreviaba («B. Montecinos», 13 caracteres, medido el 16/11/2026 contra
  * `picker_canonical_names`). Con Chocolates en su propia hoja cada columna ganó ~37 px y el nombre
- * va entero. Un apoyo lleva « (Apoyo)» detrás —«Ariana Nikol Velazco (Apoyo)», 28 caracteres— y
+ * va entero; el 16/12/2026 la columna Zona se llevó 64 px y cada una quedó en 120. Un apoyo lleva « (Apoyo)» detrás —«Ariana Nikol Velazco (Apoyo)», 28 caracteres— y
  * puede pasar a dos líneas, que es el peor caso que ya estaba aceptado arriba.
  *
  * ── DE DÓNDE SALE CADA ANCHO (y los dos que estuvieron mal) ──────────────────────────────────
  *
- * Ninguno es redondo: los tres se midieron contra lo que de verdad va adentro.
+ * Ninguno es redondo: los cuatro se midieron contra lo que de verdad va adentro.
  *
  *   #        26 px  Dos dígitos a 7,5 px. Estuvo en 18 y el «10» se partía en «1 / 0»: con 8 px
  *                   de relleno quedaban 10 px de texto, y en la ventana de impresión **Barlow no
  *                   está cargada**, así que el sistema usa una fuente más ancha que la medida.
  *   Tienda   50 px  «41ANA» en monoespaciada ocupa ~38 px.
+ *   Zona     64 px  «Stripcenter», lo más largo que cae ahí, a 9 px: ~55 px + 8 de relleno.
  *   Sección  40 px  No lo manda el número sino el ENCABEZADO: «COMIDA» son 6 letras a 7,5 px en
  *                   negrita mayúscula, ~32 px + 8 de relleno. Estuvo en 30 y el rótulo se salía
  *                   por encima de la línea de la columna vecina.
@@ -216,7 +238,8 @@ export function conCargaDeSeco(filas: readonly FilaPlanilla[]): number {
  */
 export function htmlPlanilla(p: Planilla, fecha: string,
                       auditores: ReadonlyMap<string, AuditorCelda[]>, recorte = ''): string {
-  const th = ['<th style="width:26px">#</th>', '<th style="width:50px">Tienda</th>'];
+  const th = ['<th style="width:26px">#</th>', '<th style="width:50px">Tienda</th>',
+              '<th style="width:64px">Zona</th>'];
   for (const s of SECCIONES_SECO) {
     th.push(`<th class="der" style="width:40px">${esc(s)}</th>`);
     th.push('<th>Usuario</th>');
@@ -224,11 +247,7 @@ export function htmlPlanilla(p: Planilla, fecha: string,
   }
 
   const trs = p.filas.map((f, i) => {
-    const c = COLOR_ZONA[f.zona];
-    const tds = [
-      `<td class="idx" style="text-align:center;font-size:7.5px;color:#6B7280">${i + 1}</td>`,
-      `<td class="cod" style="background:${c.bg};color:${c.text};border-left:3px solid ${c.border}">${esc(f.cod)}</td>`,
-    ];
+    const tds = [celdasDeTienda(f, i)];
     for (const s of SECCIONES_SECO) {
       const celda = f.celdas[s];
       const clase = celda.length === 0 ? 'nada' : '';
@@ -247,7 +266,7 @@ export function htmlPlanilla(p: Planilla, fecha: string,
     return `<tr${i % 2 ? ' class="par"' : ''}>` + tds.join('') + '</tr>';
   });
 
-  const tot = ['<td></td>', '<td style="font-size:8px;font-weight:800">TOTAL</td>'];
+  const tot = ['<td></td>', '<td style="font-size:8px;font-weight:800">TOTAL</td>', '<td></td>'];
   for (const s of SECCIONES_SECO) {
     tot.push(`<td class="der">${p.totales[s]}</td>`);
     tot.push('<td></td>');
@@ -290,13 +309,15 @@ export function anchoColumnaNombre(textos: readonly string[]): number {
   return Math.min(220, Math.max(110, Math.ceil(letras * 5.5 + 12)));
 }
 
-/** Lo que no cambia en el ancho de la hoja de Chocolates: # 26 + Tienda 50 + Registros 62 + Peso 76.
- *  Registros lleva 62 y no 40 como una sección de Seco porque lo manda su rótulo, «REGISTROS». */
-const ANCHO_FIJO_CHOCOLATES = 26 + 50 + 62 + 76;
+/** Lo que no cambia en el ancho de la hoja de Chocolates: # 26 + Tienda 50 + Zona 64 + Registros 62
+ *  + Peso 76. Registros lleva 62 y no 40 como una sección de Seco porque lo manda su rótulo,
+ *  «REGISTROS». Zona, igual que en la de Seco (ver `htmlPlanilla`). */
+const ANCHO_FIJO_CHOCOLATES = 26 + 50 + 64 + 62 + 76;
 
 /** La nota de la hoja de Chocolates. */
 export const NOTA_CHOCOLATES = `Una fila por tienda con chocolates. El color de la tienda es su
-  zona, el mismo del calendario impreso. El <strong>peso</strong> se anota a mano, en kilos.
+  zona, el mismo del calendario impreso; la columna Zona la dice en palabras, para cuando la hoja
+  sale en blanco y negro. El <strong>peso</strong> se anota a mano, en kilos.
   Auditor en blanco: la tienda no estaba auditada al imprimir. <strong>↳4</strong> = esa línea es
   el resto de un movimiento que ya se validó con 4 registros; Odoo lo creó solo al validar.`;
 
@@ -320,11 +341,9 @@ export function htmlChocolates(p: Planilla, fecha: string,
   const anchoTabla = ANCHO_FIJO_CHOCOLATES + 2 * ancho;
 
   const trs = filas.map((f, i) => {
-    const c = COLOR_ZONA[f.zona];
     const celda = f.celdas.Chocolates;
     return `<tr${i % 2 ? ' class="par"' : ''}>`
-      + `<td class="idx" style="text-align:center;font-size:7.5px;color:#6B7280">${i + 1}</td>`
-      + `<td class="cod" style="background:${c.bg};color:${c.text};border-left:3px solid ${c.border}">${esc(f.cod)}</td>`
+      + celdasDeTienda(f, i)
       + `<td class="der">${celda.map(x => esc(x.registros)).join('<br>')}</td>`
       + `<td class="nom">${celda.map(x => esc(lineaDeNombre(x))).join('<br>')}</td>`
       + `<td class="aud">${auditoresDe(f).map(a => esc(a.nombre)).join('<br>')}</td>`
@@ -333,7 +352,7 @@ export function htmlChocolates(p: Planilla, fecha: string,
   // Un día sin chocolates —o un filtro que los deja afuera— imprime la hoja igual, diciendo por
   // qué está vacía: una tabla sin filas parece un error de impresión.
   const vacia = filas.length === 0
-    ? '<tr><td colspan="6" style="text-align:center;color:#6B7280">Sin tiendas con chocolates</td></tr>'
+    ? '<tr><td colspan="7" style="text-align:center;color:#6B7280">Sin tiendas con chocolates</td></tr>'
     : '';
 
   const n = filas.length;
@@ -341,12 +360,12 @@ export function htmlChocolates(p: Planilla, fecha: string,
     <title>Chocolates ${esc(fecha)}</title><style>${PAGINA_VERTICAL}${CSS_IMPRESION}</style></head><body>
     ${cabecera(fecha, 'Chocolates', `${n} tienda${n === 1 ? '' : 's'} · ${p.totales.Chocolates} registros`, recorte)}
     <table class="choc" style="width:${anchoTabla}px"><thead><tr>
-      <th style="width:26px">#</th><th style="width:50px">Tienda</th>
+      <th style="width:26px">#</th><th style="width:50px">Tienda</th><th style="width:64px">Zona</th>
       <th class="der" style="width:62px">Registros</th>
       <th style="width:${ancho}px">Picker</th><th class="aud" style="width:${ancho}px">Auditor</th>
       <th class="peso der" style="width:76px">Peso (kg)</th></tr></thead>
       <tbody>${vacia}${trs.join('')}
-      <tr style="background:#E8EDF3"><td></td><td style="font-size:8px;font-weight:800">TOTAL</td>
+      <tr style="background:#E8EDF3"><td></td><td style="font-size:8px;font-weight:800">TOTAL</td><td></td>
         <td class="der">${p.totales.Chocolates}</td><td></td><td class="aud"></td><td class="peso"></td></tr></tbody></table>
     ${notaAlPie(NOTA_CHOCOLATES, anchoTabla)}</body></html>`;
 }
