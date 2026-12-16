@@ -1,13 +1,17 @@
-// Las hojas que se imprimen desde Seguimiento › Planilla: la PLANILLA (una fila por tienda) y el
-// DETALLE (una fila por movimiento). Módulo puro: entran los datos, sale el HTML de la ventana de
-// impresión.
+// Las hojas que se imprimen desde Seguimiento › Planilla: la de SECO (Comida, Aseo y Hogar, una fila
+// por tienda), la de CHOCOLATES (vertical, con el peso a mano) y el DETALLE (una fila por
+// movimiento). Módulo puro: entran los datos, sale el HTML de la ventana de impresión.
+//
+// Desde el 15/12/2026 ninguna lleva firmas: el coordinador no las ve necesarias. Al pie queda solo
+// la nota que explica cómo leer la hoja.
 //
 // Vivía al final de `components/PlanillaTab.tsx`. Se movió acá sin cambios de fondo para poder
 // probarla: vitest no puede abrir los `.tsx` de este repositorio (`jsx: preserve`), y la hoja
 // impresa es justo lo que se firma y se entrega. Lo único nuevo al moverla son las filas
 // intercaladas de la Planilla y su nota al pie (mockup aprobado el 02/12/2026).
 
-import { SECCIONES, porAsignacion, type MovimientoPlanilla, type Planilla } from './armarPlanilla';
+import { SECCIONES, porAsignacion, type CeldaPlanilla, type FilaPlanilla, type MovimientoPlanilla,
+         type Planilla, type SeccionPlanilla } from './armarPlanilla';
 import { claveCelda, type AuditorCelda } from './auditores';
 import { marcaBackorder } from './backorders';
 import { duracionMinutos, formatearDuracion, horaChile } from './horasPlanilla';
@@ -19,14 +23,29 @@ function esc(s: string | number): string {
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string));
 }
 
-/** En papel los nombres se abrevian: «Cristobal Labra» → «C. Labra». */
-function corto(s: string): string {
-  const p = s.trim().split(/\s+/);
-  return p.length < 2 ? s : `${p[0][0]}. ${p.slice(1).join(' ')}`;
+/**
+ * Lo que se lee en la columna del nombre: la marca ↳ si la línea es el resto de otro movimiento,
+ * el nombre ENTERO y « (Apoyo)» si fue un apoyo, igual que en la etiqueta del pallet.
+ *
+ * Hasta el 15/12/2026 el nombre se abreviaba («Cristobal Labra» → «C. Labra») porque la hoja
+ * horizontal tenía 8 columnas de nombre de 93 px. Sin la de Chocolates, que pasó a su propia hoja,
+ * son 6 de ~130 px y el nombre entra completo. Pedido del coordinador.
+ *
+ * Texto plano: se escapa al armar el HTML. El largo sirve para medir la columna de Chocolates.
+ */
+export function lineaDeNombre(c: Pick<CeldaPlanilla, 'picker' | 'backorderDe' | 'apoyo'>): string {
+  // La marca ↳4 va ANTES del nombre: lo primero que se lee tiene que ser que esta línea quedó de
+  // otra.
+  const marca = c.backorderDe ? marcaBackorder(c.backorderDe) + ' ' : '';
+  return marca + (c.picker ? c.picker + (c.apoyo ? ' (Apoyo)' : '') : c.backorderDe ? '' : '—');
 }
 
+/** Carta apaisada: la hoja de Seco y el Detalle, como siempre. */
+const PAGINA_HORIZONTAL = '@page { size: letter landscape; margin: 10mm; }';
+/** Carta vertical: la de Chocolates, que es una lista angosta (pedido del coordinador, 15/12/2026). */
+const PAGINA_VERTICAL = '@page { size: letter portrait; margin: 10mm; }';
+
 const CSS_IMPRESION = `
-  @page { size: letter landscape; margin: 10mm; }
   /* Sin print-color-adjust, Chrome no imprime fondos a menos que se marque «Gráficos de fondo» en
      el cuadro de impresión: la franja de las filas, el gris de «sin carga» y el color de cada zona
      saldrían en blanco sin ningún aviso. */
@@ -64,12 +83,14 @@ const CSS_IMPRESION = `
   th { overflow: hidden; white-space: nowrap; }
   .cab { display: flex; align-items: flex-end; justify-content: space-between;
          border-bottom: 2px solid #111827; padding-bottom: 5px; margin-bottom: 7px; }
-  .firmas { display: flex; gap: 22px; margin-top: 12px; }
-  .firma { width: 180px; }
-  .firma .linea { height: 22px; border-bottom: 1px solid #111827; }
-  .firma .rot { font-size: 8px; font-weight: 700; text-transform: uppercase;
-                letter-spacing: .06em; margin-top: 2px; }
-  /* Una hoja filtrada se firma igual que una completa: si no dice que le faltan tiendas, el
+  .nota { margin-top: 12px; font-size: 8.5px; line-height: 1.45; }
+  /* La hoja de Chocolates. Filas más altas que las de Seco porque el peso se escribe a mano, y la
+     celda del peso siempre en blanco —también en las filas con franja— para que lo anotado se
+     lea. El rótulo va en ámbar: es la única columna que el sistema no trae. */
+  table.choc td { height: 19px; vertical-align: middle; }
+  th.peso { background: #FEF3C7; color: #92400E; }
+  td.peso, tr.par > td.peso { background: #FFFFFF; }
+  /* Una hoja filtrada se entrega igual que una completa: si no dice que le faltan tiendas, el
      que la recibe no tiene cómo saberlo. Por eso el aviso es una banda y no una nota al pie. */
   .recorte { background: #FEF3C7; border: 1.5px solid #D97706; border-radius: 3px;
              padding: 3px 7px; margin-bottom: 7px; font-size: 9.5px; letter-spacing: .02em; }
@@ -121,17 +142,27 @@ const NOTA_DETALLE = `Una fila por tienda. Cuando una sección tiene
   <strong>↳4</strong> = esa línea es el resto de un movimiento que ya se validó con 4 registros;
   Odoo lo creó solo al validar, no es trabajo sin empezar.`;
 
-function firmas(nota: string): string {
-  return `<div class="firmas">
-  <div style="flex:1;font-size:8.5px;line-height:1.45">${nota}</div>
-  <div class="firma"><div class="linea"></div><div class="rot">Supervisor de Picking</div></div>
-  <div class="firma"><div class="linea"></div><div class="rot">Coordinador</div></div>
-</div>`;
+/**
+ * La nota al pie: cómo leer la hoja, para quien la recibe y no vio el mockup. Hasta el 15/12/2026
+ * iba al lado de dos firmas, «Supervisor de Picking» y «Coordinador»; se sacaron porque el
+ * coordinador no las ve necesarias. `ancho` la deja del ancho de una tabla angosta (Chocolates).
+ */
+function notaAlPie(nota: string, ancho?: number): string {
+  return `<div class="nota"${ancho ? ` style="max-width:${ancho}px"` : ''}>${nota}</div>`;
 }
 
-/** La hoja horizontal de la vista PLANILLA. */
+/** Las secciones de la hoja de Seco: todas menos Chocolates, que sale en su propia hoja. */
+export const SECCIONES_SECO: SeccionPlanilla[] = SECCIONES.filter(s => s !== 'Chocolates');
+
+/** Cuántas tiendas tienen algo de Seco. Una tienda con solo chocolates sale en gris en esta hoja,
+ *  así que contarla «con carga» contradiría lo que se ve. */
+export function conCargaDeSeco(filas: readonly FilaPlanilla[]): number {
+  return filas.filter(f => SECCIONES_SECO.some(s => f.celdas[s].length > 0)).length;
+}
+
 /**
- * La hoja que se imprime y se firma.
+ * La hoja de SECO: Comida, Aseo y Hogar, horizontal. Chocolates sale en su propia hoja
+ * (`htmlChocolates`) desde el 15/12/2026: es otra área, y sus chicos necesitan su hoja.
  *
  * ── POR QUÉ `table-layout: fixed` Y ANCHOS EXPLÍCITOS ─────────────────────────────────────────
  *
@@ -142,17 +173,16 @@ function firmas(nota: string): string {
  * La cuenta, para que se pueda rehacer si cambia algo (carta apaisada, margen de 10 mm):
  *
  *     ancho útil .................................... 980 px
- *     fijas: # 26 + Tienda 50 + 4 secciones × 40 .... 236 px
- *     quedan para las 8 columnas de nombre .......... 744 px → 93 px cada una
- *     lo más largo que puede caer ahí:
- *       «↳118 B. Montecinos», 18 caracteres .........  ~76 px
+ *     fijas: # 26 + Tienda 50 + 3 secciones × 40 .... 196 px
+ *     quedan para las 6 columnas de nombre .......... 784 px → ~130 px cada una
+ *     lo más largo que cae ahí, con el nombre entero:
+ *       «↳118 Ariana Nikol Velazco», 25 caracteres .. ~115 px
  *
- * Medido el 16/11/2026 contra `picker_canonical_names`: las 31 cuentas tienen nombres de DOS
- * palabras, y el más largo abreviado son 13 caracteres («B. Montecinos», «D. Echeverria»).
- *
- * Desde el 02/12/2026 un apoyo lleva « (Apoyo)» detrás —«M. Castillo (Apoyo)», 19 caracteres,
- * ~80 px—, igual que en la etiqueta del pallet. Cabe; uno más largo pasa a dos líneas, que es el
- * peor caso que ya estaba aceptado arriba.
+ * Hasta el 15/12/2026 eran 8 columnas de nombre de 93 px —también estaba Chocolates— y el nombre
+ * se abreviaba («B. Montecinos», 13 caracteres, medido el 16/11/2026 contra
+ * `picker_canonical_names`). Con Chocolates en su propia hoja cada columna ganó ~37 px y el nombre
+ * va entero. Un apoyo lleva « (Apoyo)» detrás —«Ariana Nikol Velazco (Apoyo)», 28 caracteres— y
+ * puede pasar a dos líneas, que es el peor caso que ya estaba aceptado arriba.
  *
  * ── DE DÓNDE SALE CADA ANCHO (y los dos que estuvieron mal) ──────────────────────────────────
  *
@@ -187,8 +217,8 @@ function firmas(nota: string): string {
 export function htmlPlanilla(p: Planilla, fecha: string,
                       auditores: ReadonlyMap<string, AuditorCelda[]>, recorte = ''): string {
   const th = ['<th style="width:26px">#</th>', '<th style="width:50px">Tienda</th>'];
-  for (const s of SECCIONES) {
-    th.push(`<th class="der" style="width:40px">${esc(s === 'Chocolates' ? 'Choc.' : s)}</th>`);
+  for (const s of SECCIONES_SECO) {
+    th.push(`<th class="der" style="width:40px">${esc(s)}</th>`);
     th.push('<th>Usuario</th>');
     th.push('<th class="aud">Auditor</th>');
   }
@@ -199,42 +229,126 @@ export function htmlPlanilla(p: Planilla, fecha: string,
       `<td class="idx" style="text-align:center;font-size:7.5px;color:#6B7280">${i + 1}</td>`,
       `<td class="cod" style="background:${c.bg};color:${c.text};border-left:3px solid ${c.border}">${esc(f.cod)}</td>`,
     ];
-    for (const s of SECCIONES) {
+    for (const s of SECCIONES_SECO) {
       const celda = f.celdas[s];
       const clase = celda.length === 0 ? 'nada' : '';
       tds.push(`<td class="der ${clase}">${celda.map(x => esc(x.registros)).join('<br>')}</td>`);
+      // «(Apoyo)» lo pone el dato, igual que en la etiqueta del pallet. A olas va solo el nombre.
       tds.push(`<td class="nom ${clase}" style="font-size:9px">${
-        celda.map(x => {
-          // La marca ↳4 va ANTES del nombre: en papel la columna es angosta y lo primero que se
-          // lee tiene que ser que esta línea quedó de otra.
-          const m = x.backorderDe ? esc(marcaBackorder(x.backorderDe)) + ' ' : '';
-          // «(Apoyo)» lo pone el dato, igual que en la etiqueta del pallet. A olas va solo el nombre.
-          return m + esc(x.picker ? corto(x.picker) + (x.apoyo ? ' (Apoyo)' : '') : x.backorderDe ? '' : '—');
-        }).join('<br>')}</td>`);
+        celda.map(x => esc(lineaDeNombre(x))).join('<br>')}</td>`);
       // Lo que ya se auditó sale impreso; lo que no, en blanco para escribir a mano. Una sección
       // sin carga lleva el mismo gris que su «Usuario»: no hay nada que auditar ahí y pedir una
-      // firma sobre una celda vacía confunde.
+      // firma sobre una celda vacía confunde. El auditor va entero y a 9 px, como el usuario:
+      // a 8 px estaba porque iba abreviado en una columna de 93.
       const quienes = auditores.get(claveCelda(f.cod, s)) ?? [];
-      tds.push(`<td class="aud ${clase}" style="font-size:8px">${
-        quienes.map(a => esc(corto(a.nombre))).join('<br>')}</td>`);
+      tds.push(`<td class="aud ${clase}" style="font-size:9px">${
+        quienes.map(a => esc(a.nombre)).join('<br>')}</td>`);
     }
     return `<tr${i % 2 ? ' class="par"' : ''}>` + tds.join('') + '</tr>';
   });
 
   const tot = ['<td></td>', '<td style="font-size:8px;font-weight:800">TOTAL</td>'];
-  for (const s of SECCIONES) {
+  for (const s of SECCIONES_SECO) {
     tot.push(`<td class="der">${p.totales[s]}</td>`);
     tot.push('<td></td>');
     tot.push('<td class="aud"></td>');
   }
 
-  const conCarga = p.filas.filter(f => !f.sinCarga).length;
   return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
-    <title>Planilla ${esc(fecha)}</title><style>${CSS_IMPRESION}</style></head><body>
-    ${cabecera(fecha, 'Abastecimiento Seco', `${p.filas.length} tiendas · ${conCarga} con carga`, recorte)}
+    <title>Planilla ${esc(fecha)}</title><style>${PAGINA_HORIZONTAL}${CSS_IMPRESION}</style></head><body>
+    ${cabecera(fecha, 'Abastecimiento Seco', `${p.filas.length} tiendas · ${conCargaDeSeco(p.filas)} con carga`, recorte)}
     <table><thead><tr>${th.join('')}</tr></thead><tbody>${trs.join('')}
       <tr style="background:#E8EDF3">${tot.join('')}</tr></tbody></table>
-    ${firmas(NOTA_PLANILLA)}</body></html>`;
+    ${notaAlPie(NOTA_PLANILLA)}</body></html>`;
+}
+
+/** Las filas de la hoja de Chocolates: las tiendas que tienen carga de chocolates. */
+export function filasConChocolates(filas: readonly FilaPlanilla[]): FilaPlanilla[] {
+  return filas.filter(f => f.celdas.Chocolates.length > 0);
+}
+
+/**
+ * El ancho, en px, de las columnas Picker y Auditor de la hoja de Chocolates.
+ *
+ * Mide lo que el nombre más largo que va a salir, con piso y techo. Pedido del coordinador sobre
+ * el mockup el 15/12/2026: con la tabla a lo ancho de la hoja, las dos columnas de nombre se
+ * llevaban todo el sobrante y quedaban enormes para nombres de dos palabras.
+ *
+ *   ~5,5 px por letra ... la letra de la tabla (10 px) en la fuente del sistema: la ventana de
+ *                         impresión NO tiene Barlow cargada (ver `htmlPlanilla`). Sobra un poco a
+ *                         propósito: mejor una columna holgada que un nombre partido.
+ *   + 12 px ............. el relleno de la celda (4 + 4) y los bordes, con algo de aire.
+ *   piso 110 px ......... una columna vacía —el auditor antes de auditar— tiene que dejar
+ *                         escribir un nombre a mano.
+ *   techo 220 px ........ un nombre fuera de lo común no se come la hoja: pasa a dos líneas.
+ *
+ * Las dos columnas llevan el mismo ancho, el del más largo de las dos, para que la hoja se lea
+ * pareja. Con los nombres del lunes 14/12/2026 da 111 px («Valentina Conejera»).
+ */
+export function anchoColumnaNombre(textos: readonly string[]): number {
+  const letras = textos.reduce((max, t) => Math.max(max, t.trim().length), 0);
+  return Math.min(220, Math.max(110, Math.ceil(letras * 5.5 + 12)));
+}
+
+/** Lo que no cambia en el ancho de la hoja de Chocolates: # 26 + Tienda 50 + Registros 62 + Peso 76.
+ *  Registros lleva 62 y no 40 como una sección de Seco porque lo manda su rótulo, «REGISTROS». */
+const ANCHO_FIJO_CHOCOLATES = 26 + 50 + 62 + 76;
+
+/** La nota de la hoja de Chocolates. */
+export const NOTA_CHOCOLATES = `Una fila por tienda con chocolates. El color de la tienda es su
+  zona, el mismo del calendario impreso. El <strong>peso</strong> se anota a mano, en kilos.
+  Auditor en blanco: la tienda no estaba auditada al imprimir. <strong>↳4</strong> = esa línea es
+  el resto de un movimiento que ya se validó con 4 registros; Odoo lo creó solo al validar.`;
+
+/**
+ * La hoja de CHOCOLATES: vertical, solo las tiendas con chocolates y una columna para anotar el
+ * peso a mano. Pedido del coordinador el 15/12/2026: Chocolates es un área aparte y necesita su
+ * propia hoja impresa.
+ *
+ * La tabla NO va a lo ancho de la hoja: mide lo que su contenido (ver `anchoColumnaNombre`). Sigue
+ * con `table-layout: fixed` por la misma razón que la de Seco. El peso va en una casilla por
+ * tienda, en blanco, y el del total también: lo escribe quien pesa.
+ */
+export function htmlChocolates(p: Planilla, fecha: string,
+                               auditores: ReadonlyMap<string, AuditorCelda[]>, recorte = ''): string {
+  const filas = filasConChocolates(p.filas);
+  const auditoresDe = (f: FilaPlanilla) => auditores.get(claveCelda(f.cod, 'Chocolates')) ?? [];
+  const ancho = anchoColumnaNombre(filas.flatMap(f => [
+    ...f.celdas.Chocolates.map(lineaDeNombre),
+    ...auditoresDe(f).map(a => a.nombre),
+  ]));
+  const anchoTabla = ANCHO_FIJO_CHOCOLATES + 2 * ancho;
+
+  const trs = filas.map((f, i) => {
+    const c = COLOR_ZONA[f.zona];
+    const celda = f.celdas.Chocolates;
+    return `<tr${i % 2 ? ' class="par"' : ''}>`
+      + `<td class="idx" style="text-align:center;font-size:7.5px;color:#6B7280">${i + 1}</td>`
+      + `<td class="cod" style="background:${c.bg};color:${c.text};border-left:3px solid ${c.border}">${esc(f.cod)}</td>`
+      + `<td class="der">${celda.map(x => esc(x.registros)).join('<br>')}</td>`
+      + `<td class="nom">${celda.map(x => esc(lineaDeNombre(x))).join('<br>')}</td>`
+      + `<td class="aud">${auditoresDe(f).map(a => esc(a.nombre)).join('<br>')}</td>`
+      + '<td class="peso"></td></tr>';
+  });
+  // Un día sin chocolates —o un filtro que los deja afuera— imprime la hoja igual, diciendo por
+  // qué está vacía: una tabla sin filas parece un error de impresión.
+  const vacia = filas.length === 0
+    ? '<tr><td colspan="6" style="text-align:center;color:#6B7280">Sin tiendas con chocolates</td></tr>'
+    : '';
+
+  const n = filas.length;
+  return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
+    <title>Chocolates ${esc(fecha)}</title><style>${PAGINA_VERTICAL}${CSS_IMPRESION}</style></head><body>
+    ${cabecera(fecha, 'Chocolates', `${n} tienda${n === 1 ? '' : 's'} · ${p.totales.Chocolates} registros`, recorte)}
+    <table class="choc" style="width:${anchoTabla}px"><thead><tr>
+      <th style="width:26px">#</th><th style="width:50px">Tienda</th>
+      <th class="der" style="width:62px">Registros</th>
+      <th style="width:${ancho}px">Picker</th><th class="aud" style="width:${ancho}px">Auditor</th>
+      <th class="peso der" style="width:76px">Peso (kg)</th></tr></thead>
+      <tbody>${vacia}${trs.join('')}
+      <tr style="background:#E8EDF3"><td></td><td style="font-size:8px;font-weight:800">TOTAL</td>
+        <td class="der">${p.totales.Chocolates}</td><td></td><td class="aud"></td><td class="peso"></td></tr></tbody></table>
+    ${notaAlPie(NOTA_CHOCOLATES, anchoTabla)}</body></html>`;
 }
 
 /** La lista con horas de la vista DETALLE. */
@@ -249,10 +363,10 @@ export function htmlDetalle(movs: MovimientoPlanilla[], fecha: string, recorte =
       <td class="der">${esc(formatearDuracion(duracionMinutos(m.asignadoEn, m.validadoEn)))}</td>
     </tr>`);
   return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
-    <title>Detalle ${esc(fecha)}</title><style>${CSS_IMPRESION}</style></head><body>
+    <title>Detalle ${esc(fecha)}</title><style>${PAGINA_HORIZONTAL}${CSS_IMPRESION}</style></head><body>
     ${cabecera(fecha, 'Abastecimiento Seco · detalle', `${movs.length} movimientos`, recorte)}
     <table><thead><tr><th>Tienda</th><th>Sección</th><th>Usuario</th><th class="der">Registros</th>
       <th>Inicio</th><th>Validado</th><th class="der">Duración</th></tr></thead>
       <tbody>${trs.join('')}</tbody></table>
-    ${firmas(NOTA_DETALLE)}</body></html>`;
+    ${notaAlPie(NOTA_DETALLE)}</body></html>`;
 }
