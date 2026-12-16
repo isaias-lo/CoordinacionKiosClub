@@ -27,7 +27,7 @@
 
 import { resolveStoreCode } from '@/features/picking/picking-utils';
 import { buscadorDeNombres, personaDeCuenta } from '@/features/picking/seguimiento/nombreDeCuenta';
-import type { MovimientoPlanilla } from './armarPlanilla';
+import type { MovimientoPlanilla, SeccionPlanilla } from './armarPlanilla';
 import { indiceRegistros, resolverOrigen } from './backorders';
 import { seccionDePlanilla } from './seccionDePlanilla';
 import { movimientoDeApertura } from '@/features/despacho/shared/aperturaEnEtiqueta';
@@ -58,6 +58,9 @@ export interface MovimientoOdoo {
   /** `scheduled_date`: lo manda solo `auditorias_dia`, para saber qué día se hizo una auditoría
    *  que todavía no se valida. Ver `auditadoDeOtrosDias`. */
   programadoEn?: string | null;
+  /** La sección de la mayoría de sus productos, cuando el origen no la dice. La manda
+   *  `planilla_dia` solo para lo que pasó por una tanda. Ver `columnaExtra.ts`. */
+  seccionProductos?: SeccionPlanilla | null;
 }
 
 /**

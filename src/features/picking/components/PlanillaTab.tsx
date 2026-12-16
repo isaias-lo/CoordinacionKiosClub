@@ -48,6 +48,7 @@ import { ESTADOS_TIENDA, SIMBOLO_ESTADO, contarAuditorias, contarEstados, estado
 import { csvVistaPlanilla, csvVistaDetalle } from '../planilla/csvPlanilla';
 import { filasConChocolates, htmlChocolates, htmlDetalle, htmlPlanilla, textoFechaLarga } from '../planilla/hojaImpresa';
 import { alineacionDelMenu, type LadoDelMenu } from '../planilla/menuImprimir';
+import { extrasPorColumna, textoEtiquetaExtra, totalesDeExtras } from '../planilla/columnaExtra';
 import { diaDeLaSemana, diaElegible, moverDia } from '../planilla/elegirDia';
 import type { Aviso, Escritura } from '../planilla/registroOlas';
 import { claveDeTarjeta, conNombresDePicking, etiquetasPorTarjeta, lineaDelNombre, otrasTiendasPorPersona,
@@ -1204,7 +1205,8 @@ function TablaPlanilla({ planilla, auditorias, diaDe, onCorregir, onCorregirAudi
   onCorregir: (celda: CeldaPlanilla, cod: string, seccion: SeccionPlanilla) => void;
   /** El reloj compartido. `null` hasta el primer efecto: ver el comentario en `PlanillaTab`. */
   ahora: Date | null;
-  /** Agregados, Extra y Solicitudes por tienda: van en una franja bajo su fila. */
+  /** Agregados, Extra y Solicitudes por tienda: van en la fila de su tienda, en la columna de su
+   *  sección (`planilla/columnaExtra.ts`). */
   extras: ReadonlyMap<string, ExtraPlanilla[]>;
   /** Trabajo del día para tiendas que hoy no despachan. */
   fueraDelDia: ExtraPlanilla[];
@@ -1214,8 +1216,14 @@ function TablaPlanilla({ planilla, auditorias, diaDe, onCorregir, onCorregirAudi
   /** Ir a la hoja de otro día («Ver la hoja del jue 10/12»). */
   onIrADia: (dia: string) => void;
 }) {
-  const totalExtras = planilla.filas.reduce(
-    (s, f) => s + (extras.get(f.cod) ?? []).reduce((t, x) => t + x.registros, 0), 0);
+  // Los Agregados, Extra y Solicitudes de cada tienda, repartidos por columna (sección 11 del
+  // mockup, 16/12/2026): cada uno va en la fila de SU tienda y en la columna de SU sección. Hasta
+  // acá iban juntos en una franja bajo la tienda, a la izquierda, y la de una tienda quedaba pegada
+  // arriba de la siguiente. Ver `planilla/columnaExtra.ts`.
+  const extrasPorTienda = useMemo(
+    () => planilla.filas.map(f => extrasPorColumna(extras.get(f.cod) ?? [])),
+    [planilla, extras]);
+  const totalesExtras = useMemo(() => totalesDeExtras(extrasPorTienda), [extrasPorTienda]);
   // Cada sección de cada tienda, en filas: un movimiento con SU auditoría al lado. Mockup aprobado
   // el 11/12/2026 (sección 8). Hasta acá eran dos listas sueltas por celda, y en una apertura de
   // ocho movimientos no se sabía qué auditoría era de cuál. Ver `filasDeCelda.ts`.
@@ -1272,7 +1280,14 @@ function TablaPlanilla({ planilla, auditorias, diaDe, onCorregir, onCorregirAudi
           {planilla.filas.map((f, i) => {
             const c = COLOR_ZONA[f.zona];
             const porSeccion = filasPorTienda[i];
-            const alto = Math.max(1, ...porSeccion.map(x => x.length));
+            const deExtras = extrasPorTienda[i];
+            // Cada columna lleva sus movimientos y, debajo, sus agregados. La tienda es tan alta
+            // como su columna más larga, más una línea si tiene agregados sin sección.
+            const altoColumnas = Math.max(1, ...SECCIONES.map((s, j) =>
+              porSeccion[j].length + deExtras.porSeccion[s].length));
+            const sinSeccion = deExtras.sinSeccion;
+            const alto = altoColumnas + (sinSeccion.length ? 1 : 0);
+            const nExtras = SECCIONES.reduce((t, s) => t + deExtras.porSeccion[s].length, sinSeccion.length);
             // Filas intercaladas por TIENDA, como la hoja impresa: todas las sub-filas de una
             // tienda llevan el mismo fondo.
             const clase = i % 2 ? 'fila par' : 'fila';
@@ -1282,7 +1297,7 @@ function TablaPlanilla({ planilla, auditorias, diaDe, onCorregir, onCorregirAudi
             }, { auditadas: 0, movimientos: 0 });
             return (
               <Fragment key={f.cod}>
-              {Array.from({ length: alto }, (_, k) => (
+              {Array.from({ length: altoColumnas }, (_, k) => (
                 <tr key={k} className={clase}>
                   {k === 0 && (
                     <>
@@ -1299,6 +1314,10 @@ function TablaPlanilla({ planilla, auditorias, diaDe, onCorregir, onCorregirAudi
                         {alto > 1 && (
                           <div style={{ fontSize: 10.5, color: '#64748B', marginTop: 4, lineHeight: 1.35 }}>
                             {deLaTienda.movimientos} movimientos<br />{deLaTienda.auditadas} auditados
+                            {nExtras > 0 && (
+                              <><br /><span style={{ color: '#0F766E', fontWeight: 700 }}>
+                                + {nExtras} {nExtras === 1 ? 'agregado' : 'agregados'}</span></>
+                            )}
                           </div>
                         )}
                       </td>
@@ -1306,19 +1325,23 @@ function TablaPlanilla({ planilla, auditorias, diaDe, onCorregir, onCorregirAudi
                   )}
                   {SECCIONES.map((s, j) => {
                     const filas = porSeccion[j];
-                    // Sin carga: una sola celda alta por columna, no una por sub-fila.
-                    if (filas.length === 0) {
+                    const suyos = deExtras.porSeccion[s];
+                    // Sin carga ni agregados: una sola celda alta por columna, no una por sub-fila.
+                    if (filas.length === 0 && suyos.length === 0) {
                       return k === 0 ? (
                         <Fragment key={s}>
-                          <td rowSpan={alto} className="vacia" style={{ ...H_TD, borderLeft: SEPARADOR }}>
+                          <td rowSpan={altoColumnas} className="vacia" style={{ ...H_TD, borderLeft: SEPARADOR }}>
                             <span style={{ fontSize: 11, color: '#64748B' }}>sin carga</span>
                           </td>
-                          <td rowSpan={alto} className="vacia" style={H_TD}><span style={{ color: '#CBD5E1' }}>·</span></td>
+                          <td rowSpan={altoColumnas} className="vacia" style={H_TD}><span style={{ color: '#CBD5E1' }}>·</span></td>
                         </Fragment>
                       ) : null;
                     }
                     const fila = filas[k];
                     if (!fila) {
+                      // Debajo de los movimientos de la columna van sus agregados; después, vacía.
+                      const x = suyos[k - filas.length];
+                      if (x) return <CeldaExtra key={s} x={x} onCorregir={onCorregirExtra} ahora={ahora} />;
                       return (
                         <Fragment key={s}>
                           <td className="vacia" style={{ ...H_TD, borderLeft: SEPARADOR }} />
@@ -1344,8 +1367,19 @@ function TablaPlanilla({ planilla, auditorias, diaDe, onCorregir, onCorregirAudi
                   })}
                 </tr>
               ))}
-              {(extras.get(f.cod)?.length ?? 0) > 0 && (
-                <FranjaExtras extras={extras.get(f.cod) ?? []} onCorregir={onCorregirExtra} ahora={ahora} />
+              {sinSeccion.length > 0 && (
+                // Lo que no es de ninguna sección —cintas de empaque, displays— en una línea propia,
+                // al final de su tienda: medido del 17/11 al 16/12/2026, 6 de 254.
+                <tr className={clase}>
+                  <td className="extra" colSpan={SECCIONES.length * 2} style={{ ...H_TD, borderLeft: SEPARADOR }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 22px', alignItems: 'baseline' }}>
+                      <span style={ETIQUETA_FRANJA} title="Sus productos no son de ninguna sección">
+                        Sin sección<span style={PILL_OLAS}>no va a olas</span>
+                      </span>
+                      {sinSeccion.map(x => <ItemExtra key={x.ref} x={x} onCorregir={onCorregirExtra} ahora={ahora} />)}
+                    </div>
+                  </td>
+                </tr>
               )}
               </Fragment>
             );
@@ -1371,15 +1405,23 @@ function TablaPlanilla({ planilla, auditorias, diaDe, onCorregir, onCorregirAudi
               </Fragment>
             ))}
           </tr>
-          {totalExtras > 0 && (
+          {totalesExtras.total > 0 && (
+            // El total de los agregados, separado igual que ellos: por columna, y los sin sección.
             <tr>
-              <td />
-              <td />
-              <td className="extra" colSpan={SECCIONES.length * 2}
-                  style={{ padding: '6px 10px', borderLeft: '2px solid #5EEAD4' }}>
-                <span style={ETIQUETA_FRANJA}>Total Agregados, Extra y Solicitudes</span>
-                <span style={{ ...NUM_EXTRA, marginLeft: 10 }}>{totalExtras}</span>
+              <td className="fija" style={{ ...H_TD_NUM, ...FIJA_EST }} />
+              <td className="fija extra" style={{ ...H_TD, ...FIJA_TIENDA }}>
+                <span style={ETIQUETA_FRANJA}>Agregados</span>
+                {totalesExtras.sinSeccion > 0 && (
+                  <div style={{ fontSize: 10.5, color: '#0F766E', marginTop: 2 }}>
+                    sin sección: <b>{totalesExtras.sinSeccion}</b>
+                  </div>
+                )}
               </td>
+              {SECCIONES.map(s => (
+                <td key={s} colSpan={2} className="extra" style={{ ...H_TD, ...NUM_EXTRA, borderLeft: SEPARADOR }}>
+                  {totalesExtras.porSeccion[s] || <span style={{ color: '#94A3B8' }}>—</span>}
+                </td>
+              ))}
             </tr>
           )}
         </tbody>
@@ -1472,35 +1514,36 @@ function BloqueAuditadoOtroDia({ grupos, ahora, onIrADia }: {
 }
 
 /**
- * La franja bajo una tienda: sus Agregados, Extra y Solicitudes del día.
+ * Un Agregado, Extra o Solicitud en la columna de su sección (sección 11 del mockup, 16/12/2026):
+ * debajo de los movimientos de esa sección, ocupando «Pickeó» y «Auditó» —no se auditan—, con su
+ * etiqueta verde y «no va a olas». La hora va igual que la de un movimiento: `LineaDelReloj`.
  *
- * Va en una fila propia y no en una columna más: la tabla ya necesita 1.180 px, y una columna
- * de 250 la llevaba a unos 1.430, más que una pantalla de notebook común. La franja solo agrega
- * alto, y solo en las tiendas que tienen algo (el 13/11/2026, 8 de 27).
+ * Hasta el 16/12/2026 iban en una franja bajo la tienda, todos juntos a la izquierda. Esa franja
+ * era una FILA y no una columna más porque la tabla ya necesita 1.180 px; esto tampoco agrega
+ * columnas: usa las de cada sección.
  */
-function FranjaExtras({ extras, onCorregir, ahora }: {
-  extras: ExtraPlanilla[];
+function CeldaExtra({ x, onCorregir, ahora }: {
+  x: ExtraPlanilla;
   onCorregir: (x: ExtraPlanilla) => void;
   ahora: Date | null;
 }) {
+  const linea = ahora ? lineaDeReloj(x.asignadoEn, x.validadoEn, ahora) : null;
   return (
-    <tr className="fila" style={{ borderBottom: '1px solid #E2E8F0' }}>
-      <td className="extra" />
-      <td className="extra" />
-      <td className="extra" colSpan={SECCIONES.length * 2}
-          style={{ padding: '5px 10px', borderLeft: '2px solid #5EEAD4' }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 22px', alignItems: 'baseline' }}>
-          <span style={ETIQUETA_FRANJA}>
-            Agregados, Extra y Solicitudes<span style={PILL_OLAS}>no va a olas</span>
-          </span>
-          {extras.map(x => <ItemExtra key={x.ref} x={x} onCorregir={onCorregir} ahora={ahora} />)}
-        </div>
-      </td>
-    </tr>
+    <td colSpan={2} className="extra" style={{ ...H_TD, borderLeft: SEPARADOR }} title={x.origin}>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
+        <span style={{ ...NUM_EXTRA, minWidth: 30, textAlign: 'right', flex: 'none' }}>{x.registros}</span>
+        <span style={CHIP_EXTRA}>{textoEtiquetaExtra(x)}</span>
+        <BotonPickerExtra x={x} onCorregir={onCorregir} />
+      </div>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', paddingLeft: 38 }}>
+        {linea && <LineaDelReloj linea={linea} />}
+        <span style={{ ...PILL_OLAS, marginLeft: 0 }}>no va a olas</span>
+      </div>
+    </td>
   );
 }
 
-/** Un movimiento de la franja: productos, qué es, quién lo hizo y cuánto tardó. */
+/** Un movimiento de la línea «Sin sección»: productos, qué es, quién lo hizo y cuánto tardó. */
 function ItemExtra({ x, onCorregir, ahora }: {
   x: ExtraPlanilla;
   onCorregir: (x: ExtraPlanilla) => void;
@@ -1510,7 +1553,7 @@ function ItemExtra({ x, onCorregir, ahora }: {
   return (
     <div style={{ display: 'inline-flex', gap: 7, alignItems: 'baseline' }} title={x.origin}>
       <span style={NUM_EXTRA}>{x.registros}</span>
-      <span style={CHIP_EXTRA}>{x.etiqueta}</span>
+      <span style={CHIP_EXTRA}>{textoEtiquetaExtra(x)}</span>
       <BotonPickerExtra x={x} onCorregir={onCorregir} />
       <Contador r={r} />
     </div>

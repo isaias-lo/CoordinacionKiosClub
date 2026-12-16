@@ -71,6 +71,9 @@ export interface ExtraPlanilla {
   tanda?: string;
   /** La cuenta tuvo otra tanda en esta tienda ese día. Ver `MovimientoPlanilla.variasTandas`. */
   variasTandas?: boolean;
+  /** La sección de la mayoría de sus productos, si el origen no la dice: decide la columna donde
+   *  se dibuja (`columnaExtra.ts`). NO es `seccion`, que es la que se guarda al corregir. */
+  seccionProductos?: SeccionPlanilla | null;
 }
 
 export interface ExtrasDelDia {
@@ -191,6 +194,7 @@ export function extrasDesdeOdoo(
       asignadoEn: m.asignadoEn,
       validadoEn: m.validadoEn,
       ...(m.tanda?.trim() ? { tanda: m.tanda.trim() } : {}),
+      ...(m.seccionProductos ? { seccionProductos: m.seccionProductos } : {}),
     };
     if (delDia) {
       const lista = porTienda.get(cod);

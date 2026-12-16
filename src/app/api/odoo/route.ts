@@ -12,6 +12,8 @@ import {
 import { buscadorDeNombres, personaDeCuenta } from '@/features/picking/seguimiento/nombreDeCuenta';
 import { horaDeAsignacion } from '@/features/picking/planilla/horasPlanilla';
 import { fechaParaOrigen } from '@/features/picking/planilla/auditores';
+import type { SeccionPlanilla } from '@/features/picking/planilla/armarPlanilla';
+import { pideSeccionPorProductos, seccionPorProductos } from '@/features/picking/planilla/columnaExtra';
 import { correccionPara, indiceCorrecciones, type CorreccionAuditor } from '@/features/picking/planilla/correccionAuditor';
 import { paraResumen, resumenDeAuditorias } from '@/features/picking/seguimiento/resumenAuditoria';
 import { faltaTrazaDelNombre, type FilaNombreDePicking } from '@/features/picking/planilla/nombreDePicking';
@@ -380,6 +382,59 @@ async function _leerPacksDeOdoo(): Promise<PackDeProducto[]> {
   return packsDeListas(listas.records, componentes.records);
 }
 const packsCacheados = unstable_cache(_leerPacksDeOdoo, ['odoo-packs-lista-materiales'], { revalidate: 21_600 });
+
+/**
+ * [PLANILLA] La sección de cada Agregado o Solicitud según sus PRODUCTOS: la de la mayoría de sus
+ * líneas, por la categoría de cada producto. La tabla y lo medido están en
+ * `planilla/columnaExtra.ts`. Solo de los ids que se piden —con tanda y sin la sección escrita en
+ * el origen—, así que un día sin agregados no consulta nada. Devuelve un objeto y no un Map porque
+ * pasa por la caché de Vercel.
+ */
+async function _seccionesPorProductos(ids: number[]): Promise<Record<number, SeccionPlanilla>> {
+  const url = SRV_URL_PROCESSED, db = SRV_DB, apiKey = SRV_API_KEY, uid = _cachedUid;
+  if (!uid || !url || !db || !apiKey) throw new Error('Config Odoo no disponible para la sección por productos');
+  const lineas = (await odooRpc(url, {
+    service: 'object', method: 'execute_kw',
+    args: [db, uid, apiKey, 'stock.move', 'search_read',
+      [[['picking_id', 'in', ids]]], { fields: ['picking_id', 'product_id'], limit: 5000 }],
+  })) as Array<{ picking_id: [number, string] | false; product_id: [number, string] | false }>;
+  const productos = [...new Set(lineas.flatMap(l => (Array.isArray(l.product_id) ? [l.product_id[0]] : [])))];
+  if (!productos.length) return {};
+  const categorias = (await odooRpc(url, {
+    service: 'object', method: 'execute_kw',
+    args: [db, uid, apiKey, 'product.product', 'read', [productos], { fields: ['categ_id'] }],
+  })) as Array<{ id: number; categ_id: [number, string] | false }>;
+  const categoriaDe = new Map(categorias.map(p => [p.id, Array.isArray(p.categ_id) ? p.categ_id[1] : '']));
+  const porMovimiento = new Map<number, string[]>();
+  for (const l of lineas) {
+    if (!Array.isArray(l.picking_id) || !Array.isArray(l.product_id)) continue;
+    const lista = porMovimiento.get(l.picking_id[0]) ?? [];
+    lista.push(categoriaDe.get(l.product_id[0]) ?? '');
+    porMovimiento.set(l.picking_id[0], lista);
+  }
+  const res: Record<number, SeccionPlanilla> = {};
+  for (const [id, cats] of porMovimiento) {
+    const s = seccionPorProductos(cats);
+    if (s) res[id] = s;
+  }
+  return res;
+}
+// Diez minutos: los productos de un movimiento casi no cambian y la Planilla se refresca cada 3. La
+// clave lleva los ids, así que un agregado nuevo hace su propia consulta. Un error NO se guarda en
+// la caché: se reintenta en la vuelta siguiente.
+const seccionesPorProductosCacheadas = unstable_cache(
+  _seccionesPorProductos, ['odoo-seccion-por-productos'], { revalidate: 600 });
+
+async function seccionesPorProductos(ids: number[]): Promise<Record<number, SeccionPlanilla>> {
+  if (!ids.length) return {};
+  try {
+    return await seccionesPorProductosCacheadas([...ids].sort((a, b) => a - b));
+  } catch {
+    // Sin la sección por productos, esos movimientos se dibujan en «Sin sección», como cuando el
+    // origen no dice nada. La Planilla no se cae por esto.
+    return {};
+  }
+}
 
 // In-flight dedup adicional: cubre la ventana antes de que unstable_cache registre el
 // resultado (si dos requests idénticos llegan casi al mismo tiempo en la misma instancia lambda).
@@ -821,6 +876,11 @@ export async function POST(req: NextRequest) {
       const movimientos: Array<Record<string, unknown>> = [];
       for (const fecha of fechas) {
         const ops = await getDayPickings(fecha, true);
+        // [PLANILLA] La sección de los Agregados y Solicitudes cuyo origen no la dice: la de sus
+        // productos. Solo de los que pasaron por una tanda, los únicos que la Planilla muestra.
+        // Ver `planilla/columnaExtra.ts`.
+        const porProductos = await seccionesPorProductos(
+          ops.filter(p => p.batch !== '' && pideSeccionPorProductos(p.origin)).map(p => p.id));
         for (const p of ops) {
           movimientos.push({
             ref: p.name, origin: p.origin, estado: p.state,
@@ -841,6 +901,8 @@ export async function POST(req: NextRequest) {
             // El día que se pidió, no el `scheduled_date` crudo: es la clave con la que
             // `movimientosDesdeOdoo` decide si ese movimiento le corresponde a esa tienda.
             dia: fecha,
+            // En qué columna se dibuja un agregado cuyo origen no dice la sección. Ver arriba.
+            seccionProductos: porProductos[p.id] ?? null,
           });
         }
       }
