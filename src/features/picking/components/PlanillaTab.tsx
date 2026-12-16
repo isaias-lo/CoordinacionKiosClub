@@ -48,6 +48,8 @@ import { ESTADOS_TIENDA, SIMBOLO_ESTADO, contarAuditorias, contarEstados, estado
 import { csvVistaPlanilla, csvVistaDetalle } from '../planilla/csvPlanilla';
 import { filasConChocolates, htmlChocolates, htmlDetalle, htmlPlanilla, textoFechaLarga } from '../planilla/hojaImpresa';
 import { alineacionDelMenu, type LadoDelMenu } from '../planilla/menuImprimir';
+import { columnasFaltantes, filasReemplazadas, textoRespaldoListo, type EscritasPorPestana, type PestanaRespaldo }
+  from '../seguimiento/respaldoProductividad';
 import { extrasPorColumna, textoEtiquetaExtra, totalesDeExtras } from '../planilla/columnaExtra';
 import { diaDeLaSemana, diaElegible, moverDia } from '../planilla/elegirDia';
 import type { Aviso, Escritura } from '../planilla/registroOlas';
@@ -120,6 +122,8 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
   const [pidiendoAuditor, setPidiendoAuditor] = useState<PedidoAuditor | null>(null);
   // El registro en «Abastecimiento por Olas». `null` = el cuadro está cerrado.
   const [registro, setRegistro] = useState<RespuestaOlas | null>(null);
+  // La copia del día a «Productividad pickers · Respaldo», que va justo después de registrar en olas.
+  const [respaldo, setRespaldo] = useState<EstadoRespaldo | null>(null);
   const [consultandoOlas, setConsultandoOlas] = useState(false);
   // El registro en «Auditorias_KIOSCLUB». `abiertoAud` separado de la respuesta: el cuadro se abre
   // al toque, con el rango, y la respuesta llega después. `audRevisado` es el rango de la última
@@ -542,10 +546,39 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
       : []),
     [eligiendo, movimientos, extras]);
 
+  // Copia el día a «Productividad pickers · Respaldo» (paso 6 del plan del 01/12/2026) con lo MISMO
+  // que muestra Estadísticas: sus pedidos con la persona de cada uno y las filas por persona. El
+  // registro de olas se pide fresco: el día se acaba de escribir y la caché de 5 minutos puede no
+  // tenerlo. Ver `seguimiento/respaldoProductividad.ts`.
+  const respaldar = useCallback(async (dia: string) => {
+    setRespaldo({ estado: 'copiando' });
+    try {
+      const rs = await fetch('/api/odoo', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'picking_stats_range', dateFrom: dia, dateTo: dia,
+                               detalle: true, registroFresco: true }),
+      });
+      const s = await rs.json().catch(() => null) as
+        { pedidos?: unknown; porEspecialidad?: unknown; error?: string } | null;
+      if (!rs.ok || !s || !Array.isArray(s.pedidos)) throw new Error(s?.error ?? 'Estadísticas no respondió.');
+      const rr = await fetch('/api/respaldo-productividad', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fecha: dia, pedidos: s.pedidos, porEspecialidad: s.porEspecialidad }),
+      });
+      const j = await rr.json().catch(() => null) as { ok?: boolean; error?: string; url?: string;
+        escritas?: Partial<Record<PestanaRespaldo, EscritasPorPestana>> } | null;
+      if (!rr.ok || !j?.ok || !j.escritas) throw new Error(j?.error ?? 'No se pudo escribir el respaldo.');
+      setRespaldo({ estado: 'listo', escritas: j.escritas, url: j.url ?? null });
+    } catch (e) {
+      setRespaldo({ estado: 'error', error: e instanceof Error ? e.message : 'No se pudo escribir el respaldo.' });
+    }
+  }, []);
+
   // La vista previa y la escritura son la misma llamada con `confirmar` distinto, para que lo
   // que se muestra sea literalmente lo que se va a escribir.
   const llamarOlas = useCallback(async (confirmar: boolean, crear = false) => {
     setConsultandoOlas(true);
+    if (!confirmar) setRespaldo(null);
     try {
       const r = await fetch('/api/planilla-olas', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -569,13 +602,18 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
       // Si se escribió, el aviso de días pendientes puede haber quedado viejo: el día que
       // acabamos de registrar ya no lo está. Sin esto seguiría avisando de algo ya resuelto,
       // que es la forma más rápida de que un aviso deje de leerse.
-      if (j?.modo === 'escrito') void buscarPendientes();
+      if (j?.modo === 'escrito') {
+        void buscarPendientes();
+        // Y la copia del mismo día al respaldo de productividad. Va después y aparte: si falla, lo
+        // registrado en olas queda igual y el cuadro ofrece reintentar.
+        void respaldar(fecha);
+      }
     } catch {
       setRegistro({ ok: false, error: 'No se pudo hablar con el servidor' });
     } finally {
       setConsultandoOlas(false);
     }
-  }, [fecha, movimientos, cods, buscarPendientes]);
+  }, [fecha, movimientos, cods, buscarPendientes, respaldar]);
 
   // «Registrar auditoría». Igual que olas: la vista previa y la escritura son la misma llamada con
   // `confirmar` distinto. A diferencia de olas, no se manda nada de la pantalla: el servidor saca
@@ -1027,9 +1065,10 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
       {montado && registro && createPortal(
         <CuadroOlas
           r={registro} fecha={fecha} trabajando={consultandoOlas}
-          onCerrar={() => setRegistro(null)}
+          onCerrar={() => { setRegistro(null); setRespaldo(null); }}
           onConfirmar={() => void llamarOlas(true)}
           onCrear={() => void llamarOlas(true, true)}
+          respaldo={respaldo} onRespaldar={() => void respaldar(fecha)}
         />,
         document.body,
       )}
@@ -2049,6 +2088,62 @@ const CHIP_EXTRA = { fontSize: 11, fontWeight: 700, color: '#0F766E', background
 const NUM_EXTRA = { fontFamily: 'ui-monospace, monospace', fontVariantNumeric: 'tabular-nums', fontWeight: 700,
                     color: '#0F172A' } as const;
 
+/** Cómo va la copia del día a «Productividad pickers · Respaldo». */
+type EstadoRespaldo =
+  | { estado: 'copiando' }
+  | { estado: 'listo'; escritas: Partial<Record<PestanaRespaldo, EscritasPorPestana>>; url: string | null }
+  | { estado: 'error'; error: string };
+
+/** La línea del respaldo en el cuadro de olas: copiando, listo (con cuánto se escribió) o el error. */
+function AvisoRespaldo({ respaldo, onRespaldar }: { respaldo: EstadoRespaldo | null; onRespaldar: () => void }) {
+  if (!respaldo) return null;
+  if (respaldo.estado === 'copiando') {
+    return (
+      <div style={CAJA_RESPALDO}>
+        <Loader2 size={14} style={{ animation: 'spin 1s linear infinite', flex: 'none' }} />
+        Copiando el día al respaldo de productividad…
+      </div>
+    );
+  }
+  if (respaldo.estado === 'error') {
+    // Lo registrado en olas no depende de esto: queda escrito igual, y el respaldo se reintenta.
+    return (
+      <div style={{ ...CAJA_RESPALDO, background: '#FEF2F2', border: '1px solid #FECACA', color: '#991B1B' }}>
+        <span style={{ flex: 1, minWidth: 0 }}><strong>No se pudo copiar al respaldo.</strong> {respaldo.error}</span>
+        <button type="button" onClick={onRespaldar} style={BTN_SEC}>Reintentar</button>
+      </div>
+    );
+  }
+  const reemplazadas = filasReemplazadas(respaldo.escritas);
+  const faltan = columnasFaltantes(respaldo.escritas);
+  return (
+    <div style={{ ...CAJA_RESPALDO, display: 'block' }}>
+      <div><strong>✓ Copiado al respaldo:</strong> {textoRespaldoListo(respaldo.escritas)}.</div>
+      {reemplazadas > 0 && (
+        <div style={{ marginTop: 3, color: '#475569' }}>El día ya estaba copiado: se reemplazó, no se duplicó.</div>
+      )}
+      {faltan.length > 0 && (
+        <div style={{ marginTop: 3, color: '#92400E' }}>
+          La planilla no tiene {faltan.length === 1 ? 'la columna' : 'las columnas'}{' '}
+          {faltan.map(c => `«${c}»`).join(', ')}: eso no se copió.
+        </div>
+      )}
+      {respaldo.url && (
+        <a href={respaldo.url} target="_blank" rel="noreferrer"
+           style={{ display: 'inline-block', marginTop: 5, fontWeight: 700, color: '#1E40AF' }}>
+          Abrir «Productividad pickers · Respaldo»
+        </a>
+      )}
+    </div>
+  );
+}
+
+const CAJA_RESPALDO = {
+  margin: '-4px 0 14px', padding: '10px 13px', background: '#F8FAFC', border: '1px solid #CBD5E1',
+  borderRadius: 10, fontSize: 12.5, color: '#1E293B', lineHeight: 1.55,
+  display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap',
+} as const;
+
 /** Lo que devuelve `/api/planilla-olas`, en sus dos modos y en sus fallas. */
 interface RespuestaOlas {
   ok: boolean;
@@ -2074,7 +2169,7 @@ interface RespuestaOlas {
  * listas» en grande haría que nadie leyera los tres avisos de abajo, que son justamente las
  * filas que van a quedar sin registrar y que alguien tiene que escribir a mano.
  */
-function CuadroOlas({ r, fecha, trabajando, onCerrar, onConfirmar, onCrear }: {
+function CuadroOlas({ r, fecha, trabajando, onCerrar, onConfirmar, onCrear, respaldo, onRespaldar }: {
   r: RespuestaOlas;
   fecha: string;
   trabajando: boolean;
@@ -2082,6 +2177,11 @@ function CuadroOlas({ r, fecha, trabajando, onCerrar, onConfirmar, onCrear }: {
   onConfirmar: () => void;
   /** Armar el bloque del día y registrarlo en la misma pasada. */
   onCrear: () => void;
+  /** Cómo va la copia del día al respaldo de productividad. */
+  respaldo: EstadoRespaldo | null;
+  /** Copiar el día al respaldo: después de registrar lo hace solo; esto es para reintentar, o para
+   *  un día que ya estaba registrado y no tiene nada nuevo que escribir. */
+  onRespaldar: () => void;
 }) {
   useEffect(() => {
     const alTecla = (e: KeyboardEvent) => { if (e.key === 'Escape') onCerrar(); };
@@ -2192,6 +2292,21 @@ function CuadroOlas({ r, fecha, trabajando, onCerrar, onConfirmar, onCrear }: {
                       ({celdas} celdas: el nombre en <strong>F</strong> y la cuenta de Odoo en{' '}
                       <strong>S</strong>). No se toca ninguna otra columna.</>}
             </div>
+
+            {/* El respaldo de productividad (paso 6 del plan del 01/12/2026). Al escribir se copia
+                solo. Sin nada nuevo que escribir —un día que ya estaba registrado— se puede copiar
+                igual con el botón. */}
+            {escrito || respaldo
+              ? <AvisoRespaldo respaldo={respaldo} onRespaldar={onRespaldar} />
+              : (
+                <div style={{ margin: '-4px 0 14px', fontSize: 12, color: '#475569', lineHeight: 1.5,
+                              display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <span>Al registrar, el día también se copia en «Productividad pickers · Respaldo».</span>
+                  {n === 0 && (
+                    <button type="button" onClick={onRespaldar} style={BTN_SEC}>Copiar el día al respaldo</button>
+                  )}
+                </div>
+              )}
 
             {/* Las primeras filas, con nombre y todo: confirmar a ciegas no es confirmar. */}
             {!escrito && celdas > 0 && (

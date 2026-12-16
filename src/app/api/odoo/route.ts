@@ -507,6 +507,9 @@ export async function POST(req: NextRequest) {
     /** [ESTADÍSTICAS] Devolver también cada pedido con a quién se le contó y cómo se supo: el
      *  desglose por persona. Solo a pedido, porque un mes son miles de filas. */
     detalle?: boolean;
+    /** [RESPALDO] Leer el registro de olas sin la caché de 5 minutos: lo pide el respaldo de
+     *  productividad justo después de registrar el día. Ver `seguimiento/respaldoProductividad.ts`. */
+    registroFresco?: boolean;
       // Se ignora: la URL del servidor sale siempre del entorno (ver list_databases).
       config?: { url?: string };
     };
@@ -1408,8 +1411,12 @@ export async function POST(req: NextRequest) {
       let idx = indiceRegistro([]);
       let registroOlas = false;
       try {
+        // `registroFresco`: lo pide el respaldo de productividad justo DESPUÉS de registrar, cuando
+        // la caché de 5 minutos todavía puede tener la hoja sin el día recién escrito. Ver
+        // `seguimiento/respaldoProductividad.ts`.
+        const leer = body.registroFresco === true ? leerRegistro : registroCacheado;
         idx = indiceRegistro(filasDeRegistro(
-          await registroCacheado(correr(dateFrom, -7), correr(dateTo, 7))));
+          await leer(correr(dateFrom, -7), correr(dateTo, 7))));
         registroOlas = true;
       } catch (e) {
         console.error('[picking_stats_range] registro de olas', e);
