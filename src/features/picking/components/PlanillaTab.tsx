@@ -46,6 +46,7 @@ import { ESTADOS_TIENDA, SIMBOLO_ESTADO, contarAuditorias, contarEstados, estado
          textoEstado, type EstadoTienda } from '../planilla/estadoTienda';
 import { csvVistaPlanilla, csvVistaDetalle } from '../planilla/csvPlanilla';
 import { htmlDetalle, htmlPlanilla, textoFechaLarga } from '../planilla/hojaImpresa';
+import { diaDeLaSemana, diaElegible, moverDia } from '../planilla/elegirDia';
 import type { Aviso, Escritura } from '../planilla/registroOlas';
 import { claveDeTarjeta, conNombresDePicking, etiquetasPorTarjeta, lineaDelNombre, otrasTiendasPorPersona,
          paraContarTandas, tandasPorTarjeta, type FilaNombreDePicking } from '../planilla/nombreDePicking';
@@ -77,8 +78,9 @@ const SIN_PERSONAS: Elegible[] = [];
 
 export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
   // El día que se está mirando. Arranca SIEMPRE en hoy: abrir en otro día sería el peor
-  // resultado posible, porque la pantalla se parece demasiado a la de hoy. Solo se mueve
-  // desde el aviso de días sin registrar, que es una acción explícita.
+  // resultado posible, porque la pantalla se parece demasiado a la de hoy. Se mueve solo con
+  // una acción explícita: el aviso de días sin registrar y, desde el 15/12/2026, el selector de
+  // día de la barra (`elegirDia.ts`). La banda ámbar dice siempre cuando no es hoy.
   const hoy = useMemo(() => fechaISOLocal(), []);
   const [fecha, setFecha] = useState(hoy);
   const esHoy = fecha === hoy;
@@ -694,6 +696,26 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
             </button>
           )}
         </div>
+        {/* El día que se mira (sección 9 del mockup, aprobada el 15/12/2026): cualquier día hasta
+            hoy, para responder «¿quién hizo PHU el sábado?» sin esperar el aviso de días sin
+            registrar. Las flechas van de a un día y la fecha abre el calendario del navegador.
+            Con el buscador vacío se ve el día entero; con «PHU», solo esa tienda. */}
+        <div role="group" aria-label="Día de la Planilla" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <span style={{ fontSize: 12, fontWeight: 700, color: '#475569' }}>Día</span>
+          <button type="button" onClick={() => setFecha(f => moverDia(f, -1, hoy))}
+                  aria-label="Día anterior" title="Día anterior" style={BTN_DIA}>‹</button>
+          <span style={{ fontSize: 12.5, fontWeight: 700, color: esHoy ? '#64748B' : '#1E3A8A', minWidth: 24 }}>
+            {diaDeLaSemana(fecha)}
+          </span>
+          <input type="date" value={fecha} max={hoy} aria-label="Elegir el día de la Planilla"
+                 onChange={e => { const f = diaElegible(e.target.value, hoy); if (f) setFecha(f); }}
+                 style={{ ...CAMPO_DIA, ...(esHoy ? null : CAMPO_DIA_OTRO) }} />
+          <button type="button" onClick={() => setFecha(f => moverDia(f, 1, hoy))} disabled={esHoy}
+                  aria-label="Día siguiente" title="Día siguiente"
+                  style={{ ...BTN_DIA, opacity: esHoy ? 0.4 : 1, cursor: esHoy ? 'default' : 'pointer' }}>›</button>
+          <button type="button" onClick={() => setFecha(hoy)} disabled={esHoy}
+                  style={{ ...BTN_SEC, opacity: esHoy ? 0.5 : 1, cursor: esHoy ? 'default' : 'pointer' }}>Hoy</button>
+        </div>
         <button type="button" onClick={() => void cargar()} disabled={cargando}
                 style={{ ...BTN_SEC, opacity: cargando ? 0.6 : 1 }}
                 title="Volver a pedirle el día a Odoo">
@@ -998,6 +1020,13 @@ const BTN_BASE = {
   fontFamily: 'inherit', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6,
 } as const;
 const BTN_SEC = { ...BTN_BASE, background: '#fff', color: '#334155', border: '1.5px solid #CBD5E1' };
+// El selector de día (sección 9 del mockup): flechas angostas y la fecha resaltada en azul cuando no
+// es hoy, igual que el buscador cuando tiene texto.
+const BTN_DIA = { ...BTN_SEC, width: 34, padding: 0, justifyContent: 'center', fontSize: 17 } as const;
+const CAMPO_DIA = { minHeight: 36, boxSizing: 'border-box', padding: '0 8px', fontSize: 13, fontWeight: 600,
+                    fontFamily: 'inherit', borderRadius: 9, border: '1.5px solid #CBD5E1', color: '#334155',
+                    background: '#fff' } as const;
+const CAMPO_DIA_OTRO = { border: '1.5px solid #1E40AF', background: '#EEF2FF', color: '#1E3A8A' } as const;
 // Las pastillas de zona. Son botones, así que les toca el reset que los `<span>` no necesitaban:
 // sin `font` heredado un botón sale con la tipografía del sistema y la fila de zonas se desalinea.
 const PASTILLA = {
