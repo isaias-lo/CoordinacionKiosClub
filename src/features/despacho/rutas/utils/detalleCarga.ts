@@ -16,6 +16,17 @@
 // Lo que Picking ya imprimió y Bodega todavía no guarda va aparte, como «en Picking, sin guardar»:
 // es un anticipo, no carga.
 //
+// ── DÍAS PASADOS Y 2ª VUELTA (16 dic 2026) ─────────────────────────────────────────────────────
+//
+// Isaias: «me sale en la lupa productos sin peso "en picking", lo que es de segunda vuelta». La 2ª
+// vuelta mira el día de ORIGEN, y el estado de Bodega de un día pasado se descarta: el 16 dic las
+// filas `santiago` del 12, 14 y 15 quedaron en `{_handled}`. Sin nada guardado, todo lo de Picking
+// caía en «sin guardar», sin peso. Pero lo guardado sí quedó en el REGISTRO (`despacho_rm` /
+// `despacho_regiones`, por `fecha_armado`), unidad por unidad y con su peso. Así que, para una
+// tienda sin nada en el estado de Bodega, las unidades salen del registro (`unidadesDeRegistro`).
+// El registro no tiene el nombre del producto escaneado: eso solo vive en el estado del día.
+// Además, Congelados (CC/CN) no va en este tablero de seco, y lo de Picking lleva su peso si lo tiene.
+//
 // Solo para mirar: nada de esto entra a la capacidad del camión, al registro ni al manifiesto.
 
 import { nombreContenido } from '../../shared/contenidoCarga';
@@ -50,6 +61,8 @@ export interface UnidadSinGuardar {
   /** «Pallet», «Caja negra», «Web / retiro»… */
   texto: string;
   contenido?: string;
+  /** Kilos que Picking ya anotó, si los tiene. */
+  peso?: number;
 }
 
 export interface DetalleTienda {
@@ -77,6 +90,21 @@ export interface FilaPickingDetalle {
   store_cod?: string | null;
   tipo?: string | null;
   contenido?: string | null;
+  peso_kg?: number | string | null;
+}
+
+/** Fila del registro de despacho (`despacho_rm` / `despacho_regiones`) de seco. */
+export interface FilaRegistroDetalle {
+  cod?: string | null;
+  /** 'Pallet', 'Bulto', 'Bulto CH', 'Web / retiro', 'Adquisición'. */
+  tipo?: string | null;
+  /** 'Comida', 'Hogar-Aseo', 'Chocolate'; vacío en un pallet web. */
+  carga?: string | null;
+  peso_kg?: number | string | null;
+  /** «P1», «B2», «CH3». */
+  n_pallet_bulto?: string | null;
+  picking_slot_id?: number | string | null;
+  created_at?: string | null;
 }
 
 const ORDEN_CLASE: Record<ClaseUnidad, number> = { pallet: 0, contenedor: 1, bulto: 2, chocolate: 3, agregado: 4 };
@@ -129,6 +157,50 @@ export function unidadDeItem(item: ItemBodega, espejo: 'santiago' | 'regiones'):
   };
 }
 
+/**
+ * Las unidades de UNA tienda según el registro. Una misma unidad puede estar dos veces (se volvió a
+ * registrar con otra `fecha`, p. ej. 02SCL del 12 dic): queda la última por número.
+ */
+export function unidadesDeRegistro(filas: FilaRegistroDetalle[]): UnidadDetalle[] {
+  const porNumero = new Map<string, FilaRegistroDetalle>();
+  for (const f of filas) {
+    const n = String(f.n_pallet_bulto ?? '').trim();
+    const llave = n || `#${porNumero.size}`;
+    const antes = porNumero.get(llave);
+    if (!antes || String(f.created_at ?? '') >= String(antes.created_at ?? '')) porNumero.set(llave, f);
+  }
+  const out: UnidadDetalle[] = [];
+  for (const f of porNumero.values()) {
+    const tipo = String(f.tipo ?? '').trim();
+    const t = tipo.toLowerCase();
+    const agregado = etiquetaAgregado(tipo);
+    const clase: ClaseUnidad | null = agregado ? 'agregado'
+      : t === 'pallet' ? 'pallet'
+      : t === 'bulto ch' || t === 'chocolate' ? 'chocolate'
+      : t === 'bulto' ? 'bulto'
+      : t === 'contenedor' ? 'contenedor'
+      : null;
+    if (!clase) continue;
+    const carga = String(f.carga ?? '').trim();
+    const web = clase === 'pallet' && !carga;
+    const peso = Number(f.peso_kg) > 0 ? Number(f.peso_kg) : 0;
+    const slot = Number(f.picking_slot_id) || 0;
+    out.push({
+      clase,
+      etiqueta: String(f.n_pallet_bulto ?? '').trim(),
+      contenido: agregado ?? (clase === 'chocolate' ? 'Chocolate' : web ? 'Web' : nombreContenido(carga)),
+      peso,
+      sinPesar: clase !== 'agregado' && !web && peso <= 0,
+      web,
+      ...(slot ? { pickingSlotId: slot } : {}),
+    });
+  }
+  return ordenarUnidades(out);
+}
+
+/** Cajas de Congelados: van en su propio tablero, no en el de seco. */
+const TIPOS_CONGELADO = new Set(['CC', 'CN']);
+
 function claseDePicking(tipo: string): { clase: ClaseUnidad; texto: string } | null {
   switch (tipo.trim().toUpperCase()) {
     case 'P':  return { clase: 'pallet', texto: 'Pallet' };
@@ -169,10 +241,12 @@ export function detallesPorTienda(args: {
   santiago: unknown;
   regiones: unknown;
   picking: FilaPickingDetalle[];
+  /** Registro de seco del mismo día de armado: respaldo para tiendas sin estado de Bodega. */
+  registro?: FilaRegistroDetalle[];
   norm: (cod: string) => string;
   codDeNombre: (nombre: string) => string | undefined;
 }): Record<string, DetalleTienda> {
-  const { santiago, regiones, picking, norm, codDeNombre } = args;
+  const { santiago, regiones, picking, registro = [], norm, codDeNombre } = args;
   const out: Record<string, DetalleTienda> = {};
   const de = (cod: string) => (out[cod] ??= { unidades: [], sinGuardar: [] });
   const guardados = new Set<number>();
@@ -201,14 +275,35 @@ export function detallesPorTienda(args: {
     if (cod) agregar(cod, items, 'regiones');
   }
 
+  // Tiendas que el estado de Bodega ya no tiene (día pasado): lo que quedó en el registro.
+  const registroPorTienda = new Map<string, FilaRegistroDetalle[]>();
+  for (const f of registro) {
+    if (!f.cod) continue;
+    const cod = norm(f.cod);
+    const l = registroPorTienda.get(cod);
+    if (l) l.push(f); else registroPorTienda.set(cod, [f]);
+  }
+  for (const [cod, filas] of registroPorTienda) {
+    if (out[cod]?.unidades.length) continue;
+    const d = de(cod);
+    for (const u of unidadesDeRegistro(filas)) {
+      if (u.pickingSlotId) guardados.add(u.pickingSlotId);
+      d.unidades.push(u);
+    }
+  }
+
   for (const f of picking) {
     if (!f.store_cod || (f.id && guardados.has(f.id))) continue;
+    if (TIPOS_CONGELADO.has(String(f.tipo ?? '').trim().toUpperCase())) continue;
     const c = claseDePicking(String(f.tipo ?? ''));
     if (!c) continue;
     const contenido = c.clase === 'pallet' || c.clase === 'contenedor' || (c.clase === 'bulto' && c.texto === 'Bulto')
       ? (f.contenido ? nombreContenido(f.contenido) : undefined)
       : undefined;
-    de(norm(f.store_cod)).sinGuardar.push({ clase: c.clase, texto: c.texto, ...(contenido ? { contenido } : {}) });
+    const peso = Number(f.peso_kg) > 0 ? Number(f.peso_kg) : 0;
+    de(norm(f.store_cod)).sinGuardar.push({
+      clase: c.clase, texto: c.texto, ...(contenido ? { contenido } : {}), ...(peso ? { peso } : {}),
+    });
   }
 
   for (const d of Object.values(out)) {
