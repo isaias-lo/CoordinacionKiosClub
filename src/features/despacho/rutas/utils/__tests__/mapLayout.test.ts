@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   clampMapPct, mapaColapsado, anchoCortina, alTocarCortina, ANCHO_TIENDAS_PX, MANIJA_PX,
-  MAP_PCT_DEFAULT, MAP_PCT_MIN, MAP_PCT_MAX, clampArrastre, MAP_PCT_DRAG_MAX, mapaOcultoInicial, ANCHO_MAPA_PLEGADO_PX,
+  MAP_PCT_DEFAULT, MAP_PCT_MIN, MAP_PCT_MAX, clampArrastre, MAP_PCT_DRAG_MAX, mapaOcultoInicial, mapaOcultoAlEntrar, ANCHO_MAPA_PLEGADO_PX,
 } from '../mapLayout';
 
 describe('anchoCortina — el test que protege la factura', () => {
@@ -170,5 +170,17 @@ describe('mapaOcultoInicial', () => {
     expect(mapaOcultoInicial(null, 1023)).toBe(true);
     expect(mapaOcultoInicial(null, ANCHO_MAPA_PLEGADO_PX)).toBe(false);
     expect(mapaOcultoInicial(null, 1180)).toBe(false);
+  });
+});
+
+describe('mapaOcultoAlEntrar', () => {
+  it('en la vista nueva arranca escondido siempre, aunque se haya dejado abierto', () => {
+    expect(mapaOcultoAlEntrar(true, '0', 1440)).toBe(true);
+    expect(mapaOcultoAlEntrar(true, null, 1180)).toBe(true);
+  });
+  it('en la clásica sigue la regla de siempre', () => {
+    expect(mapaOcultoAlEntrar(false, '0', 820)).toBe(false);
+    expect(mapaOcultoAlEntrar(false, null, 1180)).toBe(false);
+    expect(mapaOcultoAlEntrar(false, null, 820)).toBe(true);
   });
 });

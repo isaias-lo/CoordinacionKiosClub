@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { armarPlanilla, type MovimientoPlanilla } from '../armarPlanilla';
-import { htmlDetalle, htmlPlanilla, NOTA_PLANILLA, textoFechaLarga } from '../hojaImpresa';
+import type { AuditorCelda } from '../auditores';
+import {
+  anchoColumnaNombre, conCargaDeSeco, filasConChocolates, htmlChocolates, htmlDetalle, htmlPlanilla,
+  lineaDeNombre, NOTA_CHOCOLATES, NOTA_PLANILLA, SECCIONES_SECO, textoFechaLarga,
+} from '../hojaImpresa';
 import { COLOR_ZONA, type ZonaPlanilla } from '../zonaPlanilla';
 
 function mov(p: Partial<MovimientoPlanilla> & { cod: string }): MovimientoPlanilla {
@@ -106,9 +110,9 @@ describe('hoja impresa: los apoyos', () => {
   const conApoyo = [mov({ cod: '59EGN', registros: 41, picker: 'Manuel Castillo', apoyo: true,
                           elegido: { en: 'picking', hora: '12:41', por: null }, cuenta: 'Isaac Henriquez' })];
 
-  it('en la planilla el apoyo sale abreviado y con «(Apoyo)», como en la etiqueta del pallet', () => {
+  it('en la planilla el apoyo sale con el nombre entero y «(Apoyo)», como en la etiqueta del pallet', () => {
     const html = htmlPlanilla(armarPlanilla(conApoyo, [{ cod: '59EGN', zona: 'mall' }]), '2026-12-01', new Map());
-    expect(html).toContain('M. Castillo (Apoyo)');
+    expect(html).toContain('Manuel Castillo (Apoyo)');
   });
   it('en el detalle sale el nombre entero con «(Apoyo)»', () => {
     expect(htmlDetalle(conApoyo, '2026-12-01')).toContain('Manuel Castillo (Apoyo)');
@@ -116,5 +120,174 @@ describe('hoja impresa: los apoyos', () => {
   it('quien no es apoyo sale sin la marca', () => {
     const html = htmlPlanilla(armarPlanilla(movimientos, tiendas), '2026-12-01', new Map());
     expect(html).not.toContain('(Apoyo)');
+  });
+});
+
+// ── Dos hojas sin firmas (15/12/2026): Seco sin la columna de Chocolates, y Chocolates aparte ──
+
+/** El lunes 14/12/2026 en chico: 05LP trae Comida y Chocolates, 41ANA solo Chocolates, 02SCL solo Comida. */
+const tiendasLunes: Array<{ cod: string; zona: ZonaPlanilla }> = [
+  { cod: '41ANA', zona: 'norte' }, { cod: '05LP', zona: 'rm' }, { cod: '02SCL', zona: 'rm' },
+];
+const movsLunes = [
+  mov({ cod: '41ANA', seccion: 'Chocolates', registros: 52, picker: 'Diego Farr' }),
+  mov({ cod: '05LP', registros: 80, picker: 'Cristobal Labra' }),
+  mov({ cod: '05LP', seccion: 'Chocolates', registros: 10, picker: 'Valentina Conejera' }),
+  mov({ cod: '02SCL', registros: 61, picker: 'Cristobal Labra' }),
+];
+const planillaLunes = armarPlanilla(movsLunes, tiendasLunes);
+const aud = (nombre: string): AuditorCelda => ({ nombre, cuenta: 'inventario', hora: '13:48' });
+
+describe('hoja de Seco: Comida, Aseo y Hogar, sin Chocolates', () => {
+  const html = htmlPlanilla(planillaLunes, '2026-12-14',
+    new Map([['02SCL|Comida', [aud('Ariana Nikol Velazco')]]]));
+
+  it('lleva las tres secciones de Seco y no la de Chocolates', () => {
+    expect(SECCIONES_SECO).toEqual(['Comida', 'Aseo', 'Hogar']);
+    expect(html).toContain('>Comida</th>');
+    expect(html).not.toContain('Choc.');
+    expect(html).not.toContain('Valentina Conejera');
+  });
+
+  it('los nombres van enteros, el del picker y el del auditor', () => {
+    expect(html).toContain('Cristobal Labra');
+    expect(html).not.toContain('C. Labra');
+    expect(html).toContain('Ariana Nikol Velazco');
+  });
+
+  it('no lleva firmas: al pie queda solo la nota', () => {
+    expect(html).not.toContain('Supervisor de Picking');
+    expect(html).not.toContain('Coordinador');
+    expect(html).not.toContain('class="firma');
+    expect(html).toContain(NOTA_PLANILLA);
+  });
+
+  it('sigue en carta apaisada', () => {
+    expect(html).toContain('size: letter landscape');
+    expect(html).not.toContain('size: letter portrait');
+  });
+
+  it('«con carga» cuenta solo Seco: una tienda con solo chocolates sale en gris y no suma', () => {
+    expect(conCargaDeSeco(planillaLunes.filas)).toBe(2);
+    expect(html).toContain('3 tiendas · 2 con carga');
+  });
+});
+
+describe('hoja de Chocolates', () => {
+  const html = htmlChocolates(planillaLunes, '2026-12-14',
+    new Map([['05LP|Chocolates', [aud('Mildred Rojas')]]]));
+  const filas = filasDeTienda(html);
+
+  it('solo las tiendas con chocolates, en el orden de la planilla', () => {
+    expect(filasConChocolates(planillaLunes.filas).map(f => f.cod)).toEqual(['41ANA', '05LP']);
+    expect(filas).toHaveLength(2);
+    expect(filas[0]).toContain('41ANA');
+    expect(filas[1]).toContain('05LP');
+    expect(html).not.toContain('02SCL');
+  });
+
+  it('en carta vertical', () => {
+    expect(html).toContain('size: letter portrait');
+    expect(html).not.toContain('size: letter landscape');
+  });
+
+  it('las columnas: #, Tienda, Registros, Picker, Auditor y Peso (kg)', () => {
+    const cab = html.slice(html.indexOf('<thead>'), html.indexOf('</thead>'));
+    const rotulos = [...cab.matchAll(/<th[^>]*>([^<]*)<\/th>/g)].map(m => m[1]);
+    expect(rotulos).toEqual(['#', 'Tienda', 'Registros', 'Picker', 'Auditor', 'Peso (kg)']);
+  });
+
+  it('cada fila trae sus registros, el picker entero, el auditor y la casilla del peso en blanco', () => {
+    expect(filas[1]).toContain('>10</td>');
+    expect(filas[1]).toContain('Valentina Conejera');
+    expect(filas[1]).toContain('Mildred Rojas');
+    expect(filas[1]).toContain('<td class="peso"></td>');
+  });
+
+  it('la tienda lleva el color de su zona, igual que en la de Seco', () => {
+    expect(filas[0]).toContain(`background:${COLOR_ZONA.norte.bg}`);
+  });
+
+  it('la segunda fila lleva la franja y la casilla del peso sigue en blanco', () => {
+    expect(filas.map(f => f.startsWith('<tr class="par">'))).toEqual([false, true]);
+    expect(html).toContain('td.peso, tr.par > td.peso { background: #FFFFFF; }');
+  });
+
+  it('el total es el de Chocolates y deja su peso en blanco para escribirlo', () => {
+    expect(html).toMatch(/TOTAL<\/td>\s*<td class="der">62<\/td>/);
+    expect(html).toContain('2 tiendas · 62 registros');
+  });
+
+  it('no lleva firmas y explica la hoja al pie', () => {
+    expect(html).not.toContain('Supervisor de Picking');
+    expect(html).not.toContain('Coordinador');
+    expect(html).toContain(NOTA_CHOCOLATES);
+    expect(NOTA_CHOCOLATES).toContain('se anota a mano, en kilos');
+  });
+
+  it('Picker y Auditor miden lo que el nombre más largo, no el resto de la hoja', () => {
+    // «Valentina Conejera» es lo más largo: 18 letras → 111 px. # 26 + Tienda 50 + Registros 62 + Peso 76.
+    expect(html).toContain('<th style="width:111px">Picker</th>');
+    expect(html).toContain('<th class="aud" style="width:111px">Auditor</th>');
+    expect(html).toContain('<table class="choc" style="width:436px">');
+  });
+
+  it('un día sin chocolates imprime la hoja diciendo por qué está vacía', () => {
+    const sin = htmlChocolates(armarPlanilla(movsLunes.filter(m => m.seccion !== 'Chocolates'), tiendasLunes),
+                               '2026-12-14', new Map());
+    expect(sin).toContain('Sin tiendas con chocolates');
+    expect(sin).toContain('0 tiendas · 0 registros');
+  });
+
+  it('una sola tienda dice «1 tienda»', () => {
+    const una = htmlChocolates(armarPlanilla(movsLunes.slice(0, 1), tiendasLunes.slice(0, 1)), '2026-12-14', new Map());
+    expect(una).toContain('1 tienda · 52 registros');
+  });
+
+  it('una hoja filtrada lo dice arriba, igual que la de Seco', () => {
+    expect(htmlChocolates(planillaLunes, '2026-12-14', new Map(), 'Ruta Norte')).toContain('HOJA PARCIAL');
+  });
+});
+
+describe('anchoColumnaNombre', () => {
+  it('mide el nombre más largo: «Valentina Conejera» da 111 px', () => {
+    expect(anchoColumnaNombre(['Diego Farr', 'Valentina Conejera', 'Christian Flores'])).toBe(111);
+  });
+
+  it('tiene piso: con nombres cortos, o sin ninguno, deja 110 px para escribir uno a mano', () => {
+    expect(anchoColumnaNombre(['Ana Paz'])).toBe(110);
+    expect(anchoColumnaNombre([])).toBe(110);
+  });
+
+  it('tiene techo: un nombre fuera de lo común no pasa de 220 px', () => {
+    expect(anchoColumnaNombre(['María José de los Ángeles Fernández Valenzuela (Apoyo)'])).toBe(220);
+  });
+
+  it('no cuenta los espacios de las puntas', () => {
+    expect(anchoColumnaNombre(['  Valentina Conejera  '])).toBe(111);
+  });
+});
+
+describe('lineaDeNombre', () => {
+  it('el nombre entero', () => {
+    expect(lineaDeNombre({ picker: 'Cristobal Labra' })).toBe('Cristobal Labra');
+  });
+  it('un apoyo lleva «(Apoyo)»', () => {
+    expect(lineaDeNombre({ picker: 'Manuel Castillo', apoyo: true })).toBe('Manuel Castillo (Apoyo)');
+  });
+  it('el resto de otro movimiento lleva la marca ANTES del nombre', () => {
+    expect(lineaDeNombre({ picker: 'Karla Solar', backorderDe: { ref: '99REC/DT/148618', registros: 4 } })).toBe('↳4 Karla Solar');
+  });
+  it('sin picker: una raya; y un resto sin picker, solo su marca', () => {
+    expect(lineaDeNombre({ picker: '' })).toBe('—');
+    expect(lineaDeNombre({ picker: '', backorderDe: { ref: '99REC/DT/148618', registros: 4 } })).toBe('↳4 ');
+  });
+});
+
+describe('htmlDetalle: sin firmas', () => {
+  it('conserva su nota y su hoja apaisada, sin las firmas', () => {
+    const html = htmlDetalle(movimientos, '2026-12-01');
+    expect(html).not.toContain('Supervisor de Picking');
+    expect(html).toContain('size: letter landscape');
   });
 });

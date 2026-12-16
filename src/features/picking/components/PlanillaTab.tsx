@@ -15,11 +15,12 @@
 // `cod → día` con el que `movimientosDesdeOdoo` descarta lo que no corresponde.
 //
 // Imprimir usa el mismo patrón que `CalendarioColumnas.handlePrint`: se arma el HTML y se abre una
-// ventana. Cada vista imprime en SU formato, porque el botón imprime la vista en la que estás.
+// ventana. Cada vista imprime en SU formato, porque el botón imprime la vista en la que estás. En la
+// Planilla además se elige la hoja: Seco (Comida, Aseo y Hogar) o Chocolates, desde el 15/12/2026.
 
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Printer, Download, Loader2, RotateCcw, Search, X, ClipboardCheck } from 'lucide-react';
+import { Printer, Download, Loader2, RotateCcw, Search, X, ClipboardCheck, ChevronDown } from 'lucide-react';
 import { AUTO_REFRESH_MS } from '../picking-types';
 import { fechaISOLocal } from '@/features/despacho/shared/fechaLocal';
 import { refreshCalendario } from '@/features/despacho/utils/useCalendario';
@@ -45,7 +46,9 @@ import { horaChile, duracionMinutos, formatearDuracion, lineaDeReloj, relojDe, t
 import { ESTADOS_TIENDA, SIMBOLO_ESTADO, contarAuditorias, contarEstados, estadoDeTienda, estadoPorCod,
          textoEstado, type EstadoTienda } from '../planilla/estadoTienda';
 import { csvVistaPlanilla, csvVistaDetalle } from '../planilla/csvPlanilla';
-import { htmlDetalle, htmlPlanilla, textoFechaLarga } from '../planilla/hojaImpresa';
+import { filasConChocolates, htmlChocolates, htmlDetalle, htmlPlanilla, textoFechaLarga } from '../planilla/hojaImpresa';
+import { alineacionDelMenu, type LadoDelMenu } from '../planilla/menuImprimir';
+import { diaDeLaSemana, diaElegible, moverDia } from '../planilla/elegirDia';
 import type { Aviso, Escritura } from '../planilla/registroOlas';
 import { claveDeTarjeta, conNombresDePicking, etiquetasPorTarjeta, lineaDelNombre, otrasTiendasPorPersona,
          paraContarTandas, tandasPorTarjeta, type FilaNombreDePicking } from '../planilla/nombreDePicking';
@@ -77,8 +80,9 @@ const SIN_PERSONAS: Elegible[] = [];
 
 export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
   // El día que se está mirando. Arranca SIEMPRE en hoy: abrir en otro día sería el peor
-  // resultado posible, porque la pantalla se parece demasiado a la de hoy. Solo se mueve
-  // desde el aviso de días sin registrar, que es una acción explícita.
+  // resultado posible, porque la pantalla se parece demasiado a la de hoy. Se mueve solo con
+  // una acción explícita: el aviso de días sin registrar y, desde el 15/12/2026, el selector de
+  // día de la barra (`elegirDia.ts`). La banda ámbar dice siempre cuando no es hoy.
   const hoy = useMemo(() => fechaISOLocal(), []);
   const [fecha, setFecha] = useState(hoy);
   const esHoy = fecha === hoy;
@@ -617,11 +621,43 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
     URL.revokeObjectURL(a.href);
   }, [vista, planilla, delDia, fecha, filtrando]);
 
-  const imprimir = useCallback(() => {
+  // ── IMPRIMIR: DOS HOJAS ──────────────────────────────────────────────────────────────────────
+  // En la vista Planilla el botón abre un menú con las dos hojas (sección 10 del mockup, 15/12/2026):
+  // Seco —Comida, Aseo y Hogar, horizontal— y Chocolates, vertical y con el peso a mano, porque es
+  // otra área y sus chicos necesitan su propia hoja. En Detalle imprime directo, como siempre.
+  const [menuImprimir, setMenuImprimir] = useState(false);
+  const [ladoMenu, setLadoMenu] = useState<LadoDelMenu>('right');
+  const cajaImprimir = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!menuImprimir) return;
+    const fuera = (e: PointerEvent) => {
+      if (!cajaImprimir.current?.contains(e.target as Node)) setMenuImprimir(false);
+    };
+    const conEscape = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenuImprimir(false); };
+    document.addEventListener('pointerdown', fuera);
+    document.addEventListener('keydown', conEscape);
+    return () => {
+      document.removeEventListener('pointerdown', fuera);
+      document.removeEventListener('keydown', conEscape);
+    };
+  }, [menuImprimir]);
+  const abrirMenuImprimir = useCallback(() => {
+    const r = cajaImprimir.current?.getBoundingClientRect();
+    if (r) setLadoMenu(alineacionDelMenu(r.left, r.right, ANCHO_MENU_IMPRIMIR, window.innerWidth));
+    setMenuImprimir(a => !a);
+  }, []);
+  // Sin tiendas con chocolates —un día sin, o un filtro que los deja afuera— la opción queda
+  // apagada y dice por qué: imprimiría una hoja vacía.
+  const tiendasConChocolates = useMemo(() => filasConChocolates(planilla.filas).length, [planilla]);
+
+  const imprimir = useCallback((hoja: 'seco' | 'chocolates' = 'seco') => {
+    setMenuImprimir(false);
     const recorte = describirFiltro(filtro);
-    const html = vista === 'planilla'
-      ? htmlPlanilla(planilla, fecha, auditores, recorte)
-      : htmlDetalle(delDia, fecha, recorte);
+    const html = vista === 'detalle'
+      ? htmlDetalle(delDia, fecha, recorte)
+      : hoja === 'chocolates'
+        ? htmlChocolates(planilla, fecha, auditores, recorte)
+        : htmlPlanilla(planilla, fecha, auditores, recorte);
     const w = window.open('', '_blank');
     if (!w) return;
     w.document.write(html);
@@ -658,7 +694,9 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
       {/* La leyenda va en ESTA fila y no en una propia: una fila sola para cinco pastillas chicas
           costaba unos 30 px de alto que las tiendas necesitan. Con `flexWrap` baja sola si la
           ventana es angosta. */}
-      <div style={{ position: 'sticky', top: 0, zIndex: 2, flexShrink: 0, background: '#fff',
+      {/* zIndex 4 mientras el menú de Imprimir está abierto: el menú baja por encima de la tabla,
+          y su encabezado fijo va en 3. Con el 2 de siempre, el encabezado tapaba el menú. */}
+      <div style={{ position: 'sticky', top: 0, zIndex: menuImprimir ? 4 : 2, flexShrink: 0, background: '#fff',
                     borderBottom: '1px solid #E2E8F0', padding: '9px 16px 8px',
                     display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', border: '1.5px solid #CBD5E1', borderRadius: 9, overflow: 'hidden' }}>
@@ -693,6 +731,26 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
               <X size={13} />
             </button>
           )}
+        </div>
+        {/* El día que se mira (sección 9 del mockup, aprobada el 15/12/2026): cualquier día hasta
+            hoy, para responder «¿quién hizo PHU el sábado?» sin esperar el aviso de días sin
+            registrar. Las flechas van de a un día y la fecha abre el calendario del navegador.
+            Con el buscador vacío se ve el día entero; con «PHU», solo esa tienda. */}
+        <div role="group" aria-label="Día de la Planilla" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <span style={{ fontSize: 12, fontWeight: 700, color: '#475569' }}>Día</span>
+          <button type="button" onClick={() => setFecha(f => moverDia(f, -1, hoy))}
+                  aria-label="Día anterior" title="Día anterior" style={BTN_DIA}>‹</button>
+          <span style={{ fontSize: 12.5, fontWeight: 700, color: esHoy ? '#64748B' : '#1E3A8A', minWidth: 24 }}>
+            {diaDeLaSemana(fecha)}
+          </span>
+          <input type="date" value={fecha} max={hoy} aria-label="Elegir el día de la Planilla"
+                 onChange={e => { const f = diaElegible(e.target.value, hoy); if (f) setFecha(f); }}
+                 style={{ ...CAMPO_DIA, ...(esHoy ? null : CAMPO_DIA_OTRO) }} />
+          <button type="button" onClick={() => setFecha(f => moverDia(f, 1, hoy))} disabled={esHoy}
+                  aria-label="Día siguiente" title="Día siguiente"
+                  style={{ ...BTN_DIA, opacity: esHoy ? 0.4 : 1, cursor: esHoy ? 'default' : 'pointer' }}>›</button>
+          <button type="button" onClick={() => setFecha(hoy)} disabled={esHoy}
+                  style={{ ...BTN_SEC, opacity: esHoy ? 0.5 : 1, cursor: esHoy ? 'default' : 'pointer' }}>Hoy</button>
         </div>
         <button type="button" onClick={() => void cargar()} disabled={cargando}
                 style={{ ...BTN_SEC, opacity: cargando ? 0.6 : 1 }}
@@ -733,11 +791,37 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
 
         {/* «Imprimir» a secas y la vista en el `title`: el par Planilla/Detalle está tres
             botones más a la izquierda y ya dice cuál se va a imprimir. Son 45 px que necesitan
-            los filtros para entrar en la misma línea. */}
-        <button type="button" onClick={imprimir} style={BTN_PRI}
-                title={vista === 'planilla' ? 'Imprimir la planilla del día' : 'Imprimir el detalle del día'}>
-          <Printer size={15} /> Imprimir
-        </button>
+            los filtros para entrar en la misma línea. En la vista Planilla abre el menú de las
+            dos hojas: lo único que se agrega al botón es la flecha chica. */}
+        <div ref={cajaImprimir} style={{ position: 'relative' }}>
+          <button type="button" style={BTN_PRI}
+                  onClick={() => (vista === 'planilla' ? abrirMenuImprimir() : imprimir())}
+                  aria-haspopup={vista === 'planilla' ? 'menu' : undefined}
+                  aria-expanded={vista === 'planilla' ? menuImprimir : undefined}
+                  title={vista === 'planilla' ? 'Elegir qué hoja imprimir: Seco o Chocolates' : 'Imprimir el detalle del día'}>
+            <Printer size={15} /> Imprimir
+            {vista === 'planilla' && <ChevronDown size={14} aria-hidden="true" style={{ marginLeft: -3 }} />}
+          </button>
+          {menuImprimir && vista === 'planilla' && (
+            <div role="menu" aria-label="Qué hoja imprimir"
+                 style={{ ...MENU_IMPRIMIR, ...(ladoMenu === 'right' ? { right: 0 } : { left: 0 }) }}>
+              <button type="button" role="menuitem" onClick={() => imprimir('seco')} style={OPCION_IMPRIMIR}>
+                <b style={TITULO_OPCION}>Comida, Aseo y Hogar</b>
+                <span style={TEXTO_OPCION}>Hoja horizontal, la de siempre, sin la columna de Chocolates.</span>
+              </button>
+              <button type="button" role="menuitem" onClick={() => imprimir('chocolates')}
+                      disabled={tiendasConChocolates === 0}
+                      style={{ ...OPCION_CHOCOLATES, ...(tiendasConChocolates === 0 ? OPCION_APAGADA : null) }}>
+                <b style={TITULO_OPCION}>Chocolates</b>
+                <span style={TEXTO_OPCION}>
+                  {tiendasConChocolates === 0
+                    ? 'No hay tiendas con chocolates en esta planilla.'
+                    : <>Hoja vertical, solo las tiendas con chocolates, con una columna de <b>Peso (kg)</b> para anotar a mano.</>}
+                </span>
+              </button>
+            </div>
+          )}
+        </div>
 
         {/* ── LOS FILTROS SON UN SOLO BLOQUE ────────────────────────────────────────────────
             Estaban sueltos en la misma fila flex que los botones, así que al angostarse la
@@ -998,6 +1082,13 @@ const BTN_BASE = {
   fontFamily: 'inherit', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6,
 } as const;
 const BTN_SEC = { ...BTN_BASE, background: '#fff', color: '#334155', border: '1.5px solid #CBD5E1' };
+// El selector de día (sección 9 del mockup): flechas angostas y la fecha resaltada en azul cuando no
+// es hoy, igual que el buscador cuando tiene texto.
+const BTN_DIA = { ...BTN_SEC, width: 34, padding: 0, justifyContent: 'center', fontSize: 17 } as const;
+const CAMPO_DIA = { minHeight: 36, boxSizing: 'border-box', padding: '0 8px', fontSize: 13, fontWeight: 600,
+                    fontFamily: 'inherit', borderRadius: 9, border: '1.5px solid #CBD5E1', color: '#334155',
+                    background: '#fff' } as const;
+const CAMPO_DIA_OTRO = { border: '1.5px solid #1E40AF', background: '#EEF2FF', color: '#1E3A8A' } as const;
 // Las pastillas de zona. Son botones, así que les toca el reset que los `<span>` no necesitaban:
 // sin `font` heredado un botón sale con la tipografía del sistema y la fila de zonas se desalinea.
 const PASTILLA = {
@@ -1005,6 +1096,25 @@ const PASTILLA = {
   fontSize: 11, fontWeight: 700, fontFamily: 'inherit', lineHeight: 1.6,
 } as const;
 const BTN_PRI = { ...BTN_BASE, background: '#0F172A', color: '#fff', border: 'none' };
+// El menú de Imprimir (sección 10 del mockup): las dos hojas, con lo que trae cada una. El ancho
+// va aparte porque `alineacionDelMenu` lo necesita para decidir hacia qué lado abrir.
+const ANCHO_MENU_IMPRIMIR = 350;
+const MENU_IMPRIMIR = {
+  position: 'absolute', top: 'calc(100% + 6px)', zIndex: 30, width: ANCHO_MENU_IMPRIMIR,
+  background: '#fff', border: '1px solid #CBD5E1', borderRadius: 12,
+  boxShadow: '0 14px 34px rgba(15,23,42,.16)', padding: 8,
+  display: 'flex', flexDirection: 'column', gap: 6,
+} as const;
+const OPCION_IMPRIMIR = {
+  display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2, padding: '10px 12px',
+  borderRadius: 8, border: '1px solid #E2E8F0', background: '#fff', color: '#0F172A',
+  fontFamily: 'inherit', textAlign: 'left', cursor: 'pointer',
+} as const;
+// Chocolates en ámbar, el color de su columna de peso en la hoja impresa.
+const OPCION_CHOCOLATES = { ...OPCION_IMPRIMIR, border: '1px solid #FCD34D', background: '#FFFBEB' } as const;
+const OPCION_APAGADA = { opacity: 0.55, cursor: 'default' } as const;
+const TITULO_OPCION = { fontSize: 13.5, fontWeight: 700 } as const;
+const TEXTO_OPCION = { fontSize: 12, color: '#475569', lineHeight: 1.4, fontWeight: 400 } as const;
 
 /**
  * Cuánto del día ya tiene dueño, y qué falta repartir.

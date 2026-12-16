@@ -8,6 +8,11 @@ import InputSection   from './components/InputSection';
 import DespachoHeader, { HeaderFields, AutoAsignarToggle, RefreshButton } from './components/DespachoHeader';
 import MarcoEnrutador, { AccionMenu } from './components/MarcoEnrutador';
 import { useVistaEnrutador } from './utils/vistaEnrutador';
+import { detalleTipo, type TipoDespacho } from './utils/despachoUnificado';
+import { pesajePorTienda, type PesajeTienda, type FilaPesaje } from './utils/pesajePicking';
+import { detallesPorTienda, type DetalleTienda, type FilaPickingDetalle } from './utils/detalleCarga';
+import { DetalleTiendaPanel } from './components/DetalleTiendaPanel';
+import { TIENDAS as TIENDAS_NACIONAL } from '../regiones/data/tiendas';
 import { bandaTablero, bandaCongelados, bandaSegundaVuelta, bandaCalendario, FUENTES_CALENDARIO, type FuenteCalendario, bandaFlota, bandaPlan, SUBS_FLOTA, type SubFlota, type ResumenPlan, fechaCabecera, diaSemana, type Banda, type AccionBanda } from './utils/bandaEnrutador';
 import { useIsMobile } from './utils/useIsMobile';
 import MapSection     from './components/MapSection';
@@ -2702,6 +2707,84 @@ export default function RutasScreen() {
     });
   }, [calFuente, calResumen, diaSaleCal, resumenPlan, flotaSub, resumenFlota, flota, modo, calT, manualAsignaciones, cerradasV1, cerrado, terminadas, calTCong, asignacionesCong, cerradasCong, pendientesV2Origen, asignacionesV2, v2Fecha, calTV2]);
 
+  // [Despacho unificado] El último tablero abierto (a ese vuelve la pestaña Despacho) y lo que le
+  // falta a cada uno, para el selector Seco · Congelados · 2ª vuelta. Mismas cuentas que la banda.
+  const [ultimoTipo, setUltimoTipo] = useState<TipoDespacho>('drag');
+  useEffect(() => {
+    if (modo === 'drag' || modo === 'cong' || modo === 'v2') setUltimoTipo(modo);
+  }, [modo]);
+  const tiposDespacho = useMemo(() => {
+    const asigSeco = new Set(Object.values(manualAsignaciones).flat().map(s => s.c));
+    const sinSeco = codsEnPool(calT).filter(c => !asigSeco.has(c));
+    const asigCong = new Set(Object.values(asignacionesCong).flat().map(s => s.c));
+    const sinCong = codsEnPool(calTCong).filter(c => !asigCong.has(c));
+    return [
+      { id: 'drag' as const, detalle: detalleTipo('drag', {
+        sinCamion: sinSeco.filter(c => terminadas.has(c)).length,
+        enBodega: sinSeco.filter(c => !terminadas.has(c)).length }) },
+      { id: 'cong' as const, detalle: detalleTipo('cong', { sinCamion: sinCong.length }) },
+      { id: 'v2' as const, detalle: detalleTipo('v2', { sinCamion: 0, pendientes: pendientesV2Origen.length }),
+        badge: pendientesV2Origen.length },
+    ];
+  }, [calT, manualAsignaciones, terminadas, calTCong, asignacionesCong, pendientesV2Origen]);
+
+  // [Despacho unificado] El mapa arranca cerrado cada vez que se entra (vista nueva) y se abre con
+  // «Ver mapa». No se guarda: abrirlo una vez no lo deja abierto para la próxima.
+  const [mapaAbierto, setMapaAbierto] = useState(false);
+
+  // [Despacho unificado] Pallets pesados y por pesar, desde Picking (ver `utils/pesajePicking.ts`).
+  // Solo para el tablero Seco de la vista nueva, solo para mirar: no toca conteos ni capacidad.
+  // Se refresca cada minuto mientras el tablero está abierto, y con «Actualizar datos».
+  const [pesaje, setPesaje] = useState<Record<string, PesajeTienda>>({});
+  useEffect(() => {
+    if (vista !== 'nueva' || modo !== 'drag') return;
+    let vivo = true;
+    const cargar = () => {
+      fetch(`/api/picking-pallets?date=${encodeURIComponent(fecha)}`)
+        .then(r => (r.ok ? r.json() : null))
+        .then((j: { data?: FilaPesaje[] } | null) => {
+          // Si falla, se queda lo anterior: sin dato de Picking la tienda muestra el de Bodega.
+          if (vivo && j?.data) setPesaje(pesajePorTienda(j.data, norm));
+        })
+        .catch(() => {});
+    };
+    cargar();
+    const id = setInterval(cargar, 60_000);
+    window.addEventListener('enrutador-refresh', cargar);
+    return () => { vivo = false; clearInterval(id); window.removeEventListener('enrutador-refresh', cargar); };
+  }, [vista, modo, fecha]);
+
+  // [Despacho unificado, 15 dic 2026] La lupa de cada tienda: qué lleva, unidad por unidad (ver
+  // `utils/detalleCarga.ts`). Se lee al abrirla, no en cada minuto: es el estado completo de Bodega
+  // de los dos espejos y solo hace falta cuando alguien pregunta.
+  const [lupaCod, setLupaCod] = useState<string | null>(null);
+  const [detalles, setDetalles] = useState<Record<string, DetalleTienda> | null>(null);
+  const [lupaCargando, setLupaCargando] = useState(false);
+  const [lupaError, setLupaError] = useState<string | null>(null);
+  const cargarDetalles = useCallback(async () => {
+    setLupaCargando(true); setLupaError(null);
+    try {
+      const [santiago, regiones, pk] = await Promise.all([
+        fetchSessionState('santiago', fecha),
+        fetchSessionState('regiones', fecha),
+        fetch(`/api/picking-pallets?date=${encodeURIComponent(fecha)}`)
+          .then(r => (r.ok ? r.json() : null)).catch(() => null) as Promise<{ data?: FilaPickingDetalle[] } | null>,
+      ]);
+      const porNombre = new Map(Object.entries(tiendas).map(([c, t]) => [norm(t.n ?? ''), c]));
+      setDetalles(detallesPorTienda({
+        santiago, regiones, picking: pk?.data ?? [], norm,
+        codDeNombre: n => TIENDAS_NACIONAL[n]?.cod ?? porNombre.get(norm(n)),
+      }));
+    } catch {
+      setLupaError('No se pudo leer Bodega. Prueba con Actualizar.');
+    } finally {
+      setLupaCargando(false);
+    }
+  }, [fecha, tiendas]);
+  useEffect(() => { if (lupaCod) void cargarDetalles(); }, [lupaCod, cargarDetalles]);
+  // Otro día, otros datos: lo leído para la fecha anterior no sirve.
+  useEffect(() => { setDetalles(null); }, [fecha]);
+
   const faseInfoV2 = useMemo(() => {
     const delDia = asignacionesV2[v2Fecha] ?? {};
     const asignadas = new Set(Object.values(delDia).flat().map(s => s.c));
@@ -3473,6 +3556,9 @@ export default function RutasScreen() {
           onAccion={accionBanda}
           esMovil={isMobile}
           cabecera={modo === 'v2' ? { etiqueta: 'Hoy', fecha: fechaCabecera(todayStr()), nota: 'la 2ª vuelta sale hoy mismo' } : undefined}
+          tipos={tiposDespacho}
+          ultimoTipo={ultimoTipo}
+          mapa={isMobile ? undefined : { abierto: mapaAbierto, onAlternar: () => setMapaAbierto(v => !v) }}
           bandaInicio={modo === 'cal' ? (
             <div className="grid grid-cols-2 bg-kbg rounded-[10px] p-[3px] gap-[3px] flex-shrink-0" role="group" aria-label="Calendario de">
               {FUENTES_CALENDARIO.map(f => {
@@ -3649,6 +3735,10 @@ export default function RutasScreen() {
             zonasCfg={zonasCfg}
             pendientesBacklogCount={pendientesV2Origen.length}
             sinBarra={vista === 'nueva'}
+            mapaAbierto={vista === 'nueva' ? mapaAbierto : undefined}
+            onMapaAbierto={vista === 'nueva' ? setMapaAbierto : undefined}
+            pesaje={vista === 'nueva' ? pesaje : undefined}
+            onVerDetalle={vista === 'nueva' ? setLupaCod : undefined}
             flotaSub={vista === 'nueva' ? flotaSub : undefined}
             onResumenFlota={vista === 'nueva' ? setResumenFlota : undefined}
             onResumenPlan={vista === 'nueva' ? setResumenPlan : undefined}
@@ -3889,6 +3979,18 @@ export default function RutasScreen() {
         fecha={fecha}
         zonasCfg={zonasCfg}
       />
+
+      {lupaCod && (
+        <DetalleTiendaPanel
+          cod={lupaCod}
+          nombre={tiendas[lupaCod]?.n}
+          detalle={detalles ? (detalles[lupaCod] ?? null) : undefined}
+          cargando={lupaCargando}
+          error={lupaError}
+          onCerrar={() => setLupaCod(null)}
+          onRecargar={() => void cargarDetalles()}
+        />
+      )}
 
       <ParadasAdicionales
         isOpen={paradasOpen}

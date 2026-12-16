@@ -149,3 +149,14 @@ export function alTocarCortina(
   return { colapsada: false, completa: true };
 }
 
+
+/**
+ * ¿El mapa arranca escondido al entrar? En la vista nueva, SIEMPRE (1 dic 2026, Isaias: «el mapa
+ * escondido, cuando el usuario quiera lo ve, pero siempre escondido así no llena casi toda la
+ * pantalla»). Por eso ahí no se mira lo guardado: abrirlo una vez no lo deja abierto para la
+ * próxima. La vista clásica sigue como antes (`mapaOcultoInicial`).
+ */
+export function mapaOcultoAlEntrar(vistaNueva: boolean, guardado: string | null, anchoPantalla: number): boolean {
+  if (vistaNueva) return true;
+  return mapaOcultoInicial(guardado, anchoPantalla);
+}
