@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { unidadDeItem, detallesPorTienda, ordenarUnidades, resumenDetalle, type UnidadDetalle } from '../detalleCarga';
+import { unidadDeItem, unidadesDeRegistro, detallesPorTienda, ordenarUnidades, resumenDetalle, type UnidadDetalle } from '../detalleCarga';
 
 const norm = (c: string) => c.trim().toUpperCase();
 
@@ -81,6 +81,45 @@ describe('detallesPorTienda', () => {
     expect(Object.keys(d).sort()).toEqual(['05LP', '30CHI', '60PBL']);
   });
 
+  it('día pasado: sin estado de Bodega, las unidades salen del registro con su peso', () => {
+    const d = detallesPorTienda({
+      santiago: { _handled: true },
+      regiones: null,
+      picking: [
+        { id: 14317, store_cod: '40LIL', tipo: 'P', contenido: 'comida', peso_kg: 493 },
+        { id: 14311, store_cod: '40LIL', tipo: 'CH', peso_kg: 25.6 },
+        { id: 900, store_cod: '40LIL', tipo: 'CN', contenido: 'congelado' },
+        { id: 901, store_cod: '40LIL', tipo: 'CC' },
+        { id: 902, store_cod: '40LIL', tipo: 'B', contenido: 'hogar', peso_kg: '12.5' },
+      ],
+      registro: [
+        { cod: '40LIL', tipo: 'Pallet', carga: 'Comida', peso_kg: '493', n_pallet_bulto: 'P1', picking_slot_id: 14317 },
+        { cod: '40LIL', tipo: 'Bulto CH', carga: 'Chocolate', peso_kg: '25.6', n_pallet_bulto: 'CH1', picking_slot_id: 14311 },
+      ],
+      norm,
+      codDeNombre: () => undefined,
+    });
+    expect(d['40LIL'].unidades).toEqual([
+      { clase: 'pallet', etiqueta: 'P1', contenido: 'Comida', peso: 493, sinPesar: false, web: false, pickingSlotId: 14317 },
+      { clase: 'chocolate', etiqueta: 'CH1', contenido: 'Chocolate', peso: 25.6, sinPesar: false, web: false, pickingSlotId: 14311 },
+    ]);
+    // Congelados (CC/CN) no van en seco; lo de Picking sin guardar trae su peso.
+    expect(d['40LIL'].sinGuardar).toEqual([{ clase: 'bulto', texto: 'Bulto', contenido: 'Hogar', peso: 12.5 }]);
+  });
+
+  it('el estado de Bodega gana sobre el registro cuando la tienda lo tiene', () => {
+    const d = detallesPorTienda({
+      santiago: { items: { '05LP': [{ tipo: 'Bulto', contenido: 'Hogar', orden: 'B1', peso: 4, producto: 'Escoba' }] } },
+      regiones: null,
+      picking: [],
+      registro: [{ cod: '05LP', tipo: 'Bulto', carga: 'Hogar', peso_kg: 4, n_pallet_bulto: 'B1' }],
+      norm,
+      codDeNombre: () => undefined,
+    });
+    expect(d['05LP'].unidades).toHaveLength(1);
+    expect(d['05LP'].unidades[0].producto).toBe('Escoba');
+  });
+
   it('sin estado no revienta', () => {
     expect(detallesPorTienda({ santiago: null, regiones: undefined, picking: [], norm, codDeNombre: () => undefined })).toEqual({});
   });
@@ -98,5 +137,32 @@ describe('ordenarUnidades y resumenDetalle', () => {
   it('cuenta por clase sin ceros', () => {
     expect(resumenDetalle({ unidades: [u('pallet', 'P1'), u('pallet', 'P2'), u('chocolate', 'CH1')], sinGuardar: [] }))
       .toEqual([{ clase: 'pallet', n: 2 }, { clase: 'chocolate', n: 1 }]);
+  });
+});
+
+describe('unidadesDeRegistro', () => {
+  it('reconoce cada tipo, marca lo sin pesar y el pallet web', () => {
+    const us = unidadesDeRegistro([
+      { tipo: 'Web / retiro', carga: '', n_pallet_bulto: 'W1' },
+      { tipo: 'Pallet', carga: 'Hogar-Aseo', peso_kg: null, n_pallet_bulto: 'P2' },
+      { tipo: 'Pallet', carga: '', peso_kg: null, n_pallet_bulto: 'P1' },
+      { tipo: 'Bulto', carga: 'Comida', peso_kg: '24', n_pallet_bulto: 'B1' },
+      { tipo: 'Raro', carga: 'Comida', n_pallet_bulto: 'X1' },
+    ]);
+    expect(us.map(u => [u.clase, u.etiqueta, u.contenido, u.sinPesar, u.web])).toEqual([
+      ['pallet', 'P1', 'Web', false, true],
+      ['pallet', 'P2', 'Hogar · Aseo', true, false],
+      ['bulto', 'B1', 'Comida', false, false],
+      ['agregado', 'W1', 'Web / retiro', false, false],
+    ]);
+  });
+
+  it('una unidad registrada dos veces queda una sola, la más reciente', () => {
+    const us = unidadesDeRegistro([
+      { tipo: 'Pallet', carga: 'Comida', peso_kg: 400, n_pallet_bulto: 'P1', created_at: '2026-12-14T19:33:04Z' },
+      { tipo: 'Pallet', carga: 'Comida', peso_kg: 409, n_pallet_bulto: 'P1', created_at: '2026-12-12T12:39:21Z' },
+    ]);
+    expect(us).toHaveLength(1);
+    expect(us[0].peso).toBe(400);
   });
 });

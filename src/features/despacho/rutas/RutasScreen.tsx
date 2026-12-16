@@ -10,7 +10,7 @@ import MarcoEnrutador, { AccionMenu } from './components/MarcoEnrutador';
 import { useVistaEnrutador } from './utils/vistaEnrutador';
 import { detalleTipo, type TipoDespacho } from './utils/despachoUnificado';
 import { pesajePorTienda, type PesajeTienda, type FilaPesaje } from './utils/pesajePicking';
-import { detallesPorTienda, type DetalleTienda, type FilaPickingDetalle } from './utils/detalleCarga';
+import { detallesPorTienda, type DetalleTienda, type FilaPickingDetalle, type FilaRegistroDetalle } from './utils/detalleCarga';
 import { DetalleTiendaPanel } from './components/DetalleTiendaPanel';
 import CamionesDeHoy from './components/CamionesDeHoy';
 import { TripulacionEditor, useCatalogoPersonal } from './components/TripulacionCampos';
@@ -2844,15 +2844,19 @@ export default function RutasScreen() {
   const cargarDetalles = useCallback(async () => {
     setLupaCargando(true); setLupaError(null);
     try {
-      const [santiago, regiones, pk] = await Promise.all([
+      const [santiago, regiones, pk, reg] = await Promise.all([
         fetchSessionState('santiago', lupaFecha),
         fetchSessionState('regiones', lupaFecha),
         fetch(`/api/picking-pallets?date=${encodeURIComponent(lupaFecha)}`)
           .then(r => (r.ok ? r.json() : null)).catch(() => null) as Promise<{ data?: FilaPickingDetalle[] } | null>,
+        // Lo registrado ese día de armado: respaldo para tiendas que Bodega ya no tiene (días
+        // pasados, como el de origen de la 2ª vuelta). Ver detalleCarga.ts.
+        fetch(`/api/detalle-carga?fecha=${encodeURIComponent(lupaFecha)}`)
+          .then(r => (r.ok ? r.json() : null)).catch(() => null) as Promise<{ data?: FilaRegistroDetalle[] } | null>,
       ]);
       const porNombre = new Map(Object.entries(tiendas).map(([c, t]) => [norm(t.n ?? ''), c]));
       setDetalles(detallesPorTienda({
-        santiago, regiones, picking: pk?.data ?? [], norm,
+        santiago, regiones, picking: pk?.data ?? [], registro: reg?.data ?? [], norm,
         codDeNombre: n => TIENDAS_NACIONAL[n]?.cod ?? porNombre.get(norm(n)),
       }));
     } catch {
