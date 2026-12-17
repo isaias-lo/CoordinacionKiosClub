@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { unstable_cache } from 'next/cache';
+import { volumenDeLineas } from '@/features/despacho/registros/utils/prediccionPallets';
 import { checkRateLimit, getClientIp, tooManyRequests } from '@/lib/rateLimit';
 import { supabaseServer } from '@/lib/supabaseServer';
 import { fechaChileDe, limitesDiaChile, odooDateToISO, rangoChileParaOdoo } from '@/lib/fechaChile';
@@ -436,6 +437,74 @@ async function seccionesPorProductos(ids: number[]): Promise<Record<number, Secc
   }
 }
 
+/**
+ * [PREDICCIÓN DE PALLETS] El volumen de cada movimiento del día: Σ cantidad × volumen del producto.
+ * Prueba en /despacho/informes (17/12/2026); el cálculo vive en `registros/utils/prediccionPallets.ts`.
+ *
+ * Dos llamadas, y solo cuando alguien abre el informe: las líneas de los movimientos del día y el
+ * volumen de SUS productos (no el catálogo entero). Los movimientos salen de `getDayPickings`, la
+ * misma consulta cacheada que ya usan Picking y CRUCE PESOS, así que no se repiten.
+ *
+ * LA CANTIDAD VA EN LA UNIDAD DEL PRODUCTO, porque `volume` de Odoo es por unidad del producto.
+ * `product_qty` ya viene convertida; `product_uom_qty` y `quantity` van en la unidad de la LÍNEA
+ * (una caja de 12 contaría como 1). En lo validado se usa lo hecho (`quantity`) llevado a la
+ * unidad del producto con la misma proporción: lo que no se pickeó se muda a un backorder (ver
+ * `sql/2026-11-04_planilla_movimientos.sql`) y no debe sumarse dos veces.
+ */
+async function _volumenDelDia(fecha: string): Promise<Array<{
+  ref: string; origen: string; destino: string; kg: number;
+  volumen: number; lineas: number; lineasSinVolumen: number;
+}>> {
+  const url = SRV_URL_PROCESSED, db = SRV_DB, apiKey = SRV_API_KEY, uid = _cachedUid;
+  if (!uid || !url || !db || !apiKey) throw new Error('Config Odoo no disponible para el volumen del día');
+  const movimientos = (await getDayPickings(fecha, true)).filter(p => p.state !== 'cancel');
+  if (!movimientos.length) return [];
+  type Linea = {
+    picking_id: [number, string] | false; product_id: [number, string] | false;
+    product_qty: number; product_uom_qty: number; quantity?: number;
+  };
+  const leerLineas = (fields: string[]) => odooRpc(url, {
+    service: 'object', method: 'execute_kw',
+    args: [db, uid, apiKey, 'stock.move', 'search_read',
+      [[['picking_id', 'in', movimientos.map(p => p.id)], ['state', '!=', 'cancel']]],
+      { fields, limit: 20000 }],
+  }) as Promise<Linea[]>;
+  // `quantity` en stock.move existe desde Odoo 17 (antes era `quantity_done`). La versión de este
+  // Odoo no está verificada para stock.move: si el campo no existe, se usa la demanda.
+  let lineas: Linea[];
+  try {
+    lineas = await leerLineas(['picking_id', 'product_id', 'product_qty', 'product_uom_qty', 'quantity']);
+  } catch {
+    lineas = await leerLineas(['picking_id', 'product_id', 'product_qty', 'product_uom_qty']);
+  }
+  const productos = [...new Set(lineas.flatMap(l => (Array.isArray(l.product_id) ? [l.product_id[0]] : [])))];
+  const volumenDe = new Map<number, number>();
+  for (let i = 0; i < productos.length; i += 2000) {
+    const filas = (await odooRpc(url, {
+      service: 'object', method: 'execute_kw',
+      args: [db, uid, apiKey, 'product.product', 'read', [productos.slice(i, i + 2000)], { fields: ['volume'] }],
+    })) as Array<{ id: number; volume: number | false }>;
+    for (const f of filas) volumenDe.set(f.id, typeof f.volume === 'number' ? f.volume : 0);
+  }
+  const hecho = new Map(movimientos.map(p => [p.id, p.state === 'done']));
+  const porMovimiento = new Map<number, Array<{ productoId: number | null; cantidad: number }>>();
+  for (const l of lineas) {
+    if (!Array.isArray(l.picking_id)) continue;
+    const pid = l.picking_id[0];
+    const factor = l.product_uom_qty > 0 ? l.product_qty / l.product_uom_qty : 1;
+    const cantidad = hecho.get(pid) && typeof l.quantity === 'number' ? l.quantity * factor : l.product_qty;
+    const lista = porMovimiento.get(pid) ?? [];
+    lista.push({ productoId: Array.isArray(l.product_id) ? l.product_id[0] : null, cantidad });
+    porMovimiento.set(pid, lista);
+  }
+  return movimientos.map(p => ({
+    ref: p.name, origen: p.origin, destino: p.toLocation, kg: p.pesoTotal,
+    ...volumenDeLineas(porMovimiento.get(p.id) ?? [], volumenDe),
+  }));
+}
+// Diez minutos: es un informe de prueba, y un día pasado ya no cambia. La clave lleva la fecha.
+const volumenDelDiaCacheado = unstable_cache(_volumenDelDia, ['odoo-volumen-del-dia'], { revalidate: 600 });
+
 // In-flight dedup adicional: cubre la ventana antes de que unstable_cache registre el
 // resultado (si dos requests idénticos llegan casi al mismo tiempo en la misma instancia lambda).
 const _inflightDay = new Map<string, Promise<BatchPicking[]>>();
@@ -800,6 +869,13 @@ export async function POST(req: NextRequest) {
         .filter(p => p.state === 'done')
         .map(p => ({ ref: p.name, origen: p.origin, destino: p.toLocation, kg: p.pesoTotal }));
       return NextResponse.json({ fecha, movimientos });
+    }
+
+    // [PREDICCIÓN DE PALLETS] Volumen por movimiento de un día. Ver `_volumenDelDia`.
+    if (action === 'volumen_dia') {
+      const fecha = typeof body.fecha === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.fecha)
+        ? body.fecha : localDateStr(new Date());
+      return NextResponse.json({ fecha, movimientos: await volumenDelDiaCacheado(fecha) });
     }
 
     // [PLANILLA] Los movimientos de uno o varios días, para la planilla de Picking.

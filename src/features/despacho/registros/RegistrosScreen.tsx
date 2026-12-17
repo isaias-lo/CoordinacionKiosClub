@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { fechaChile } from '@/lib/fechaChile';
 import { totalesKm, type ParametrosKm, type Viaje } from './utils/informeKm';
 import { confirmar } from '../shared/confirmar';
+import { PrediccionPalletsVista } from './PrediccionPalletsVista';
 
 // Pestaña «Registros» de Despacho: los informes que la operación lleva en planillas de Google,
 // vistos desde la app. Por ahora uno: el de KM de los camiones propios.
@@ -15,6 +16,11 @@ const INFORMES: Informe[] = [
     id: 'km-camiones',
     titulo: 'KM camiones propios',
     descripcion: 'RGZJ70 y RWVD46: viajes, paradas, pallets, bultos, km estimados y costo, desde CONTROL DESPACHO.',
+  },
+  {
+    id: 'prediccion-pallets',
+    titulo: 'Predicción de pallets (prueba)',
+    descripcion: 'Pallets por tienda según el volumen de Odoo, comparados con lo que Bodega guardó ese día.',
   },
 ];
 
@@ -32,7 +38,7 @@ const fechaCorta = (iso: string) => iso.split('-').reverse().join('-');
 function primeroDelMes(iso: string): string { return `${iso.slice(0, 8)}01`; }
 
 export function RegistrosScreen() {
-  const [informe] = useState<Informe>(INFORMES[0]);
+  const [informe, setInforme] = useState<Informe>(INFORMES[0]);
   return (
     <div className="min-h-full bg-bg">
       <div className="px-4 pt-4 pb-2">
@@ -41,7 +47,7 @@ export function RegistrosScreen() {
       </div>
       <div className="flex flex-wrap gap-2 px-4 pb-3">
         {INFORMES.map(i => (
-          <button key={i.id} type="button" aria-pressed={i.id === informe.id}
+          <button key={i.id} type="button" aria-pressed={i.id === informe.id} onClick={() => setInforme(i)}
             className={`text-left rounded-lg border px-3 py-2 min-h-[44px] max-w-[360px] cursor-pointer ${
               i.id === informe.id ? 'border-navy bg-white shadow-sm' : 'border-border bg-white/60'}`}>
             <div className="font-semibold text-[14px] text-text">{i.titulo}</div>
@@ -50,6 +56,7 @@ export function RegistrosScreen() {
         ))}
       </div>
       {informe.id === 'km-camiones' && <InformeKmVista />}
+      {informe.id === 'prediccion-pallets' && <PrediccionPalletsVista />}
     </div>
   );
 }
