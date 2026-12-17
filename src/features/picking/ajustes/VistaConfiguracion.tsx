@@ -183,6 +183,7 @@ export function VistaConfiguracion(p: Props) {
 const SIN_LISTA: PersonasDisponibles = {
   estado: 'error', personas: [], vinculos: [], lista: [],
   error: 'la lista de personas se carga dentro de Picking.', hacer: async () => 'Sin lista de personas.',
+  renombrar: async () => ({ error: 'Sin lista de personas.', tarjetas: 0, pallets: 0 }),
   recargar: async () => {}, cargadaEn: null,
 };
 
@@ -260,7 +261,8 @@ function Nombres(p: Props & { pa: PersonasDisponibles }) {
       <TarjetaApoyos lista={lista} vinculos={pa.vinculos}
         onAgregar={(nombre, area) => pa.hacer({ accion: 'agregar', nombre, area })}
         onArea={(id, area) => pa.hacer({ accion: 'area', id, area })}
-        onQuitar={id => pa.hacer({ accion: 'quitar', id })} />
+        onQuitar={id => pa.hacer({ accion: 'quitar', id })}
+        onRenombrar={(id, nombre, simular) => pa.renombrar(id, nombre, simular)} />
     )}
     </div>
   );
