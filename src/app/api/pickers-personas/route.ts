@@ -3,7 +3,8 @@ import { supabaseServer } from '@/lib/supabaseServer';
 import { verifyActor } from '@/lib/apiAuth';
 import { claveDeCuenta } from '@/features/picking/seguimiento/nombreDeCuenta';
 import {
-  AREAS, claveDeNombre, elegibles, esDuenoDe, validarPersonaNueva, type AreaApoyo, type PersonaPicking,
+  AREAS, claveDeNombre, elegibles, esDuenoDe, etiquetaRenombrada, palabraParaBuscar, patronDePalabra,
+  validarPersonaNueva, validarRenombre, type AreaApoyo, type PersonaPicking,
 } from '@/features/picking/ajustes/personasPicking';
 
 // Ajustes › Pickers y apoyos: las personas sin cuenta propia (apoyos de otras áreas) y quién más usa
@@ -46,7 +47,54 @@ type Pedido =
   | { accion: 'quitar'; id: number }
   | { accion: 'vincular'; cuenta: string; persona: string }
   | { accion: 'desvincular'; cuenta: string; persona: string }
-  | { accion: 'usar'; cuenta: string; persona: string; dia: string };
+  | { accion: 'usar'; cuenta: string; persona: string; dia: string }
+  | { accion: 'renombrar'; id: number; nombre?: string; simular?: boolean };
+
+type Sb = ReturnType<typeof supabaseServer>;
+
+/**
+ * Las etiquetas ya anotadas con el nombre de esta persona —en las tarjetas de Picking y en los
+ * pallets—, cada una con cuántas filas la llevan. Se buscan por la palabra más larga del nombre (con
+ * o sin tildes) y después se quedan solo las que son de ella con el nombre COMPLETO: ver
+ * `etiquetaRenombrada`. De las tarjetas, solo las de nombre (tipo P y P:<tanda>): las de «tienda
+ * terminada» guardan al usuario de la app, no al picker.
+ */
+async function etiquetasDe(sb: Sb, clave: string): Promise<{
+  tarjetas: Map<string, number>; pallets: Map<string, number>; primero: string | null; ultimo: string | null;
+} | { error: string }> {
+  const patron = patronDePalabra(palabraParaBuscar(clave));
+  const tarjetas = new Map<string, number>();
+  const pallets = new Map<string, number>();
+  let primero: string | null = null;
+  let ultimo: string | null = null;
+  const sumar = (m: Map<string, number>, etiqueta: string | null, dia: string | null) => {
+    if (!etiqueta || etiquetaRenombrada(etiqueta, clave, '-') === null) return;
+    m.set(etiqueta, (m.get(etiqueta) ?? 0) + 1);
+    const d = String(dia ?? '').slice(0, 10);
+    if (d) {
+      if (!primero || d < primero) primero = d;
+      if (!ultimo || d > ultimo) ultimo = d;
+    }
+  };
+  for (let desde = 0; ; desde += 1000) {
+    const r = await sb.from('picking_session_state').select('picker_label, date')
+      .filter('picker_label', 'imatch', patron).or('tipo.is.null,tipo.like.P*')
+      .order('date').order('state_key').range(desde, desde + 999);
+    if (r.error) return { error: r.error.message };
+    for (const f of r.data ?? []) sumar(tarjetas, f.picker_label as string | null, f.date as string | null);
+    if ((r.data ?? []).length < 1000) break;
+  }
+  for (let desde = 0; ; desde += 1000) {
+    const r = await sb.from('picking_pallets').select('picker_label, date')
+      .filter('picker_label', 'imatch', patron).order('id').range(desde, desde + 999);
+    if (r.error) return { error: r.error.message };
+    for (const f of r.data ?? []) sumar(pallets, f.picker_label as string | null, f.date as string | null);
+    if ((r.data ?? []).length < 1000) break;
+  }
+  return { tarjetas, pallets, primero, ultimo };
+}
+
+const total = (m: Map<string, number>) => [...m.values()].reduce((t, n) => t + n, 0);
 
 /**
  * Una acción por pedido, dicha en `accion` y no deducida de los campos: es la regla que dejó el
@@ -116,6 +164,72 @@ export async function POST(request: NextRequest) {
     const borrar = await sb.from('cuenta_personas').delete().eq('persona', data.clave);
     if (borrar.error) return NextResponse.json({ error: borrar.error.message }, { status: 500 });
     return NextResponse.json({ ok: true });
+  }
+
+  if (body.accion === 'renombrar') {
+    // Corregir el nombre de una persona sin cuenta (sección 13 del mockup, 17/12/2026). Con `simular`
+    // solo cuenta cuánto de lo ya anotado lleva ese nombre: es lo que la pantalla avisa antes de guardar.
+    const [duenos, todas] = await Promise.all([
+      sb.from('picker_canonical_names').select('key, display_name'),
+      sb.from('personas_picking').select('id, nombre, clave, apoyo, area, activo'),
+    ]);
+    if (todas.error?.code === TABLA_NO_EXISTE) return NextResponse.json(FALTA_SQL, { status: 409 });
+    if (duenos.error || todas.error) {
+      return NextResponse.json({ error: (duenos.error ?? todas.error)?.message }, { status: 500 });
+    }
+    const filas = (todas.data ?? []) as PersonaPicking[];
+    const persona = filas.find(p => p.id === body.id && p.activo);
+    if (!persona) return NextResponse.json({ error: 'Esa persona ya no está en la lista.' }, { status: 404 });
+
+    const encontradas = await etiquetasDe(sb, persona.clave);
+    if ('error' in encontradas) return NextResponse.json({ error: encontradas.error }, { status: 500 });
+    if (body.simular) {
+      return NextResponse.json({ ok: true, tarjetas: total(encontradas.tarjetas), pallets: total(encontradas.pallets),
+                                 desde: encontradas.primero, hasta: encontradas.ultimo });
+    }
+
+    const mapa = Object.fromEntries((duenos.data ?? []).map(d => [d.key, d.display_name ?? '']));
+    const v = validarRenombre(body.nombre ?? '', persona, elegibles(mapa, filas));
+    if (!v.ok) return NextResponse.json({ error: v.motivo }, { status: 409 });
+
+    // 1. Lo ya anotado, buscado por el nombre VIEJO. Va primero: si algo falla a la mitad, la persona
+    //    sigue con su nombre de antes y volver a guardar retoma desde acá.
+    let tarjetas = 0;
+    for (const vieja of encontradas.tarjetas.keys()) {
+      const u = await sb.from('picking_session_state')
+        .update({ picker_label: etiquetaRenombrada(vieja, persona.clave, v.nombre) }, { count: 'exact' })
+        .eq('picker_label', vieja).or('tipo.is.null,tipo.like.P*');
+      if (u.error) return NextResponse.json({ error: u.error.message }, { status: 500 });
+      tarjetas += u.count ?? 0;
+    }
+    let pallets = 0;
+    for (const vieja of encontradas.pallets.keys()) {
+      const u = await sb.from('picking_pallets')
+        .update({ picker_label: etiquetaRenombrada(vieja, persona.clave, v.nombre) }, { count: 'exact' })
+        .eq('picker_label', vieja);
+      if (u.error) return NextResponse.json({ error: u.error.message }, { status: 500 });
+      pallets += u.count ?? 0;
+    }
+
+    if (v.clave !== persona.clave) {
+      // Alguien dado de baja con ese mismo nombre es un resto de una corrección anterior hecha
+      // borrando y agregando: libera la clave, que es UNIQUE.
+      const deBaja = filas.find(p => p.clave === v.clave && !p.activo);
+      if (deBaja) {
+        const d = await sb.from('personas_picking').delete().eq('id', deBaja.id);
+        if (d.error) return NextResponse.json({ error: d.error.message }, { status: 500 });
+      }
+      // 2. Las cuentas que usa: el vínculo va por la clave.
+      const c = await sb.from('cuenta_personas').update({ persona: v.clave }).eq('persona', persona.clave);
+      if (c.error) return NextResponse.json({ error: c.error.message }, { status: 500 });
+    }
+
+    // 3. La persona.
+    const g = await sb.from('personas_picking')
+      .update({ nombre: v.nombre, clave: v.clave, updated_at: ahora }).eq('id', persona.id)
+      .select('id, nombre, clave, apoyo, area, activo').single();
+    if (g.error) return NextResponse.json({ error: g.error.message }, { status: 500 });
+    return NextResponse.json({ ok: true, persona: g.data, tarjetas, pallets });
   }
 
   if (body.accion === 'vincular' || body.accion === 'desvincular') {

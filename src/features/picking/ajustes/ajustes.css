@@ -71,7 +71,16 @@
 .pk-apoyos-form input,.pk-apoyos-form select,.pk-apoyos-lista select{border:0;outline:none;background:transparent;font:inherit;font-size:13px;width:100%;color:inherit}
 .pk-aviso-apoyo{padding:8px 11px;border:1px solid #F0C36B;background:#FFFBEB;border-radius:8px;font-size:12.5px;color:#6B3D05}
 .pk-apoyos-lista{list-style:none;margin:0;padding:0;border:1px solid #E4E7EC;border-radius:8px}
-.pk-apoyos-lista li{display:grid;grid-template-columns:minmax(0,1fr) 128px 44px 32px;gap:8px;align-items:center;padding:8px 10px;border-bottom:1px solid #EEF0F3}
+.pk-apoyos-lista li{display:grid;grid-template-columns:minmax(0,1fr) 128px 44px 32px 32px;gap:8px;align-items:center;padding:8px 10px;border-bottom:1px solid #EEF0F3}
+/* Corregir el nombre de un apoyo, ahí mismo (sección 13 del mockup, 17/12/2026). */
+.pk-lapiz{border:0;background:#EEF2FF;color:#3B5BDB;cursor:pointer;font-size:14px;padding:4px 6px;border-radius:6px}
+.pk-lapiz:hover{background:#E0E7FF}
+.pk-lapiz:focus-visible,.pk-x:focus-visible{outline:2px solid #3B5BDB;outline-offset:1px}
+.pk-apoyos-lista li.pk-editar{display:flex;flex-direction:column;gap:8px;background:#F8FAFF}
+.pk-apoyos-lista li.pk-editar label{font-size:10.5px;font-weight:700;letter-spacing:.06em;color:#5F6B7D}
+.pk-apoyos-lista li.pk-editar input{border:0;outline:none;background:transparent;font:inherit;font-size:13.5px;width:100%;color:inherit}
+.pk-editar-btns{display:flex;gap:8px}
+.pk-hecho{padding:8px 11px;border:1px solid #BBF7D0;background:#F0FDF4;border-radius:8px;font-size:12.5px;color:#14532D}
 .pk-apoyos-lista li:last-child{border-bottom:0}
 .pk-apoyos-lista .quien{display:flex;flex-direction:column;min-width:0}
 .pk-apoyos-lista .quien b{font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

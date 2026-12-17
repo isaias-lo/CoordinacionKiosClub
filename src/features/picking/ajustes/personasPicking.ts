@@ -261,3 +261,91 @@ export const RECARGA_MINIMA_MS = 15_000;
 export function debeRecargar(ultimoMs: number, ahoraMs: number, minimoMs = RECARGA_MINIMA_MS): boolean {
   return ahoraMs - ultimoMs >= minimoMs;
 }
+
+// ── CORREGIR EL NOMBRE DE UNA PERSONA (17/12/2026) ────────────────────────────────────────────
+//
+// Pedido del coordinador: poder arreglar un nombre mal escrito («valeria vergara» en minúscula,
+// «Maria Camila» sin apellido) sin borrar y volver a agregar. Borrar y agregar dejaba la historia
+// partida: «Steven Plaza» quedó dado de baja con sus tarjetas del 14 y 15/12, y «Stiven Plaza» empezó
+// de cero. Al corregir se cambia también lo ya anotado con ese nombre —tarjetas de Picking y
+// pallets—, así Estadísticas no lo cuenta como dos personas. Mockup aprobado: sección 13.
+
+/**
+ * ¿Se puede corregir el nombre de esta persona a lo escrito? Las mismas reglas que al agregar, sin
+ * contarla a ella misma: «valeria vergara» → «Valeria Vergara» es la misma clave y se acepta.
+ */
+export function validarRenombre(
+  texto: string, persona: Pick<Elegible, 'clave' | 'nombre'>, lista: readonly Elegible[],
+): ValidacionPersona {
+  const nombre = nombreLimpio(texto);
+  if (claveDeNombre(nombre).replace(/ /g, '').length < 3) {
+    return { ok: false, motivo: 'Escribe el nombre y el apellido.' };
+  }
+  if (nombre === persona.nombre) return { ok: false, motivo: 'Es el mismo nombre.' };
+  const otras = lista.filter(e => e.clave !== persona.clave);
+  const { igual, parecidas } = personasParecidas(nombre, otras);
+  if (igual) return { ok: false, motivo: `Ya está en la lista: ${igual.nombre}.`, igual };
+  return { ok: true, nombre, clave: claveDeNombre(nombre), parecidas };
+}
+
+/**
+ * La etiqueta de una tarjeta o un pallet con el nombre corregido, o `null` si no es de esta persona.
+ *
+ * Compara el nombre COMPLETO, sin la marca «(Apoyo)» ni el área: «Valeria vergara» y «valeria vergara
+ * (Apoyo)» son de «valeria vergara»; «Marcelo Vergara» no, aunque tenga la misma palabra. La marca se
+ * conserva: si la etiqueta decía «(Apoyo)», la nueva también.
+ */
+export function etiquetaRenombrada(etiqueta: string, claveVieja: string, nombreNuevo: string): string | null {
+  const t = String(etiqueta ?? '');
+  if (!claveVieja || claveSinMarcas(t) !== claveVieja) return null;
+  return /\bapoyo\b/i.test(t) ? `${nombreNuevo} (Apoyo)` : nombreNuevo;
+}
+
+/** La palabra más larga de una clave: con ella se buscan en la base las etiquetas que la contienen. */
+export function palabraParaBuscar(clave: string): string {
+  return String(clave ?? '').split(' ').reduce((a, b) => (b.length > a.length ? b : a), '');
+}
+
+const VOCALES: Record<string, string> = { a: '[aáàâä]', e: '[eéèêë]', i: '[iíìîï]', o: '[oóòôö]', u: '[uúùûü]', n: '[nñ]' };
+
+/**
+ * Una expresión regular que encuentra la palabra con o sin tildes: «caceres» → «c[aá…]c[eé…]r[eé…]s».
+ * Postgres compara `~*` sin distinguir mayúsculas, pero sí tildes, y las etiquetas se escribieron a
+ * mano: «Johan Cáceres» tiene que salir buscando «caceres».
+ */
+export function patronDePalabra(palabra: string): string {
+  return [...claveDeNombre(palabra)].map(c => VOCALES[c] ?? c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('');
+}
+
+/** «3 tarjetas de Picking y 1 pallet»; vacío si no hay nada. */
+function cuantoAnotado(tarjetas: number, pallets: number): string {
+  const partes: string[] = [];
+  if (tarjetas > 0) partes.push(`${tarjetas} ${tarjetas === 1 ? 'tarjeta' : 'tarjetas'} de Picking`);
+  if (pallets > 0) partes.push(`${pallets} ${pallets === 1 ? 'pallet' : 'pallets'}`);
+  return partes.join(' y ');
+}
+
+/** «2026-12-17» → «17/12». */
+const diaCorto = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+
+/**
+ * Lo que se avisa al abrir la corrección: cuánto de lo ya anotado lleva ese nombre y de cuándo.
+ * `null` mientras se cuenta.
+ */
+export function textoLoAnotado(c: {
+  tarjetas: number; pallets: number; desde?: string | null; hasta?: string | null;
+} | null): string {
+  if (!c) return 'Contando lo ya anotado con este nombre…';
+  const cuanto = cuantoAnotado(c.tarjetas, c.pallets);
+  if (!cuanto) return 'Todavía no hay nada anotado con este nombre.';
+  const cuando = c.desde && c.hasta
+    ? (c.desde === c.hasta ? ` del ${diaCorto(c.desde)}` : ` del ${diaCorto(c.desde)} al ${diaCorto(c.hasta)}`)
+    : '';
+  return `Se corrige también en lo ya anotado: ${cuanto}${cuando}.`;
+}
+
+/** Lo que se dice al guardar: «También se corrigió en 3 tarjetas de Picking y 1 pallet.», o nada. */
+export function textoCorregido(tarjetas: number, pallets: number): string {
+  const cuanto = cuantoAnotado(tarjetas, pallets);
+  return cuanto ? `También se corrigió en ${cuanto}.` : '';
+}
