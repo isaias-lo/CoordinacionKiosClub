@@ -44,11 +44,11 @@ import { AhoraUnidad, ChipUnificado, ChipSumados, CabeceraTienda, ColaPendientes
 import { indicesABorrar } from '@/features/despacho/shared/borrarVarios';
 import { confirmarCambioGuardado, confirmarEliminarVarios, confirmarQuitarSinGuardar, PEDIDO_SIN_PESAR, PEDIDO_REABRIR_TIENDA, pedidoPesoRaro } from '@/features/despacho/shared/confirmarGuardado';
 import { confirmar } from '@/features/despacho/shared/confirmar';
-import { FilaTienda, BarraDelDia, UnidadesDelDia, FechasBodega, RotuloLista, RotuloGrupo, PieLista, BaldosaAgregar, ZonaGuias, GRILLA_MOSAICO } from '@/features/despacho/shared/ListaTiendasUI';
+import { FilaTienda, UnidadesDelDia, FechasBodega, RotuloLista, RotuloGrupo, PieLista, BaldosaAgregar, ZonaGuias, GRILLA_MOSAICO } from '@/features/despacho/shared/ListaTiendasUI';
 import { usePlegarCabecera } from '@/features/despacho/shared/usePlegarCabecera';
 import { avisoAntesDeRegistrar } from '@/features/despacho/shared/resumenDia';
 import { useAvisoNuevasTrasTerminar } from '@/features/despacho/shared/avisoNuevasTrasTerminar';
-import { avanceFila, estadoLista, gruposHoy, nuevasTrasTerminar, resumenDia, filtroVigente, pasaFiltro, siguienteConFaltantes, textoFaltan, type EstadoLista, type Faltantes, type FiltroLista } from '@/features/despacho/shared/listaTiendas';
+import { avanceFila, estadoLista, gruposHoy, nuevasTrasTerminar, resumenDia, siguienteConFaltantes, textoFaltan, type EstadoLista, type Faltantes } from '@/features/despacho/shared/listaTiendas';
 import { RegistrarTiendaButton } from '@/features/despacho/shared/RegistrarTiendaButton';
 import { useRegistroDeTiendas } from '@/features/despacho/shared/useRegistroDeTiendas';
 import { fechaDespachoBodega, fechasDelRegistro } from '@/features/despacho/shared/fechaLocal';
@@ -452,7 +452,6 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
     requestAnimationFrame(() => todasRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
   };
   // Filtro de la lista de hoy y modo «Editar tiendas de hoy» (la × para retirar). Ver `ListaTiendas.tsx`.
-  const [filtroLista,       setFiltroLista]        = useState<FiltroLista>('todas');
   const [editarHoy,         setEditarHoy]          = useState(false);
 
   // Tipo de tienda (Mall/StripCenter/Tienda) del catálogo Supabase para el badge de las cards
@@ -1077,8 +1076,8 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
   const barraP  = itemsBarra.filter(i => i.pkg === 'pallet').length;
   const barraB  = bultosNacional(itemsBarra);
   const barraCH = itemsBarra.filter(i => i.pkg === 'chocolate').length;
-  const filtroHoy = filtroVigente(filtroLista, resumenHoy);
-  const todayVisibles = today.filter(t => pasaFiltro(estadoDe(t), filtroHoy));
+  // Sin filtro: la barra «X de N listas» se quitó a pedido de Isaias (18 dic) porque quitaba espacio.
+  const todayVisibles = today;
 
   // #6 — líneas del "Manual" (lo cargado en Regiones). El calendario del sheet es el
   // general de Picking (CalendarioColumnas).
@@ -2992,7 +2991,6 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
 
         {/* Pie: Resumen y ⋯. Las cifras de pallets y bultos subieron a la barra del día. */}
         <PieLista
-          arriba={<BarraDelDia resumen={resumenHoy} filtro={filtroHoy} onFiltro={setFiltroLista} />}
           resumen={{ texto: `Resumen del día (${activeTiendasCount})`, onClick: () => { dispatch({ type: 'SET_TIENDA', payload: null }); setShowMobileResumen(true); } }}
           acciones={[
             // [C-05] La zona grande de "Subir guías" es `hidden lg:flex`: bajo 1024 px vive acá.

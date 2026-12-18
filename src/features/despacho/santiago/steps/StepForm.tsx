@@ -60,9 +60,9 @@ import { UndoBar } from '../../shared/UndoBar';
 import { tipoCodeSantiago } from '../../shared/tipoCode';
 import { registrarTiendasSantiagoBD } from '../data/tiendasSantiago';
 import { sheetsSantiagoWrite } from '../utils/sheetsSantiago';
-import { FilaTienda, BarraDelDia, UnidadesDelDia, FechasBodega, RotuloLista, RotuloGrupo, PieLista, BaldosaAgregar, ZonaGuias, GRILLA_MOSAICO } from '@/features/despacho/shared/ListaTiendasUI';
+import { FilaTienda, UnidadesDelDia, FechasBodega, RotuloLista, RotuloGrupo, PieLista, BaldosaAgregar, ZonaGuias, GRILLA_MOSAICO } from '@/features/despacho/shared/ListaTiendasUI';
 import { usePlegarCabecera } from '@/features/despacho/shared/usePlegarCabecera';
-import { avanceFila, estadoLista, gruposHoy, nuevasTrasTerminar, resumenDia, filtroVigente, pasaFiltro, siguienteConFaltantes, textoFaltan, type EstadoLista, type Faltantes, type FiltroLista } from '@/features/despacho/shared/listaTiendas';
+import { avanceFila, estadoLista, gruposHoy, nuevasTrasTerminar, resumenDia, siguienteConFaltantes, textoFaltan, type EstadoLista, type Faltantes } from '@/features/despacho/shared/listaTiendas';
 import { RegistrarTiendaButton } from '@/features/despacho/shared/RegistrarTiendaButton';
 import { useRegistroDeTiendas } from '@/features/despacho/shared/useRegistroDeTiendas';
 import { fechaDespachoBodega, fechasDelRegistro } from '@/features/despacho/shared/fechaLocal';
@@ -595,7 +595,6 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
     requestAnimationFrame(() => todasRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
   };
   // Filtro de la lista de hoy y modo «Editar tiendas de hoy» (la × para retirar). Ver `ListaTiendas.tsx`.
-  const [filtroLista, setFiltroLista] = useState<FiltroLista>('todas');
   const [editarHoy, setEditarHoy] = useState(false);
 
   /* Resumen inline state */
@@ -1080,8 +1079,8 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
   const barraP  = itemsBarra.filter(i => i.tipo === 'Pallet').length;
   const barraB  = bultosSantiago(itemsBarra);
   const barraCH = itemsBarra.filter(i => i.tipo === 'Chocolate').length;
-  const filtroHoy = filtroVigente(filtroLista, resumenHoy);
-  const todayVisibles = todayList.filter(t => pasaFiltro(estadoDe(t), filtroHoy));
+  // Sin filtro: la barra «X de N listas» se quitó a pedido de Isaias (18 dic) porque quitaba espacio.
+  const todayVisibles = todayList;
   const activeTiendas      = [
     ...allTodayCods.filter(c => (items[c] || []).length > 0).map(c => [c, items[c]] as [string, typeof items[string]]),
     ...Object.entries(items).filter(([c, it]) => it.length > 0 && !allTodayCods.includes(c)),
@@ -2666,7 +2665,6 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
   // Pie: Resumen y ⋯. Las cifras de pallets y bultos subieron a la barra del día.
   const renderStatsBar = () => (
     <PieLista
-      arriba={<BarraDelDia resumen={resumenHoy} filtro={filtroHoy} onFiltro={setFiltroLista} />}
       resumen={{ texto: `Resumen del día (${activeTiendasCount})`, onClick: goToResumen }}
       acciones={[
         // [C-05] La zona grande de "Subir guías" es `hidden lg:flex`: bajo 1024 px vive acá.
