@@ -30,6 +30,8 @@ import {
 } from '@/features/picking/planilla/registroAuditoria';
 import type { CorreccionAuditor } from '@/features/picking/planilla/correccionAuditor';
 
+import { llamarOdoo, type ParametrosOdoo } from '@/lib/odooBase';
+
 const ODOO_URL = (() => {
   const u = process.env.ODOO_URL ?? process.env.NEXT_PUBLIC_ODOO_URL ?? '';
   return u && !u.startsWith('http') ? 'https://' + u : u;
@@ -38,15 +40,9 @@ const ODOO_DB = process.env.ODOO_DB ?? process.env.NEXT_PUBLIC_ODOO_DB ?? '';
 const ODOO_USER = process.env.ODOO_USERNAME ?? process.env.NEXT_PUBLIC_ODOO_USERNAME ?? '';
 const ODOO_KEY = process.env.ODOO_API_KEY ?? process.env.NEXT_PUBLIC_ODOO_API_KEY ?? '';
 
-async function rpc(params: unknown): Promise<unknown> {
-  const r = await fetch(`${ODOO_URL}/jsonrpc`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', method: 'call', params, id: 1 }),
-  });
-  const j = await r.json() as { result?: unknown; error?: unknown };
-  if (j.error) throw new Error(`Odoo: ${JSON.stringify(j.error).slice(0, 200)}`);
-  return j.result;
+/** Con la base vigente: si la configurada ya no existe, se descubre la de hoy. Ver `lib/odooBase.ts`. */
+async function rpc(params: ParametrosOdoo): Promise<unknown> {
+  return llamarOdoo(ODOO_URL, ODOO_KEY, params);
 }
 
 /** Suma días a una fecha `YYYY-MM-DD`. */
