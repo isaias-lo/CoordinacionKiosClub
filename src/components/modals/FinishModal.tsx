@@ -135,7 +135,7 @@ export function FinishModal({ open, onClose }: Props) {
     // el día quedaba como no registrado. Ver `flushPending`.
     const registrosNuevos = marcarRegistro(state.registros, fechaDespacho, true);
     dispatch({ type: 'SET_REGISTRADO', payload: true });
-    logActividad({ accion: 'registrar_dia', fuente: 'nacional', tiendas: withItems.length, pallets: tp, bultos: tb });
+    logActividad({ accion: 'registrar_dia', fuente: 'nacional', via: 'resumen', tiendas: withItems.length, pallets: tp, bultos: tb });
     localStorage.setItem(REGIONES_TERMINADO_KEY, new Date().toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' }));
     // Forzar el push inmediato del estado con registrado=true a shared_session_state,
     // así el banner "sin registrar" no reaparece al día siguiente ni en otro equipo.

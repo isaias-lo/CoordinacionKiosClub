@@ -16,6 +16,7 @@ import { inicioDeVentana } from './diasConPendientes';
 import { diaEnPalabras } from './diaDeTrabajo';
 import { confirmar } from './confirmar';
 import { escribirPlanilla } from './escribirPlanilla';
+import { logActividad } from '@/lib/actividad';
 import { sincronizarYCruzar } from './avisarCruce';
 import { avisosDeBodega, desdeParaReponer, textoDeTiendas, textoKg, type FaltanteDelDia } from './pesadoSinRegistrar';
 
@@ -82,6 +83,9 @@ export function AvisoPesadoSinRegistrar({ armado, registrado, bodega, dias, onRe
       } else {
         const { mirrorErrores } = await escribirPlanilla({ sheet: j.hoja, rows: j.filas, fuente: j.fuente });
         await sincronizarYCruzar(d.dia).catch(() => null);
+        // Rastro en Actividad: quién registró lo que faltaba, de qué día y cuánto. Ver `ActividadCtx.via`.
+        logActividad({ accion: 'registrar_dia', fuente: bodega === 'rm' ? 'rmcosta' : 'nacional',
+          fecha: d.dia, via: 'pesado_sin_registrar', unidades: j.filas.length, tiendas: d.tiendas.length });
         setResultado(mirrorErrores.length
           ? { texto: `Quedó en la planilla, pero la base avisó: ${mirrorErrores[0]}`, mal: true }
           : { texto: `✓ Registradas ${unidades(j.filas.length)} del ${diaEnPalabras(d.dia)}`, mal: false });

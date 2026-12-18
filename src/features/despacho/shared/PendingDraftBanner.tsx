@@ -16,6 +16,7 @@ import { aFechaPlanilla } from '../rutas/utils/backlogSegundaVuelta';
 import { contarPesadoSinRegistrar, pedidoDescartarBorrador, type LoPesado } from './descartarBorrador';
 import { confirmar } from './confirmar';
 import { EnCampana, useHayCampana } from '@/components/campana/EnCampana';
+import { logActividad } from '@/lib/actividad';
 
 type Fuente = 'santiago' | 'regiones';
 
@@ -216,6 +217,11 @@ export function PendingDraftBanner({ fuente }: { fuente: Fuente }) {
       // `d.fecha` y NO hoy: este botón registra un día PASADO. Con hoy dejaría el día viejo igual
       // de vacío y de paso tocaría el de hoy sin motivo. Ver `sincronizarYCruzar`.
       const avisoCruce = await sincronizarYCruzar(d.fecha);
+      // Que quede en Actividad quién registró el día y cuándo. Este botón no lo anotaba, y desde el
+      // 4/12/2026 era el camino que se usaba: la bitácora se quedó sin un solo «Registrar día».
+      // Con la fecha DEL BORRADOR, que es el día que se registra, no el de hoy.
+      logActividad({ accion: 'registrar_dia', fuente: fuente === 'santiago' ? 'rmcosta' : 'nacional',
+        fecha: d.fecha, via: 'borrador', tiendas: d.tiendas, pallets: d.pallets, bultos: d.bultos });
 
       await marcarAtendido(d.fecha);
       setDrafts(prev => prev.filter(x => x.fecha !== d.fecha));

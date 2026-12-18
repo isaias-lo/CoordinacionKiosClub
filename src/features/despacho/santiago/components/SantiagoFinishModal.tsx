@@ -95,7 +95,7 @@ export function SantiagoFinishModal({ open, onClose }: Props) {
     const registrosNuevos = marcarRegistro(state.registros, fechaDespacho, true);
     dispatch({ type: 'SET_REGISTRADO', payload: true });
     flushPending({ registrado: true, registros: registrosNuevos });
-    logActividad({ accion: 'registrar_dia', fuente: 'rmcosta', tiendas: withItems.length, pallets: tp, bultos: tb });
+    logActividad({ accion: 'registrar_dia', fuente: 'rmcosta', via: 'resumen', tiendas: withItems.length, pallets: tp, bultos: tb });
 
     setSaving(false);
     onClose();

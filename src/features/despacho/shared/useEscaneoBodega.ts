@@ -97,7 +97,7 @@ export function useEscaneoBodega<Slot extends SlotDePallet>(opts: OpcionesEscane
   const confirmacion = useRef(new ConfirmacionDoble());
 
   // Diagnóstico de la pistola (ver `DiagnosticoLectura`). Sin `espejo` no se sabe de qué Bodega es.
-  function diagnosticar(d: Pick<DiagnosticoLectura, 'codigo'> & { resultado: DiagnosticoLectura['resultado'] | 'no_encontrada'; maxMs?: number; promedioMs?: number }) {
+  function diagnosticar(d: Pick<DiagnosticoLectura, 'codigo'> & { resultado: DiagnosticoLectura['resultado'] | 'no_encontrada' | 'leida'; maxMs?: number; promedioMs?: number }) {
     if (!opts.espejo) return;
     logActividad({ accion: 'lectura_pistola', fuente: opts.espejo, label: d.codigo.slice(0, 40),
       sourceLabel: d.resultado, pausaMaxMs: d.maxMs, promedioMs: d.promedioMs });
@@ -161,6 +161,9 @@ export function useEscaneoBodega<Slot extends SlotDePallet>(opts: OpcionesEscane
       opts.showToast(`El pallet #${p.slot.id} es de una tienda que no está en esta bodega.`, ROJO);
       return;
     }
+    // Lectura buena: se cuenta para saber cuánto se usa la pistola, no solo cuánto falla. La que
+    // llega reenviada desde el otro espejo ya se contó allá.
+    if (!reenviado) diagnosticar({ resultado: 'leida', codigo });
     // Cuánto le falta a la tienda, en el mismo aviso: con la pistola es lo único que se mira.
     const pend = opts.pendientesDe?.(p);
     // Si su camión ya se cerró, eso va primero: una unidad sin guardar de una tienda que ya salió
