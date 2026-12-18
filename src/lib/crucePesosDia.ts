@@ -36,20 +36,17 @@ import {
   sumarPesosPorTienda, conflictosDePeso, pesoCreible, type FilaDePeso,
 } from '@/features/despacho/shared/sumaPesosBodega';
 
+import { llamarOdoo, type ParametrosOdoo } from '@/lib/odooBase';
+
 const ODOO_URL = process.env.NEXT_PUBLIC_ODOO_URL ?? '';
 const ODOO_DB  = process.env.NEXT_PUBLIC_ODOO_DB ?? '';
 const ODOO_USER = process.env.NEXT_PUBLIC_ODOO_USERNAME ?? '';
 const ODOO_KEY  = process.env.NEXT_PUBLIC_ODOO_API_KEY ?? '';
 
-async function rpc(params: unknown): Promise<unknown> {
-  const r = await fetch(`https://${ODOO_URL}/jsonrpc`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', method: 'call', params, id: 1 }),
-  });
-  const j = await r.json() as { result?: unknown; error?: unknown };
-  if (j.error) throw new Error(`Odoo: ${JSON.stringify(j.error).slice(0, 200)}`);
-  return j.result;
+/** Con la base vigente: si la configurada ya no existe, se descubre la de hoy. Ver `lib/odooBase.ts`. */
+async function rpc(params: ParametrosOdoo): Promise<unknown> {
+  const url = ODOO_URL.startsWith('http') ? ODOO_URL : `https://${ODOO_URL}`;
+  return llamarOdoo(url, ODOO_KEY, params);
 }
 
 interface PickingCrudo {
