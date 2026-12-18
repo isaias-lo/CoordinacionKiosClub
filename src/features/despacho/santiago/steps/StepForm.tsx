@@ -623,8 +623,10 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
   /* ── Resizable panels (left + right, center takes flex-1) ── */
   const { width: leftWidth, isDesktop, handleMouseDown: handleLeftMouseDown, handleTouchStart: handleLeftTouchStart } =
     useResizablePanel({ storageKey: 'santiago_left_panel_width',  defaultWidth: 320, min: 200, max: 520 });
-  const { width: rightWidth, handleMouseDown: handleRightMouseDown, handleTouchStart: handleRightTouchStart } =
-    useResizablePanel({ storageKey: 'santiago_right_panel_width', defaultWidth: 300, min: 200, max: 520, inverted: true });
+  // Tablet (1024–1279 px): dos columnas, lista + tienda; el Resumen se abre en lugar de la tienda.
+  // Con tres, las columnas cortaban nombres y botones (diagnóstico 17 dic). Tres desde 1280 px.
+  const { width: rightWidth, isDesktop: tresColumnas, handleMouseDown: handleRightMouseDown, handleTouchStart: handleRightTouchStart } =
+    useResizablePanel({ storageKey: 'santiago_right_panel_width', defaultWidth: 300, min: 200, max: 520, inverted: true, desktopBreakpoint: 1280 });
 
   /* Calendar from Sheets */
   const [sheetsTodayGrouped, setSheetsTodayGrouped] = useState<{ rm: string[]; costa: string[] }>(getCalendarioSantiagoInicialHoy);
@@ -2935,7 +2937,7 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
         <div className="px-3 py-2.5 flex gap-2 items-center">
           <button
             onClick={() => setView('list')}
-            className="lg:hidden w-12 flex items-center justify-center py-3.5 bg-bg-2 text-text-2 border border-border rounded-card text-[18px] cursor-pointer active:bg-bg-3"
+            className="xl:hidden w-12 flex items-center justify-center py-3.5 bg-bg-2 text-text-2 border border-border rounded-card text-[18px] cursor-pointer active:bg-bg-3"
             title="Volver">←</button>
           {registered ? (
             <button
@@ -3569,7 +3571,7 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
       )}
 
       {/* ─── CENTER PANEL — form (desktop only) ─── */}
-      <div className="hidden lg:flex flex-1 flex-col overflow-hidden">
+      <div className={`hidden ${view === 'resumen' ? 'xl:flex' : 'lg:flex'} flex-1 flex-col overflow-hidden`}>
         {!currentTienda
           ? (
             // [Rediseño enterprise] El panel vacío ocupaba flex-1 completo en navy saturado —
@@ -3585,8 +3587,8 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
         }
       </div>
 
-      {/* Divider: Center ↔ Right — desktop only */}
-      {isDesktop && (
+      {/* Divider: Center ↔ Right — solo con tres columnas (≥ 1280 px). */}
+      {tresColumnas && (
         <div
           className="group flex-shrink-0 cursor-col-resize flex items-center justify-center relative select-none z-10"
           style={{ width: 6, background: 'rgba(0,0,0,0.06)' }}
@@ -3601,14 +3603,14 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
       )}
 
       {/* ─── RIGHT PANEL — resumen (desktop only) ─── */}
-      <div className="hidden lg:flex flex-col overflow-hidden flex-shrink-0"
-           style={isDesktop ? { width: rightWidth } : undefined}>
+      <div className="hidden xl:flex flex-col overflow-hidden flex-shrink-0"
+           style={tresColumnas ? { width: rightWidth } : undefined}>
         {renderResumenPanel()}
       </div>
 
       {/* ─── MOBILE: resumen view ─── */}
       {view === 'resumen' && (
-        <div className="flex lg:hidden flex-1 flex-col overflow-hidden">
+        <div className="flex xl:hidden flex-1 flex-col overflow-hidden">
           {/* En el teléfono el Resumen ocupa la pantalla entera y la barra de abajo se va con la
               columna de tarjetas: el «volver» y el Enrutador van en su cabecera. */}
           {renderResumenPanel(true)}

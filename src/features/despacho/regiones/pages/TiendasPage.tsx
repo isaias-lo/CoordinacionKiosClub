@@ -678,8 +678,9 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
   /* ── Resizable panels (left + right, center takes flex-1) ── */
   const { width: leftWidth, isDesktop, handleMouseDown: handleLeftMouseDown, handleTouchStart: handleLeftTouchStart } =
     useResizablePanel({ storageKey: 'regiones_left_panel_width',  defaultWidth: 280 });
-  const { width: rightWidth, handleMouseDown: handleRightMouseDown, handleTouchStart: handleRightTouchStart } =
-    useResizablePanel({ storageKey: 'regiones_right_panel_width', defaultWidth: 300, inverted: true });
+  // Tablet (1024–1279 px): dos columnas; el Resumen se abre encima, como en el teléfono. Espejo de RM/Costa.
+  const { width: rightWidth, isDesktop: tresColumnas, handleMouseDown: handleRightMouseDown, handleTouchStart: handleRightTouchStart } =
+    useResizablePanel({ storageKey: 'regiones_right_panel_width', defaultWidth: 300, inverted: true, desktopBreakpoint: 1280 });
 
   /* ── Load picking slots from picking_pallets (today) ── */
   useEffect(() => {
@@ -3096,8 +3097,8 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
           onCancel={() => setConfirmRemoveName(null)} />
       )}
 
-      {/* Divider: Center ↔ Right — desktop only */}
-      {isDesktop && (
+      {/* Divider: Center ↔ Right — solo con tres columnas (≥ 1280 px). */}
+      {tresColumnas && (
         <div
           className="group flex-shrink-0 cursor-col-resize flex items-center justify-center relative select-none z-10"
           style={{ width: 6, background: 'rgba(0,0,0,0.06)' }}
@@ -3112,14 +3113,14 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
       )}
 
       {/* RIGHT PANEL — resumen (right column on desktop only) */}
-      <div className="hidden lg:flex lg:flex-col overflow-hidden flex-shrink-0"
-           style={isDesktop ? { width: rightWidth } : undefined}>
+      <div className="hidden xl:flex xl:flex-col overflow-hidden flex-shrink-0"
+           style={tresColumnas ? { width: rightWidth } : undefined}>
         <ResumenPage panel onRegistrar={onRegistrar} terminada={tiendaTerminada} avance={avanceResumen} avisoRegistrar={avisoRegistrar} chequeo={chequeoRegistrar} chipDe={chipResumenDe} />
       </div>
 
       {/* Mobile Resumen Overlay */}
       {showMobileResumen && (
-        <div className="fixed inset-0 z-50 flex flex-col lg:hidden bg-bg">
+        <div className="fixed inset-0 z-50 flex flex-col xl:hidden bg-bg">
           <div className="flex-1 overflow-hidden flex flex-col">
             <ResumenPage panel onRegistrar={onRegistrar} terminada={tiendaTerminada} avance={avanceResumen} avisoRegistrar={avisoRegistrar} chequeo={chequeoRegistrar} chipDe={chipResumenDe}
               volver={
