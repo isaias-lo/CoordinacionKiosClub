@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { avanceFila, chipFila, estadoLista, filtroVigente, gruposHoy, nuevasTrasTerminar, pasaFiltro, resumenDia, textoFaltan, textoUnidadesDelDia } from '../listaTiendas';
+import { avanceFila, chipFila, estadoLista, filtroVigente, gruposHoy, nuevasTrasTerminar, pasaFiltro, resumenDia, siguienteConFaltantes, textoFaltan, textoUnidadesDelDia } from '../listaTiendas';
 
 const cero = { pallet: 0, bulto: 0, contenedor: 0, chocolate: 0 };
 
@@ -143,5 +143,27 @@ describe('gruposHoy', () => {
   });
   it('los grupos vacíos no salen', () => {
     expect(gruposHoy([], t => estados[t as string])).toEqual([]);
+  });
+});
+
+describe('siguienteConFaltantes', () => {
+  const tiendas = [{ c: 'A', f: 0 }, { c: 'B', f: 2 }, { c: 'C', f: 0 }, { c: 'D', f: 1 }];
+  const sig = (actual: string, ts = tiendas) => siguienteConFaltantes(ts, actual, t => t.c, t => t.f)?.c ?? null;
+
+  it('da la próxima con faltantes después de la actual', () => {
+    expect(sig('A')).toBe('B');
+    expect(sig('B')).toBe('D');
+  });
+  it('da la vuelta al llegar al final', () => {
+    expect(sig('D')).toBe('B');
+  });
+  it('nunca devuelve la misma tienda', () => {
+    expect(sig('B', [{ c: 'A', f: 0 }, { c: 'B', f: 3 }])).toBeNull();
+  });
+  it('null si a nadie le falta nada', () => {
+    expect(sig('A', [{ c: 'A', f: 0 }, { c: 'B', f: 0 }])).toBeNull();
+  });
+  it('si la actual no está en la lista, empieza desde el principio', () => {
+    expect(sig('Z')).toBe('B');
   });
 });

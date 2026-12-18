@@ -21,7 +21,7 @@
 // Nacional y RM/Costa usan estas mismas piezas: si cambian, cambian juntas.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { MoreHorizontal, Pencil, ChevronLeft, ChevronDown, Lock, Plus, Layers, PackagePlus, Truck } from 'lucide-react';
+import { MoreHorizontal, Pencil, ChevronLeft, ChevronRight, ChevronDown, Lock, Plus, Layers, PackagePlus, Truck } from 'lucide-react';
 import { textoUnificado } from './unifyPallets';
 import { firmaPieza, lineaJuntado, pesoDePiezas, textoPieza, textoSumados, verboPieza, type Juntado } from './juntados';
 import { ESTILO_UNIDAD, LETRA_UNIDAD, esCambioDeUnidad, type AvanceTienda, type ClaseUnidad } from './unidadVisual';
@@ -136,10 +136,27 @@ export function MenuAgregar({ opciones, bloqueado }: { opciones: OpcionAgregar[]
  * terminada viven en el menú ⋯ para que no compitan con el pesaje; "Marcar terminada" vuelve a
  * aparecer grande al pie cuando ya no falta nada (eso lo decide la pantalla).
  */
-export function CabeceraTienda({ nombre, subtitulo, avance, indicador, piso, tope, estado, acciones, agregar, onVolver, arrastre }: {
+/**
+ * El color de una tienda «por cerrar» (todo pesado, sin marcar): la cabecera y el fondo de la tienda
+ * entera se tiñen, en vez de un botón grande (Isaias, 18 dic: «que toda la carta agarre otro color»).
+ * Un solo lugar para cambiarlo: la lista, la tienda y la mejora de categorías lo leen de acá.
+ */
+export type TonoTienda = 'aviso' | 'ok';
+export const TONO_POR_CERRAR: TonoTienda = 'aviso';
+export const CLASES_TONO: Record<TonoTienda, { fondo: string; borde: string; texto: string }> = {
+  aviso: { fondo: 'bg-est-aviso-suave', borde: 'border-est-aviso', texto: 'text-est-aviso' },
+  ok:    { fondo: 'bg-est-ok-suave',    borde: 'border-est-ok',    texto: 'text-est-ok' },
+};
+
+export function CabeceraTienda({ tono, nombre, subtitulo, avance, faltan, indicador, piso, tope, estado, acciones, agregar, onVolver, arrastre }: {
+  /** Tiñe la cabecera (tienda «por cerrar»). Ver `TONO_POR_CERRAR`. */
+  tono?: TonoTienda;
   nombre: string;
   subtitulo: string;
   avance: AvanceTienda;
+  /** «Faltan 2 CH», en palabras (`textoFaltan`). Si viene, reemplaza el «P 3/3 · CH 0/2»: la
+   *  cabecera tenía tres avances para lo mismo (barra, «3 de 5 pesados» y el conteo por tipo). */
+  faltan?: string | null;
   /** El indicador del canal en vivo, o lo que la pantalla quiera junto al nombre. */
   indicador?: ReactNode;
   /** Piso ocupado (pallets + contenedores) y tope de la tienda. Acá es donde se está pesando:
@@ -177,7 +194,7 @@ export function CabeceraTienda({ nombre, subtitulo, avance, indicador, piso, top
   }, [menu]);
 
   return (
-    <div className={`bg-card border-b border-border px-3.5 pt-2 pb-3 flex flex-col gap-2 flex-shrink-0 ${arrastre ? 'touch-none select-none' : ''}`}
+    <div className={`${tono ? `${CLASES_TONO[tono].fondo} ${CLASES_TONO[tono].borde}` : 'bg-card border-border'} border-b px-3.5 pt-2 pb-3 flex flex-col gap-2 flex-shrink-0 ${arrastre ? 'touch-none select-none' : ''}`}
       {...arrastre}>
       {arrastre && <span className="w-10 h-1.5 rounded-full bg-border-2 self-center" aria-hidden="true" />}
       <div className="flex items-start gap-2">
@@ -218,9 +235,9 @@ export function CabeceraTienda({ nombre, subtitulo, avance, indicador, piso, top
         <div className="flex items-center gap-3 flex-wrap">
           <BarraAvance pesadas={avance.pesadas} total={avance.total} />
           <span className="text-apoyo font-semibold text-text-sub whitespace-nowrap tabular-nums">
-            {avance.pesadas} de {avance.total} pesados
+            <b className="text-text">{avance.pesadas} de {avance.total}</b> pesados{faltan ? <> · <span className="text-navy font-bold">{faltan.replace(/^F/, 'f')}</span></> : null}
           </span>
-          <ConteoPorTipo avance={avance} />
+          {faltan === undefined && <ConteoPorTipo avance={avance} />}
         </div>
       )}
     </div>
@@ -273,6 +290,54 @@ export function AvisoTiendaTerminada({ nuevas = 0, onReabrir }: { nuevas?: numbe
     <div role="status" className="mx-1 mt-1 mb-2 rounded-card border border-est-ok bg-est-ok-suave px-3 py-2.5 flex flex-col gap-0.5">
       <span className="font-barlow-condensed text-cuerpo font-extrabold uppercase text-est-ok">✓ Tienda terminada</span>
       <span className="text-apoyo text-text">No se puede editar. Para cambiar algo, reábrela desde el menú ⋯.</span>
+    </div>
+  );
+}
+
+/**
+ * Arriba de la tienda cuando ya no le falta nada y nadie la marcó: «Todo pesado» y el botón grande
+ * para marcarla lista (17 dic). Antes el único camino era el menú ⋯, y FLORIDA con 5 de 5 pesados
+ * se quedaba «en curso». La marca sigue siendo de Bodega: el botón pide confirmación como siempre.
+ */
+export function TarjetaTodoPesado({ pesadas, kg, detalle, children, tono = TONO_POR_CERRAR }: {
+  pesadas: number; kg: number; tono?: TonoTienda;
+  /** Lo que va entre el título y el botón. Por defecto, la explicación de la marca manual. Queda
+   *  abierto para enchufar otra lectura (p. ej. las categorías de Odoo) sin rehacer la tarjeta. */
+  detalle?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    // Sin marco propio: el fondo teñido ya es de la tienda entera. Es una línea, no un cartel.
+    <div role="status" className="mx-1 mt-0.5 mb-3 flex flex-col gap-2">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className={`font-barlow-condensed text-titulo font-extrabold ${CLASES_TONO[tono].texto}`}>Todo pesado</span>
+        <span className="text-apoyo text-text tabular-nums">
+          <b>{pesadas} de {pesadas}</b> · {kg.toLocaleString('es-CL', { maximumFractionDigits: 1 })} kg
+        </span>
+      </div>
+      {detalle ?? (
+        <p className="m-0 text-apoyo text-text leading-snug">
+          Si Picking ya no imprime nada más, márcala lista. Si llega algo nuevo, vuelve sola a «pesando».
+        </p>
+      )}
+      {children}
+    </div>
+  );
+}
+
+/**
+ * Al pie de una tienda que ya no tiene nada por pesar: la próxima de hoy a la que le falta algo,
+ * con lo que le falta. Un toque y se abre. Ver `siguienteConFaltantes`.
+ */
+export function BotonSiguienteTienda({ nombre, faltan, onClick }: { nombre: string; faltan: string; onClick: () => void }) {
+  return (
+    <div className="flex flex-col gap-1 mb-3">
+      <span className="text-rotulo text-text-sub px-1">Siguiente que le falta algo</span>
+      <button type="button" onClick={onClick}
+        className="w-full min-h-[52px] flex items-center justify-between gap-2 px-4 rounded-card bg-navy text-white border-none cursor-pointer active:opacity-90">
+        <span className="font-barlow-condensed text-titulo font-bold truncate">{nombre} · {faltan.replace(/^F/, 'f')}</span>
+        <ChevronRight size={20} aria-hidden="true" className="flex-shrink-0" />
+      </button>
     </div>
   );
 }
