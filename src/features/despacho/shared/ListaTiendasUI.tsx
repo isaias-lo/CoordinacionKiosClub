@@ -429,7 +429,7 @@ export interface AccionPie {
 }
 
 /**
- * El pie de la lista. En el teléfono: «Resumen» grande y ⋯ con lo demás. En el escritorio el
+ * El pie de la lista. En el teléfono y la tablet (< 1280 px): «Resumen» grande y ⋯ con lo demás. En el escritorio el
  * resumen ya está en la columna derecha, así que quedan solo las acciones con texto.
  */
 export function PieLista({ resumen, acciones, arriba }: {
@@ -451,10 +451,10 @@ export function PieLista({ resumen, acciones, arriba }: {
     {arriba}
     <div className="px-3.5 pt-2.5 pb-3 flex gap-2">
       <button type="button" onClick={resumen.onClick}
-        className="lg:hidden flex-1 min-h-[48px] rounded-card bg-navy text-white font-barlow-condensed text-titulo font-bold cursor-pointer active:opacity-90">
+        className="xl:hidden flex-1 min-h-[48px] rounded-card bg-navy text-white font-barlow-condensed text-titulo font-bold cursor-pointer active:opacity-90">
         {resumen.texto}
       </button>
-      <div ref={caja} className="relative lg:hidden">
+      <div ref={caja} className="relative xl:hidden">
         <button type="button" onClick={() => setMenu(m => !m)} aria-expanded={menu} aria-label="Más acciones"
           className="w-[52px] h-full min-h-[48px] rounded-card bg-bg-2 text-text-2 flex items-center justify-center cursor-pointer active:bg-bg-3">
           <MoreHorizontal size={22} aria-hidden="true" />
@@ -474,7 +474,7 @@ export function PieLista({ resumen, acciones, arriba }: {
       </div>
       {escritorio.map(a => (
         <button key={a.id} type="button" onClick={a.onClick} disabled={a.disabled} title={a.texto}
-          className={`hidden lg:flex ${a.ancho ? 'flex-1' : 'flex-shrink-0'} items-center justify-center gap-1.5 py-2.5 px-4 rounded-btn cursor-pointer active:scale-95 bg-bg-2 text-text-2 border border-border disabled:opacity-60`}>
+          className={`hidden xl:flex ${a.ancho ? 'flex-1' : 'flex-shrink-0'} items-center justify-center gap-1.5 py-2.5 px-4 rounded-btn cursor-pointer active:scale-95 bg-bg-2 text-text-2 border border-border disabled:opacity-60`}>
           {a.icono}
           <span className="font-barlow-condensed text-apoyo font-bold">{a.texto}</span>
         </button>
