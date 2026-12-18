@@ -44,11 +44,11 @@ import { AhoraUnidad, ChipUnificado, ChipSumados, CabeceraTienda, ColaPendientes
 import { indicesABorrar } from '@/features/despacho/shared/borrarVarios';
 import { confirmarCambioGuardado, confirmarEliminarVarios, confirmarQuitarSinGuardar, PEDIDO_SIN_PESAR, PEDIDO_REABRIR_TIENDA, pedidoPesoRaro } from '@/features/despacho/shared/confirmarGuardado';
 import { confirmar } from '@/features/despacho/shared/confirmar';
-import { FilaTienda, BarraDelDia, UnidadesDelDia, FechasBodega, RotuloLista, PieLista, BaldosaAgregar, GRILLA_MOSAICO } from '@/features/despacho/shared/ListaTiendasUI';
+import { FilaTienda, BarraDelDia, UnidadesDelDia, FechasBodega, RotuloLista, RotuloGrupo, PieLista, BaldosaAgregar, GRILLA_MOSAICO } from '@/features/despacho/shared/ListaTiendasUI';
 import { usePlegarCabecera } from '@/features/despacho/shared/usePlegarCabecera';
 import { avisoAntesDeRegistrar } from '@/features/despacho/shared/resumenDia';
 import { useAvisoNuevasTrasTerminar } from '@/features/despacho/shared/avisoNuevasTrasTerminar';
-import { avanceFila, estadoLista, nuevasTrasTerminar, resumenDia, filtroVigente, pasaFiltro, type FiltroLista } from '@/features/despacho/shared/listaTiendas';
+import { avanceFila, estadoLista, gruposHoy, nuevasTrasTerminar, resumenDia, filtroVigente, pasaFiltro, type EstadoLista, type Faltantes, type FiltroLista } from '@/features/despacho/shared/listaTiendas';
 import { RegistrarTiendaButton } from '@/features/despacho/shared/RegistrarTiendaButton';
 import { useRegistroDeTiendas } from '@/features/despacho/shared/useRegistroDeTiendas';
 import { fechaDespachoBodega, fechasDelRegistro } from '@/features/despacho/shared/fechaLocal';
@@ -249,6 +249,10 @@ interface GridCardProps {
   sinPesarCount?: number;
   /** Lo que Picking imprimió después de marcarla terminada. Ver `nuevasTrasTerminar`. */
   nuevas?: number;
+  /** Lo de Picking sin guardar en Bodega, por tipo: «Faltan 2 P · 1 B». Ver `unidadesSinGuardar`. */
+  faltan?: Faltantes;
+  /** El estado ya calculado por la lista (`estadoDe`), para que baldosa y barra digan lo mismo. */
+  estado?: EstadoLista;
   onSelect: () => void;
   onDragStart?: (e: React.DragEvent) => void;
   /** [Bug tablet 2026-09-09] El drag HTML5 nativo no dispara de forma confiable con touch — en una
@@ -263,7 +267,7 @@ interface GridCardProps {
   /** Ya va en un camión cerrado. Ver `cargaEnCamion.ts`. */
   camion?: CargaCamion;
 }
-function TiendaGridCard({ name, isActive, isToday, itemCount, palletCount, contenedorCount, chocolateCount, bultoCount, adquisicionCount = 0, webRetiroCount = 0, pickingP = 0, pickingB = 0, pickingC = 0, pickingCH = 0, preset, hasPdf, storeDoneOps = 0, storeTotalOps = 0, tipoCat, tope, terminada, viendo, sinPesarCount, nuevas = 0, onSelect, onDragStart, onAddToday, onRemoveFromToday, forma, juntado, camion }: GridCardProps) {
+function TiendaGridCard({ name, isActive, isToday, itemCount, palletCount, contenedorCount, chocolateCount, bultoCount, adquisicionCount = 0, webRetiroCount = 0, pickingP = 0, pickingB = 0, pickingC = 0, pickingCH = 0, preset, hasPdf, storeDoneOps = 0, storeTotalOps = 0, tipoCat, tope, terminada, viendo, sinPesarCount, nuevas = 0, faltan: faltanPicking, estado, onSelect, onDragStart, onAddToday, onRemoveFromToday, forma, juntado, camion }: GridCardProps) {
   const t = TIENDAS[name];
   // El bulto ya NO sale por resta: así caían adentro las adquisiciones y los web/retiro. Ver
   // `contarPorClase`. Lo que falta es lo que Picking imprimió y Bodega todavía no cargó; sin
@@ -280,8 +284,8 @@ function TiendaGridCard({ name, isActive, isToday, itemCount, palletCount, conte
   return (
     <FilaTienda cod={formatCod(t.cod)} nombre={t.name} tipo={tipoBadge(tipoCat)}
       piso={pisoOcupado({ pallet: palletCount, contenedor: contenedorCount })} tope={tope}
-      estado={estadoLista({ cargadas: itemCount, terminada: !!terminada, nuevas })}
-      activa={isActive} conGuia={!!hasPdf} nuevas={nuevas}
+      estado={estado ?? estadoLista({ cargadas: itemCount, terminada: !!terminada, nuevas, faltan: faltanPicking?.total, sinPesar: sinPesarCount })}
+      activa={isActive} conGuia={!!hasPdf} nuevas={nuevas} faltan={faltanPicking}
       avance={avanceFila(cargadas, faltan)}
       agregados={{ adquisicion: adquisicionCount, webRetiro: webRetiroCount }}
       sinPesar={sinPesarCount ?? 0}
@@ -1047,13 +1051,13 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
   const nacProg = sectionProgress(today, t => odooProgress.get(t.cod)?.status === 'complete');
   // La barra del día cuenta TODAS las tiendas de hoy, no solo las que pasan la búsqueda.
   // Picking imprimió algo después de marcarla terminada: la tienda deja de contar como lista.
-  const nuevasDe = (t: { name: string; cod: string }) => nuevasTrasTerminar(
-    terminadas.get(t.cod)?.terminada === true,
-    unidadesSinGuardar(pickingSlotsFull[t.name] ?? [], dispatchData[t.name] || []).total,
-  );
+  // Lo de Picking que Bodega no guardó, por tipo. Lo mismo dice «Faltan 2 P» en la baldosa, decide
+  // si la tienda está «por cerrar» y cuenta las nuevas de una terminada. Espejo de RM/Costa.
+  const faltanDe = (t: { name: string }) => unidadesSinGuardar(pickingSlotsFull[t.name] ?? [], dispatchData[t.name] || []);
+  const nuevasDe = (t: { name: string; cod: string }) => nuevasTrasTerminar(terminadas.get(t.cod)?.terminada === true, faltanDe(t).total);
   const estadoDe = (t: { name: string; cod: string }) => estadoLista({
     cargadas: (dispatchData[t.name] || []).length, terminada: terminadas.get(t.cod)?.terminada === true,
-    nuevas: nuevasDe(t),
+    nuevas: nuevasDe(t), faltan: faltanDe(t).total, sinPesar: (dispatchData[t.name] || []).filter(esSinPesar).length,
   });
   const tiendasBarra = all.filter(t => allTodayCods.includes(t.cod));
   const resumenHoy = resumenDia(tiendasBarra.map(estadoDe));
@@ -2871,7 +2875,10 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
                 {addDropActive ? '↓ Suelta aquí' : editarHoy ? 'Toca × para retirar de hoy' : 'Hoy'}
               </RotuloLista>
               <div className={GRILLA_MOSAICO}>
-                {todayVisibles.map(t => {
+                {/* En grupos: primero lo que pide una mano (por cerrar), al final lo cerrado. Ver `gruposHoy`. */}
+                {gruposHoy(todayVisibles, estadoDe).map(g => [
+                  <RotuloGrupo key={`g-${g.estado}`} estado={g.estado} n={g.tiendas.length} />,
+                  ...g.tiendas.map(t => {
                   const cardItems = dispatchData[t.name] || [];
                   const pkSlots   = pickingSlotsFull[t.name] ?? [];
                   const consumed  = consumedPickingSlots[t.name] || { p: 0, b: 0, c: 0, ch: 0 };
@@ -2901,13 +2908,14 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
                       storeDoneOps={storeDoneOpsSeco}
                       storeTotalOps={storeTotalOpsSeco}
                       terminada={terminadas.get(t.cod)?.terminada === true} nuevas={nuevasDe(t)}
+                      faltan={faltanDe(t)} estado={estadoDe(t)}
                       viendo={viendoPorTienda.get(t.cod)}
                       onSelect={() => select(t.name)}
                       onDragStart={e => handleRemoveDragStart(e, t.name)}
                       onRemoveFromToday={editarHoy ? () => setConfirmRemoveName(t.name) : undefined}
                       forma="baldosa" />
                   );
-                })}
+                })])}
                 {!editarHoy && others.length > 0 && <BaldosaAgregar onClick={abrirTodas} />}
               </div>
               {todayVisibles.length === 0 && (
@@ -2955,6 +2963,7 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
                         storeDoneOps={0}
                         storeTotalOps={0}
                         terminada={terminadas.get(t.cod)?.terminada === true} nuevas={nuevasDe(t)}
+                        faltan={faltanDe(t)} estado={estadoDe(t)}
                         viendo={viendoPorTienda.get(t.cod)}
                         onSelect={() => select(t.name)}
                         onDragStart={e => handleAddDragStart(e, t.name)}

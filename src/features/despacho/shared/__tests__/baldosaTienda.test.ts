@@ -38,8 +38,8 @@ describe('anillo', () => {
 
 describe('aria-label', () => {
   it('nombre, estado y avance', () => {
-    const a = ariaBaldosa({ nombre: 'Buenaventura II', cod: '35 BN2', estado: 'curso', avance: av({ pallet: 1 }, { pallet: 1 }), chip: 'En curso', conGuia: false });
-    expect(a).toBe('Buenaventura II (35 BN2), cargando, 1 de 2 pesadas, 1/2 pallets');
+    const a = ariaBaldosa({ nombre: 'Buenaventura II', cod: '35 BN2', estado: 'curso', avance: av({ pallet: 1 }, { pallet: 1 }), chip: 'Pesando', conGuia: false });
+    expect(a).toBe('Buenaventura II (35 BN2), pesando, 1 de 2 pesadas, 1/2 pallets');
   });
   it('suma lo que hay que mirar: sin pesar, guía, agregados y Odoo', () => {
     const a = ariaBaldosa({ nombre: 'Temuco', cod: '20 TEM', estado: 'curso', avance: av({ pallet: 1 }), chip: '1 sin pesar', conGuia: true,
@@ -68,5 +68,28 @@ describe('pctOdoo', () => {
     expect(pctOdoo({ done: 3, total: 5 })).toBe(60);
     expect(pctOdoo({ done: 5, total: 5 })).toBe(100);
     expect(pctOdoo({ done: 7, total: 5 })).toBe(100);
+  });
+});
+
+describe('lo que falta, no lo que hay (17 dic)', () => {
+  const falta = (o: Partial<{ P: number; B: number; C: number; CH: number }>) => {
+    const c = { P: 0, B: 0, C: 0, CH: 0, ...o };
+    return { ...c, total: c.P + c.B + c.C + c.CH };
+  };
+  it('pesando: dice qué ir a buscar', () => {
+    expect(detalleBaldosa('curso', av({ pallet: 3 }, { pallet: 2 }), falta({ P: 2 }))).toBe('Faltan 2 P');
+  });
+  it('sin empezar también, si Picking ya imprimió', () => {
+    expect(detalleBaldosa('pendiente', av({}, { pallet: 2, bulto: 1 }), falta({ P: 2, B: 1 }))).toBe('Faltan 2 P · 1 B');
+  });
+  it('por cerrar: todo pesado, con el anillo lleno', () => {
+    expect(detalleBaldosa('cerrar', av({ pallet: 3 }), falta({}))).toBe('Todo pesado');
+    expect(pctAnillo('cerrar', av({ pallet: 3 }))).toBe(100);
+  });
+  it('lista no dice «faltan» aunque Picking haya impreso algo: eso lo avisa el chip de nuevas', () => {
+    expect(detalleBaldosa('lista', av({ pallet: 2 }), falta({ P: 1 }))).toBe('✓ 2 pallets');
+  });
+  it('sin el dato de lo que falta, vuelve a contar lo que hay', () => {
+    expect(detalleBaldosa('curso', av({ pallet: 3 }, { pallet: 2 }))).toBe('3/5 pallets');
   });
 });
