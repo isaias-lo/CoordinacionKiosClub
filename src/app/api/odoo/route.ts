@@ -22,6 +22,7 @@ import { elegibles, type PersonaPicking } from '@/features/picking/ajustes/perso
 import type { PedidoDeEstadisticas } from '@/features/picking/picking-types';
 import { TIPO_NOMBRE } from '@/lib/sessionStateKeys';
 import { leerRegistro } from '@/lib/olasSheet';
+import { baseOdoo, conBaseVigente, descubrirBaseOdoo } from '@/lib/odooBase';
 import { agruparPorDia, movimientosDelAviso, type FilaOdooAviso } from '@/features/picking/planilla/diasPendientes';
 import { ESPECIALIDADES, especialidadDeOrigin } from '@/features/picking/seguimiento/especialidad';
 import { unidadesPorMovimiento, unidadesSonDudosas, type GrupoMoveLine } from '@/features/picking/seguimiento/unidadesDeOdoo';
@@ -43,6 +44,9 @@ const SRV_API_KEY  = process.env.ODOO_API_KEY  ?? process.env.NEXT_PUBLIC_ODOO_A
 // uid: ID permanente del usuario en Odoo — no cambia salvo rotación de credenciales.
 let _cachedUid: number | null = null;
 let _uidExpiry = 0;
+/** La base con la que se sacó `_cachedUid`: si la base cambia (ver `lib/odooBase.ts`), se vuelve a
+ *  autenticar en vez de seguir con el uid de la otra. */
+let _cachedUidBase: string | null = null;
 const UID_TTL_MS = 24 * 60 * 60 * 1000;
 
 // picking_type_ids para "Despacho Tiendas" — datos estáticos, se cachean por fecha.
@@ -143,7 +147,16 @@ interface OdooRpcParams {
 /** `fields_get` de `product.product`, para `producto_detalle`. Ver `camposMedidaDe`. */
 let defProductoCache: DefinicionCampos | null = null;
 
+/**
+ * Todo llamado a Odoo pasa por acá, con la base VIGENTE: si Odoo dice que la configurada ya no
+ * existe —pasó el 18/12/2026, cuando Odoo cambió de proyecto en Odoo.sh—, se descubre la de hoy y se
+ * repite el llamado. Ver `lib/odooBase.ts`.
+ */
 async function odooRpc(baseUrl: string, params: OdooRpcParams): Promise<unknown> {
+  return conBaseVigente(params, p => odooRpcDirecto(baseUrl, p), () => descubrirBaseOdoo(baseUrl, SRV_API_KEY));
+}
+
+async function odooRpcDirecto(baseUrl: string, params: OdooRpcParams): Promise<unknown> {
   const url = baseUrl.replace(/\/$/, '') + '/jsonrpc';
 
   let res: Response;
@@ -549,7 +562,7 @@ export async function POST(req: NextRequest) {
     let uid: number;
     {
       const nowMs = Date.now();
-      if (_cachedUid !== null && nowMs < _uidExpiry) {
+      if (_cachedUid !== null && nowMs < _uidExpiry && _cachedUidBase === baseOdoo(db)) {
         uid = _cachedUid;
       } else {
         const raw = (await odooRpc(url, {
@@ -561,10 +574,11 @@ export async function POST(req: NextRequest) {
         if (!raw) {
           _cachedUid = null; // invalida caché ante credencial incorrecta
           return NextResponse.json({
-            error: `Credenciales incorrectas para la base de datos "${db}". Verifica usuario y contraseña/API key.`,
+            error: `Credenciales incorrectas para la base de datos "${baseOdoo(db)}". Verifica usuario y contraseña/API key.`,
           }, { status: 401 });
         }
         _cachedUid = raw;
+        _cachedUidBase = baseOdoo(db);
         _uidExpiry = nowMs + UID_TTL_MS;
         uid = raw;
       }

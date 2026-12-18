@@ -27,6 +27,13 @@ export type PedidoPersonas =
   | { accion: 'desvincular'; cuenta: string; persona: string }
   | { accion: 'usar'; cuenta: string; persona: string; dia: string };
 
+/** Lo que devuelve corregir un nombre: el error, o cuántas tarjetas y pallets lo llevan (o se corrigieron). */
+export interface ResultadoRenombre {
+  error: string | null; tarjetas: number; pallets: number;
+  /** Al simular: el primer y el último día con algo anotado con ese nombre (`YYYY-MM-DD`). */
+  desde?: string | null; hasta?: string | null;
+}
+
 export interface ListaPersonas {
   estado: EstadoPersonas;
   personas: PersonaPicking[];
@@ -34,6 +41,9 @@ export interface ListaPersonas {
   error: string | null;
   /** Manda una acción y recarga. Devuelve el motivo en palabras si falló, o `null`. */
   hacer: (pedido: PedidoPersonas) => Promise<string | null>;
+  /** Corrige el nombre de una persona sin cuenta y lo ya anotado con él (tarjetas de Picking y
+   *  pallets). Con `simular`, solo cuenta cuántos lo llevan, sin cambiar nada. */
+  renombrar: (id: number, nombre: string, simular?: boolean) => Promise<ResultadoRenombre>;
   /** Vuelve a pedir la lista. La usan el cuadro de la Planilla y el selector de Picking al abrirse. */
   recargar: () => Promise<void>;
   /** Cuándo llegó la última lista buena (ms desde la época), o `null` si todavía ninguna. */
@@ -118,5 +128,27 @@ export function usePersonasPicking(): ListaPersonas {
     }
   }, [cargar]);
 
-  return { estado, personas, vinculos, error, hacer, recargar, cargadaEn };
+  const renombrar = useCallback(async (id: number, nombre: string, simular = false): Promise<ResultadoRenombre> => {
+    const fallo = (error: string): ResultadoRenombre => ({ error, tarjetas: 0, pallets: 0 });
+    try {
+      const r = await fetch('/api/pickers-personas', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accion: 'renombrar', id, nombre, simular }),
+      });
+      const d = await r.json().catch(() => ({})) as
+        { error?: string; faltaSql?: boolean; tarjetas?: number; pallets?: number; desde?: string | null; hasta?: string | null };
+      if (d.faltaSql) { setEstado('faltaSql'); return fallo('Falta correr el SQL de Pickers y apoyos.'); }
+      if (!r.ok || d.error) {
+        // Igual que `hacer`: un «ya está en la lista» suele ser esta pestaña con la lista vieja.
+        void cargar();
+        return fallo(d.error ?? `No se pudo guardar (error ${r.status})`);
+      }
+      if (!simular) await cargar();
+      return { error: null, tarjetas: d.tarjetas ?? 0, pallets: d.pallets ?? 0, desde: d.desde ?? null, hasta: d.hasta ?? null };
+    } catch {
+      return fallo('Sin conexión: no se guardó.');
+    }
+  }, [cargar]);
+
+  return { estado, personas, vinculos, error, hacer, renombrar, recargar, cargadaEn };
 }
