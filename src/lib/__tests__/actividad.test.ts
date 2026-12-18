@@ -65,6 +65,28 @@ describe('buildActividadMensaje', () => {
       .toBe('Registró el despacho RM/Costa');
   });
 
+  it('registrar_dia desde el aviso del borrador lo dice', () => {
+    expect(buildActividadMensaje('registrar_dia', { fuente: 'rmcosta', via: 'borrador', tiendas: 2 }))
+      .toBe('Registró el despacho RM/Costa — 2 tiendas (desde el aviso del día sin registrar)');
+  });
+
+  it('registrar_dia desde el Resumen se lee como siempre', () => {
+    expect(buildActividadMensaje('registrar_dia', { fuente: 'nacional', via: 'resumen', tiendas: 1 }))
+      .toBe('Registró el despacho NACIONAL — 1 tiendas');
+  });
+
+  it('registrar_dia de lo pesado sin registrar cuenta unidades y tiendas', () => {
+    expect(buildActividadMensaje('registrar_dia', { fuente: 'nacional', via: 'pesado_sin_registrar', unidades: 5, tiendas: 3 }))
+      .toBe('Registró 5 unidades pesadas que faltaban en el despacho NACIONAL — 3 tiendas');
+    expect(buildActividadMensaje('registrar_dia', { fuente: 'rmcosta', via: 'pesado_sin_registrar', unidades: 1, tiendas: 1 }))
+      .toBe('Registró 1 unidad pesada que faltaba en el despacho RM/Costa — 1 tienda');
+  });
+
+  it('lectura_pistola buena dice «leída»', () => {
+    expect(buildActividadMensaje('lectura_pistola', { fuente: 'rmcosta', label: '15174', sourceLabel: 'leida' }))
+      .toBe('Pistola: 15174 leída');
+  });
+
   it('editar_item con peso antes y después dice el cambio', () => {
     expect(buildActividadMensaje('editar_item', { fuente: 'nacional', label: 'P2', peso: 260, pesoPrevio: 250 }))
       .toBe('Editó P2 (250kg → 260kg)');

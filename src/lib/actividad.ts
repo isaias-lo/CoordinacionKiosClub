@@ -38,6 +38,8 @@ export const ACCIONES_ACTIVIDAD = [
   // [Instrumentación, 4/11] La pistola de Bodega «a veces no lee». Cuenta lo que casi se pierde
   // (`rescatada`: llegó con frenadas y se leyó igual), lo que se perdió (`descartada`: forma de
   // etiqueta, demasiado lento para tomarlo) y lo que se leyó pero no existe (`no_encontrada`).
+  // [18/12] También la lectura buena (`leida`): sin ella no se sabía cuánto se usa la pistola, solo
+  // cuánto falla. Va una fila por lectura, del mismo orden que los ingresos que ya se anotan.
   // Ver `DiagnosticoLectura` en useLectorBodega.ts.
   'lectura_pistola',
 ] as const;
@@ -45,6 +47,10 @@ export const ACCIONES_ACTIVIDAD = [
 export type AccionActividad = typeof ACCIONES_ACTIVIDAD[number];
 
 export type FuenteActividad = 'nacional' | 'rmcosta';
+
+/** Por dónde se registró un día: el Resumen, el aviso del borrador del día anterior, o lo pesado
+ *  que faltaba. Ver `ActividadCtx.via`. */
+export type ViaRegistro = 'resumen' | 'borrador' | 'pesado_sin_registrar';
 
 export interface ActividadCtx {
   fuente: FuenteActividad;
@@ -64,6 +70,16 @@ export interface ActividadCtx {
   altoPrevio?: number;
   // registrar_dia:
   tiendas?: number;
+  /**
+   * Por dónde se registró el día. Hasta el 18/12/2026 solo anotaba el botón del Resumen, y la
+   * bitácora llevaba desde el 4/12 sin un solo «Registrar día» aunque los días llegaban a la
+   * planilla: se estaban registrando a la mañana siguiente desde el aviso del borrador
+   * (`PendingDraftBanner`) o el de lo pesado sin registrar (`AvisoPesadoSinRegistrar`), y ninguno
+   * de los dos dejaba rastro. Sin esto no se puede contestar quién registró un día ni cuándo.
+   */
+  via?: ViaRegistro;
+  /** registrar_dia por `pesado_sin_registrar`: cuántas unidades sueltas se escribieron. */
+  unidades?: number;
   pallets?: number;
   bultos?: number;
   // lectura_pistola: qué pasó (`sourceLabel` lleva el resultado, `label` el código) y el ritmo.
@@ -125,7 +141,14 @@ export function buildActividadMensaje(accion: AccionActividad, ctx: ActividadCtx
       if (ctx.bultos != null) parts.push(`${ctx.bultos} bultos`);
       const resumen = parts.length ? ` — ${parts.join(' · ')}` : '';
       const zona = ctx.fuente === 'nacional' ? 'NACIONAL' : 'RM/Costa';
-      return `Registró el despacho ${zona}${resumen}`;
+      if (ctx.via === 'pesado_sin_registrar') {
+        const u = ctx.unidades == null ? 'lo pesado que faltaba'
+          : ctx.unidades === 1 ? '1 unidad pesada que faltaba' : `${ctx.unidades} unidades pesadas que faltaban`;
+        const t = ctx.tiendas != null ? ` — ${ctx.tiendas} ${ctx.tiendas === 1 ? 'tienda' : 'tiendas'}` : '';
+        return `Registró ${u} en el despacho ${zona}${t}`;
+      }
+      const desde = ctx.via === 'borrador' ? ' (desde el aviso del día sin registrar)' : '';
+      return `Registró el despacho ${zona}${resumen}${desde}`;
     }
     case 'reingreso': {
       const antes   = ctx.pesoPrevio != null ? `${ctx.pesoPrevio}kg` : '?';
@@ -142,7 +165,8 @@ export function buildActividadMensaje(accion: AccionActividad, ctx: ActividadCtx
       return `Se borró el conteo de ${ctx.tiendas ?? 0} tienda${ctx.tiendas === 1 ? '' : 's'}`
            + `${ctx.label ? ` (${ctx.label})` : ''} — este equipo las tenía en pantalla sin unidades`;
     case 'lectura_pistola': {
-      const que = ctx.sourceLabel === 'rescatada' ? 'leída con frenadas'
+      const que = ctx.sourceLabel === 'leida' ? 'leída'
+        : ctx.sourceLabel === 'rescatada' ? 'leída con frenadas'
         : ctx.sourceLabel === 'descartada' ? 'perdida, llegó muy lenta'
         : ctx.sourceLabel === 'no_encontrada' ? 'leída, pero no existe' : (ctx.sourceLabel ?? 'lectura');
       const ritmo = ctx.pausaMaxMs != null ? ` (pausa máx. ${ctx.pausaMaxMs} ms)` : '';
@@ -191,6 +215,8 @@ export function logActividad(input: LogActividadInput): void {
         peso: ctx.peso ?? null, alto: ctx.alto ?? null, contenido: ctx.contenido ?? null,
         slotId: ctx.slotId ?? null,
         tiendas: ctx.tiendas ?? null, pallets: ctx.pallets ?? null, bultos: ctx.bultos ?? null,
+        ...(ctx.via ? { via: ctx.via } : {}),
+        ...(ctx.unidades != null ? { unidades: ctx.unidades } : {}),
         pesoPrevio: ctx.pesoPrevio ?? null, altoPrevio: ctx.altoPrevio ?? null,
         ...(ctx.pausaMaxMs != null ? { pausaMaxMs: ctx.pausaMaxMs, promedioMs: ctx.promedioMs ?? null } : {}),
         // Qué se deshizo. Antes solo quedaba en el `mensaje` («Revirtió el borrado de…»), y el
