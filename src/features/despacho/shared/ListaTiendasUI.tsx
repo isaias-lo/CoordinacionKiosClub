@@ -32,7 +32,7 @@ import { useDiasConPendientes, BotonArmado, AvisoDiasAnteriores } from './Elegir
 import { usePesadoSinRegistrar, AvisoPesadoSinRegistrar, PildoraRegistro, type BodegaRegistro } from './AvisoPesadoSinRegistrar';
 import { StoreProgressBar } from './StoreProgressBar';
 import type { ViendoInfo } from './usePresenciaTienda';
-import { chipFila, textoUnidadesDelDia, type EstadoLista, type FiltroLista, type ResumenDia, type TonoChip } from './listaTiendas';
+import { chipFila, textoUnidadesDelDia, TITULO_GRUPO, type EstadoLista, type Faltantes, type FiltroLista, type ResumenDia, type TonoChip } from './listaTiendas';
 import { agregadosBaldosa, ariaBaldosa, detalleBaldosa, pctAnillo, pctOdoo } from './baldosaTienda';
 import { textoJuntadoTienda, type JuntadoTienda } from './juntados';
 import { textoCamion, type CargaCamion } from './cargaEnCamion';
@@ -40,6 +40,7 @@ import { textoCamion, type CargaCamion } from './cargaEnCamion';
 const TONO_CHIP: Record<TonoChip, string> = {
   ok:      'text-est-ok bg-est-ok-suave',
   aviso:   'text-est-aviso bg-est-aviso-suave',
+  cerrar:  'text-est-aviso bg-est-aviso-suave',
   curso:   'text-navy bg-navy/[0.08]',
   apagado: 'text-text-sub bg-bg-2',
 };
@@ -59,6 +60,8 @@ export interface FilaTiendaProps {
   /** Adquisiciones y web/retiro: no se pesan, pero existen y hay que verlas. */
   agregados?: { adquisicion: number; webRetiro: number };
   sinPesar: number;
+  /** Lo que Picking imprimió y Bodega no guardó, por tipo. La baldosa dice «Faltan 2 P · 1 B». */
+  faltan?: Faltantes | null;
   /** Unidades que Picking imprimió después de marcar la tienda terminada. Ver `nuevasTrasTerminar`. */
   nuevas?: number;
   /** Movimientos de Odoo (seco). Sin movimientos, no se dibuja. */
@@ -94,6 +97,7 @@ function claseFila(activa: boolean, estado: EstadoLista, conGuia: boolean, carga
   // Cargada en un camión gana sobre lista y guía: es lo último que le pasa a una tienda en el día.
   if (cargada) return 'bg-est-cargado-suave shadow-[inset_4px_0_0_var(--est-cargado)] active:bg-bg-2';
   if (estado === 'lista') return 'bg-est-ok-suave shadow-[inset_4px_0_0_var(--est-ok)] active:bg-bg-2';
+  if (estado === 'cerrar') return 'bg-est-aviso-suave shadow-[inset_4px_0_0_var(--est-aviso)] active:bg-bg-2';
   if (conGuia) return 'bg-sky-500/10 shadow-[inset_4px_0_0_theme(colors.sky.500)] active:bg-bg-2';
   return 'bg-card active:bg-bg-2';
 }
@@ -185,6 +189,7 @@ export function FilaTienda(props: FilaTiendaProps) {
 
 const CAJA_BALDOSA: Record<EstadoLista, string> = {
   lista:     'border border-est-ok bg-est-ok-suave',
+  cerrar:    'border-2 border-est-aviso bg-est-aviso-suave',
   curso:     'border border-border bg-card',
   pendiente: 'border-[1.5px] border-dashed border-border-2 bg-card',
 };
@@ -192,6 +197,7 @@ const CAJA_BALDOSA: Record<EstadoLista, string> = {
 /** El color del anillo, como variable: el porcentaje va en `style` y no hay hex sueltos. */
 const ANILLO: Record<EstadoLista, string> = {
   lista:     '[--anillo:var(--est-ok)]',
+  cerrar:    '[--anillo:var(--est-aviso)]',
   curso:     '[--anillo:theme(colors.navy.DEFAULT)]',
   pendiente: 'bg-bg-3',
 };
@@ -202,6 +208,7 @@ const ANILLO_CARGADA = '[--anillo:var(--est-cargado)]';
 
 const DETALLE_BALDOSA: Record<EstadoLista, string> = {
   lista:     'text-est-ok',
+  cerrar:    'text-est-aviso',
   curso:     'text-navy',
   pendiente: 'text-text-sub',
 };
@@ -219,7 +226,7 @@ function Centro({ sigla, numero, chico = false }: { sigla: string; numero: strin
   );
 }
 
-export function BaldosaTienda({ cod, nombre, tipo, piso, tope, estado, activa, conGuia, avance, agregados, sinPesar, nuevas, odoo, viendo, onSelect, onDragStart, accion, juntado, camion }: FilaTiendaProps) {
+export function BaldosaTienda({ cod, nombre, tipo, piso, tope, estado, activa, conGuia, avance, agregados, sinPesar, faltan, nuevas, odoo, viendo, onSelect, onDragStart, accion, juntado, camion }: FilaTiendaProps) {
   const textoJuntado = textoJuntadoTienda(juntado);
   const chip = chipFila({ estado, sinPesar, conGuia, nuevas });
   const pct = pctAnillo(estado, avance);
@@ -239,7 +246,7 @@ export function BaldosaTienda({ cod, nombre, tipo, piso, tope, estado, activa, c
   return (
     <div draggable={!!onDragStart} onDragStart={onDragStart} className="relative min-w-0">
       <button type="button" onClick={onSelect} aria-current={activa ? 'true' : undefined} data-tienda-lista=""
-        aria-label={[ariaBaldosa({ nombre, cod, estado, avance, chip: chip.texto, conGuia, agregados, odoo }), avisoTope, textoJuntado, camion ? textoCamion(camion) : null].filter(Boolean).join(', ')}
+        aria-label={[ariaBaldosa({ nombre, cod, estado, avance, faltan, chip: chip.texto, conGuia, agregados, odoo }), avisoTope, textoJuntado, camion ? textoCamion(camion) : null].filter(Boolean).join(', ')}
         title={tipo ? `${nombre} · ${tipo.label}` : nombre}
         className={`w-full h-full min-h-[116px] rounded-card px-1.5 pt-2 pb-1.5 flex flex-col items-center gap-0.5 text-center cursor-pointer select-none transition-colors active:opacity-80 ${camion ? CAJA_CARGADA : CAJA_BALDOSA[estado]} ${activa ? 'ring-2 ring-navy ring-offset-2 ring-offset-bg' : ''}`}>
         {/* Dos anillos: afuera lo pesado, adentro los movimientos de Odoo (ámbar mientras
@@ -259,11 +266,14 @@ export function BaldosaTienda({ cod, nombre, tipo, piso, tope, estado, activa, c
         </span>
         <span aria-hidden="true" className="w-full text-apoyo font-bold text-text leading-tight line-clamp-2 break-words">{nombre}</span>
         {/* Cada parte entera en su línea si no cabe: «1/2 b.» nunca se parte en «1/2» y «b.». */}
-        <span aria-hidden="true" className={`flex flex-wrap justify-center gap-x-1 text-rotulo tracking-normal font-semibold leading-tight ${DETALLE_BALDOSA[estado]}`}>
-          {detalleBaldosa(estado, avance).split(' · ').map((parte, i) => (
+        <span aria-hidden="true" className={`flex flex-wrap justify-center gap-x-1 text-apoyo tracking-normal font-bold leading-tight ${DETALLE_BALDOSA[estado]}`}>
+          {detalleBaldosa(estado, avance, faltan).split(' · ').map((parte, i) => (
             <span key={i} className="whitespace-nowrap">{i > 0 ? '· ' : ''}{parte}</span>
           ))}
         </span>
+        {estado === 'cerrar' && !camion && (
+          <span aria-hidden="true" className="text-rotulo tracking-normal font-bold leading-tight text-est-aviso">Marcar lista ›</span>
+        )}
         {camion && <PatenteCamion camion={camion} chico />}
         {textoJuntado && (
           <span aria-hidden="true" className="flex flex-wrap justify-center gap-x-1.5 text-rotulo tracking-normal font-bold leading-tight text-text-2">
@@ -311,44 +321,73 @@ export function BaldosaAgregar({ onClick }: { onClick: () => void }) {
 }
 
 /**
- * «4/11 listas» y los tres estados con su conteo, en una línea. Cada estado es también el filtro:
- * tocarlo deja solo esas tiendas, tocarlo de nuevo vuelve a todas. Antes los filtros eran otra
- * fila debajo que repetía los mismos tres números, y en el teléfono la cabecera se comía media
- * pantalla.
+ * «1 de 16 listas», una barra con los cuatro estados y, debajo, los estados con su nombre y su
+ * conteo, que son también los filtros: tocarlo deja solo esas tiendas, tocarlo de nuevo vuelve a
+ * todas.
+ *
+ * Antes eran tres píldoras en la misma línea, «● 0 · ● 6 cargando · ○ 10», dos sin palabra: había
+ * que saber de memoria qué era cada punto (17 dic). Ahora cada una dice lo que cuenta, y la barra
+ * deja ver de un vistazo cuánto del día está cerrado, por cerrar y a medias.
  */
 export function BarraDelDia({ resumen, filtro, onFiltro }: {
   resumen: ResumenDia; filtro: FiltroLista; onFiltro: (f: FiltroLista) => void;
 }) {
   if (resumen.total === 0) return null;
-  const estados: { id: EstadoLista; n: number; punto: string; texto?: string; nombre: string }[] = [
-    { id: 'lista',     n: resumen.lista,     punto: 'bg-est-ok',                                   nombre: 'listas' },
-    { id: 'curso',     n: resumen.curso,     punto: 'bg-navy',                   texto: 'cargando', nombre: 'cargando' },
-    { id: 'pendiente', n: resumen.pendiente, punto: 'bg-card border-[1.5px] border-text-sub',      nombre: 'sin empezar' },
+  const estados: { id: EstadoLista; n: number; punto: string; barra: string; uno: string; varios: string }[] = [
+    { id: 'lista',     n: resumen.lista,     punto: 'bg-est-ok',    barra: 'bg-est-ok',    uno: 'lista',       varios: 'listas' },
+    { id: 'cerrar',    n: resumen.cerrar,    punto: 'bg-est-aviso', barra: 'bg-est-aviso', uno: 'por cerrar',  varios: 'por cerrar' },
+    { id: 'curso',     n: resumen.curso,     punto: 'bg-navy',      barra: 'bg-navy',      uno: 'pesando',     varios: 'pesando' },
+    { id: 'pendiente', n: resumen.pendiente, punto: 'bg-card border-[1.5px] border-text-sub', barra: '', uno: 'sin empezar', varios: 'sin empezar' },
   ];
   return (
-    <div className="bg-card border-b border-border px-3 flex items-center justify-between gap-2 flex-shrink-0">
-      <span role="img" className="flex items-baseline gap-1.5 tabular-nums whitespace-nowrap" aria-label={`${resumen.lista} de ${resumen.total} tiendas listas`}>
-        <span className="font-barlow-condensed text-cifra font-extrabold text-text leading-none">{resumen.lista}/{resumen.total}</span>
-        <span className="text-cuerpo font-semibold text-text">{resumen.lista === 1 && resumen.total === 1 ? 'lista' : 'listas'}</span>
-      </span>
-      <span className="flex items-center gap-1" role="group" aria-label="Filtrar tiendas de hoy">
-        {estados.map(e => {
+    <div className="bg-card border-b border-border px-3 pt-2 pb-1 flex flex-col gap-1.5 flex-shrink-0">
+      <div className="flex items-baseline justify-between gap-2">
+        <span role="img" className="flex items-baseline gap-1.5 tabular-nums whitespace-nowrap" aria-label={`${resumen.lista} de ${resumen.total} tiendas listas`}>
+          <span className="font-barlow-condensed text-cifra font-extrabold text-text leading-none">{resumen.lista} de {resumen.total}</span>
+          <span className="text-cuerpo font-semibold text-text">{resumen.total === 1 ? 'lista' : 'listas'}</span>
+        </span>
+      </div>
+      {/* La barra: un tramo por estado, del ancho de sus tiendas. Lo sin empezar es el fondo. */}
+      <div aria-hidden="true" className="flex h-2 rounded-full overflow-hidden gap-0.5 bg-bg-3">
+        {estados.filter(e => e.barra && e.n > 0).map(e => (
+          <span key={e.id} className={e.barra} style={{ width: `${(e.n / resumen.total) * 100}%` }} />
+        ))}
+      </div>
+      <span className="flex flex-wrap items-center gap-x-1" role="group" aria-label="Filtrar tiendas de hoy">
+        {/* Un estado sin tiendas no se muestra (salvo el filtro puesto): a primera hora eran tres
+            píldoras en cero que empujaban la lista hacia abajo. */}
+        {estados.filter(e => e.n > 0 || filtro === e.id).map(e => {
           const on = filtro === e.id;
+          const nombre = e.n === 1 ? e.uno : e.varios;
           return (
             // 44 px de alto para el dedo; la píldora visible es la de adentro.
             <button key={e.id} type="button" aria-pressed={on} disabled={!on && e.n === 0}
               onClick={() => onFiltro(on ? 'todas' : e.id)}
-              aria-label={on ? `Mostrando solo ${e.nombre} (${e.n}). Tocar para ver todas` : `Mostrar solo ${e.nombre} (${e.n})`}
+              aria-label={on ? `Mostrando solo ${nombre} (${e.n}). Tocar para ver todas` : `Mostrar solo ${nombre} (${e.n})`}
               className="min-h-[44px] flex items-center cursor-pointer disabled:cursor-default group">
-              <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-apoyo font-semibold tabular-nums whitespace-nowrap group-disabled:opacity-50 ${
+              <span className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-apoyo font-semibold tabular-nums whitespace-nowrap group-disabled:opacity-50 ${
                 on ? 'bg-navy text-white border-navy' : 'bg-card text-text-2 border-border'}`}>
                 <i className={`w-2.5 h-2.5 rounded-full ${e.punto} ${on ? 'ring-1 ring-white' : ''}`} aria-hidden="true" />
-                {e.n}{e.texto && <span className="max-[359px]:hidden"> {e.texto}</span>}
+                {e.n} {nombre}
               </span>
             </button>
           );
         })}
       </span>
+    </div>
+  );
+}
+
+/**
+ * El título de un grupo dentro del mosaico de «Hoy»: «Por cerrar · todo pesado, falta marcarla
+ * lista». Ocupa la fila entera de la grilla. Ver `gruposHoy`.
+ */
+export function RotuloGrupo({ estado, n }: { estado: EstadoLista; n: number }) {
+  const { titulo, ayuda } = TITULO_GRUPO[estado];
+  return (
+    <div className="col-span-full flex items-baseline justify-between gap-2 pt-2 first:pt-0">
+      <span className="font-barlow-condensed text-rotulo font-bold uppercase text-text-2">{titulo} · {n}</span>
+      <span className="text-rotulo text-text-sub truncate">{ayuda}</span>
     </div>
   );
 }

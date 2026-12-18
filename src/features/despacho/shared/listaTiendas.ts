@@ -1,9 +1,10 @@
 // La lista de tiendas de Bodega, en filas. Lo que decide cada fila, sin React.
 //
-// Una tienda está en uno de tres estados, y son los mismos que los filtros de arriba:
+// Una tienda está en uno de cuatro estados, y son los mismos que los filtros de arriba:
 //
 //     lista       → alguien la marcó Terminada.
-//     curso       → tiene al menos una unidad cargada y no está terminada.
+//     cerrar      → todo lo que Picking imprimió está pesado, pero nadie la marcó todavía.
+//     curso       → tiene al menos una unidad cargada y le falta algo.
 //     pendiente   → no tiene nada cargado todavía.
 //
 // "Lista" sale de la marca manual y no de "todo pesado" a propósito: Picking puede seguir
@@ -12,18 +13,59 @@
 // Pero si Picking imprime algo DESPUÉS de la marca, la tienda deja de estar lista: el anillo
 // salía lleno y verde con un pallet sin pesar adentro (7 oct). Ahora vuelve a «curso», con su
 // avance real y el aviso «1 nuevo de Picking». La marca no se borra sola: reabrirla es de Bodega.
+//
+// «Por cerrar» (17 dic) no cambia eso: no marca nada sola, solo dice en voz alta lo que antes no
+// se veía. FLORIDA con 5 de 5 pesados salía igual que una tienda a medias («en curso», anillo azul)
+// y el botón Terminar estaba en el menú ⋯. Ahora la tienda pide que alguien la cierre.
 
 import type { AvanceTienda, AvanceTipo, ClaseUnidad } from './unidadVisual';
 
-export type EstadoLista = 'lista' | 'curso' | 'pendiente';
+export type EstadoLista = 'lista' | 'cerrar' | 'curso' | 'pendiente';
 export type FiltroLista = 'todas' | EstadoLista;
 
 type Pesable = Exclude<ClaseUnidad, 'agregado'>;
 export type ConteoPesable = Record<Pesable, number>;
 
-export function estadoLista(t: { cargadas: number; terminada: boolean; nuevas?: number }): EstadoLista {
+/**
+ * `faltan` son las unidades de Picking sin guardar en Bodega (`unidadesSinGuardar(...).total`) y
+ * `sinPesar`, las guardadas con peso 0. Sin `faltan` no se puede saber si está todo, y la tienda
+ * nunca sale «por cerrar».
+ */
+export function estadoLista(t: { cargadas: number; terminada: boolean; nuevas?: number; faltan?: number; sinPesar?: number }): EstadoLista {
   if (t.terminada) return (t.nuevas ?? 0) > 0 ? 'curso' : 'lista';
-  return t.cargadas > 0 ? 'curso' : 'pendiente';
+  if (t.cargadas <= 0) return 'pendiente';
+  if (t.faltan === 0 && (t.sinPesar ?? 0) === 0) return 'cerrar';
+  return 'curso';
+}
+
+/** Lo que le falta a una tienda, por tipo. Es la forma de `ConteoSinGuardar`. */
+export interface Faltantes { P: number; B: number; C: number; CH: number; total: number }
+
+/** «Faltan 2 P · 1 B», «Falta 1 CH». `null` si no falta nada. */
+export function textoFaltan(f?: Faltantes | null): string | null {
+  if (!f || f.total <= 0) return null;
+  const partes = (['P', 'C', 'B', 'CH'] as const).filter(k => f[k] > 0).map(k => `${f[k]} ${k}`);
+  return `${f.total === 1 ? 'Falta' : 'Faltan'} ${partes.join(' · ')}`;
+}
+
+/** En qué orden salen los grupos de «Hoy»: primero lo que pide una mano, al final lo cerrado. */
+export const ORDEN_GRUPOS: readonly EstadoLista[] = ['cerrar', 'curso', 'pendiente', 'lista'];
+
+export const TITULO_GRUPO: Record<EstadoLista, { titulo: string; ayuda: string }> = {
+  cerrar:    { titulo: 'Por cerrar',  ayuda: 'todo pesado, falta marcarla lista' },
+  curso:     { titulo: 'Pesando',     ayuda: 'lo que le falta a cada una' },
+  pendiente: { titulo: 'Sin empezar', ayuda: 'nada pesado todavía' },
+  lista:     { titulo: 'Listas',      ayuda: 'marcadas por Bodega' },
+};
+
+/**
+ * Las tiendas de «Hoy» en grupos, en el orden de `ORDEN_GRUPOS`. Dentro de cada grupo se respeta
+ * el orden en que llegaron (el del calendario). Los grupos vacíos no salen.
+ */
+export function gruposHoy<T>(tiendas: readonly T[], estadoDe: (t: T) => EstadoLista): { estado: EstadoLista; tiendas: T[] }[] {
+  const por = new Map<EstadoLista, T[]>(ORDEN_GRUPOS.map(e => [e, []]));
+  for (const t of tiendas) por.get(estadoDe(t))!.push(t);
+  return ORDEN_GRUPOS.map(estado => ({ estado, tiendas: por.get(estado)! })).filter(g => g.tiendas.length > 0);
 }
 
 /** Lo que Picking dejó sin guardar en una tienda TERMINADA: llegó después de cerrarla. */
@@ -56,12 +98,13 @@ export function avanceFila(cargadas: ConteoPesable, faltan: ConteoPesable): Avan
 export interface ResumenDia {
   total: number;
   lista: number;
+  cerrar: number;
   curso: number;
   pendiente: number;
 }
 
 export function resumenDia(estados: readonly EstadoLista[]): ResumenDia {
-  const r: ResumenDia = { total: estados.length, lista: 0, curso: 0, pendiente: 0 };
+  const r: ResumenDia = { total: estados.length, lista: 0, cerrar: 0, curso: 0, pendiente: 0 };
   for (const e of estados) r[e]++;
   return r;
 }
@@ -75,7 +118,7 @@ export function filtroVigente(filtro: FiltroLista, r: ResumenDia): FiltroLista {
   return filtro !== 'todas' && r[filtro] === 0 ? 'todas' : filtro;
 }
 
-export type TonoChip = 'ok' | 'aviso' | 'curso' | 'apagado';
+export type TonoChip = 'ok' | 'aviso' | 'cerrar' | 'curso' | 'apagado';
 
 /**
  * La etiqueta de estado de una fila. Lo que hay que ir a mirar gana:
@@ -89,7 +132,8 @@ export function chipFila(t: { estado: EstadoLista; sinPesar: number; conGuia: bo
   if (n > 0) return { texto: `${n} nueva${n === 1 ? '' : 's'} de Picking`, tono: 'aviso' };
   if (t.sinPesar > 0) return { texto: `${t.sinPesar} sin pesar`, tono: 'aviso' };
   if (t.estado === 'lista') return t.conGuia ? { texto: 'Lista', tono: 'ok' } : { texto: 'Falta guía', tono: 'aviso' };
-  if (t.estado === 'curso') return { texto: 'En curso', tono: 'curso' };
+  if (t.estado === 'cerrar') return { texto: 'Por cerrar', tono: 'cerrar' };
+  if (t.estado === 'curso') return { texto: 'Pesando', tono: 'curso' };
   return { texto: 'Sin empezar', tono: 'apagado' };
 }
 

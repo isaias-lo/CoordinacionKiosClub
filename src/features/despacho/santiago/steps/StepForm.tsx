@@ -60,9 +60,9 @@ import { UndoBar } from '../../shared/UndoBar';
 import { tipoCodeSantiago } from '../../shared/tipoCode';
 import { registrarTiendasSantiagoBD } from '../data/tiendasSantiago';
 import { sheetsSantiagoWrite } from '../utils/sheetsSantiago';
-import { FilaTienda, BarraDelDia, UnidadesDelDia, FechasBodega, RotuloLista, PieLista, BaldosaAgregar, GRILLA_MOSAICO } from '@/features/despacho/shared/ListaTiendasUI';
+import { FilaTienda, BarraDelDia, UnidadesDelDia, FechasBodega, RotuloLista, RotuloGrupo, PieLista, BaldosaAgregar, GRILLA_MOSAICO } from '@/features/despacho/shared/ListaTiendasUI';
 import { usePlegarCabecera } from '@/features/despacho/shared/usePlegarCabecera';
-import { avanceFila, estadoLista, nuevasTrasTerminar, resumenDia, filtroVigente, pasaFiltro, type FiltroLista } from '@/features/despacho/shared/listaTiendas';
+import { avanceFila, estadoLista, gruposHoy, nuevasTrasTerminar, resumenDia, filtroVigente, pasaFiltro, type EstadoLista, type Faltantes, type FiltroLista } from '@/features/despacho/shared/listaTiendas';
 import { RegistrarTiendaButton } from '@/features/despacho/shared/RegistrarTiendaButton';
 import { useRegistroDeTiendas } from '@/features/despacho/shared/useRegistroDeTiendas';
 import { fechaDespachoBodega, fechasDelRegistro } from '@/features/despacho/shared/fechaLocal';
@@ -245,9 +245,13 @@ function TiendaGridCard({
   t, isActive, isToday, itemCount, palletCount, contenedorCount, chocolateCount,
   bultoCount, adquisicionCount = 0, webRetiroCount = 0,
   despachoP, despachoB, despachoC, despachoCH, hasGuide, storeDoneOps = 0, storeTotalOps = 0,
-  tipoCat, tope, terminada, viendo, sinPesarCount, nuevas = 0,
+  tipoCat, tope, terminada, viendo, sinPesarCount, nuevas = 0, faltan: faltanPicking, estado,
   onSelect, onAddToday, onRemoveFromToday, forma, juntado, camion,
 }: {
+  /** Lo de Picking sin guardar en Bodega, por tipo: «Faltan 2 P · 1 B». Ver `unidadesSinGuardar`. */
+  faltan?: Faltantes;
+  /** El estado ya calculado por la lista (`estadoDe`), para que baldosa y barra digan lo mismo. */
+  estado?: EstadoLista;
   t: TiendaSantiago; isActive: boolean; isToday: boolean;
   tipoCat?: string;
   /** Cuántos pallets aguanta recibir la tienda. El piso sale de los conteos que ya llegan acá. */
@@ -291,8 +295,8 @@ function TiendaGridCard({
   return (
     <FilaTienda cod={formatCod(t.cod)} nombre={t.tienda} tipo={tipoBadge(tipoCat)}
       piso={pisoOcupado({ pallet: palletCount, contenedor: contenedorCount })} tope={tope}
-      estado={estadoLista({ cargadas: itemCount, terminada: !!terminada, nuevas })}
-      activa={isActive} conGuia={!!hasGuide} nuevas={nuevas}
+      estado={estado ?? estadoLista({ cargadas: itemCount, terminada: !!terminada, nuevas, faltan: faltanPicking?.total, sinPesar: sinPesarCount })}
+      activa={isActive} conGuia={!!hasGuide} nuevas={nuevas} faltan={faltanPicking}
       avance={avanceFila(cargadas, faltan)}
       agregados={{ adquisicion: adquisicionCount, webRetiro: webRetiroCount }}
       sinPesar={sinPesarCount ?? 0}
@@ -1050,13 +1054,13 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
   const costaProg = sectionProgress(todayTiendas.filter(t => t.region === 'VR'), t => isTiendaTerminada(t.cod));
   // La barra del día cuenta las tiendas de hoy de los grupos elegidos (RM / Costa), sin mirar la búsqueda.
   // Picking imprimió algo después de marcarla terminada: la tienda deja de contar como lista.
-  const nuevasDe = (cod: string) => nuevasTrasTerminar(
-    terminadas.get(cod)?.terminada === true,
-    unidadesSinGuardar(pickingSlotsFull[cod] ?? [], items[cod] || []).total,
-  );
+  // Lo de Picking que Bodega no guardó, por tipo. Lo mismo dice «Faltan 2 P» en la baldosa, decide
+  // si la tienda está «por cerrar» y cuenta las nuevas de una terminada.
+  const faltanDe = (cod: string) => unidadesSinGuardar(pickingSlotsFull[cod] ?? [], items[cod] || []);
+  const nuevasDe = (cod: string) => nuevasTrasTerminar(terminadas.get(cod)?.terminada === true, faltanDe(cod).total);
   const estadoDe = (t: TiendaSantiago) => estadoLista({
     cargadas: (items[t.cod] || []).length, terminada: terminadas.get(t.cod)?.terminada === true,
-    nuevas: nuevasDe(t.cod),
+    nuevas: nuevasDe(t.cod), faltan: faltanDe(t.cod).total, sinPesar: (items[t.cod] || []).filter(esSinPesar).length,
   });
   const tiendasBarra = todayTiendas
     .filter(t => !isRegionesCod(t.cod) && (t.region === 'VR' ? selectedGrps.has('costa') : selectedGrps.has('rm')));
@@ -2561,7 +2565,10 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
             {editarHoy ? 'Toca × para retirar de hoy' : 'Hoy'}
           </RotuloLista>
           <div className={GRILLA_MOSAICO}>
-            {todayVisibles.map(t => {
+            {/* En grupos: primero lo que pide una mano (por cerrar), al final lo cerrado. Ver `gruposHoy`. */}
+            {gruposHoy(todayVisibles, estadoDe).map(g => [
+              <RotuloGrupo key={`g-${g.estado}`} estado={g.estado} n={g.tiendas.length} />,
+              ...g.tiendas.map(t => {
               const tI = items[t.cod] || [];
               const dc = despachoCounts[t.cod];
               const pkSlots = pickingSlotsFull[t.cod] ?? [];
@@ -2587,12 +2594,13 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
                   despachoCH={pkSlots.filter(s => s.tipo === 'CH').length}
                   hasGuide={!!guides[guideKey(t.cod)]} storeStatus={prog?.status ?? 'none'} storeDoneOps={storeDoneOpsSeco} storeTotalOps={storeTotalOpsSeco}
                   terminada={terminadas.get(t.cod)?.terminada === true} nuevas={nuevasDe(t.cod)}
+                  faltan={faltanDe(t.cod)} estado={estadoDe(t)}
                   viendo={viendoPorTienda.get(t.cod)}
                   onSelect={() => selectTienda(t)}
                   onRemoveFromToday={editarHoy ? () => setConfirmRemove(t.tienda) : undefined}
                   forma="baldosa" />
               );
-            })}
+            })])}
             {!editarHoy && othersList.length > 0 && <BaldosaAgregar onClick={abrirTodas} />}
           </div>
           {todayVisibles.length === 0 && (
@@ -2631,6 +2639,7 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
                   despachoCH={pkSlots.filter(s => s.tipo === 'CH').length}
                   hasGuide={!!guides[guideKey(t.cod)]} storeStatus="none" storeDoneOps={0} storeTotalOps={0}
                   terminada={terminadas.get(t.cod)?.terminada === true} nuevas={nuevasDe(t.cod)}
+                  faltan={faltanDe(t.cod)} estado={estadoDe(t)}
                   viendo={viendoPorTienda.get(t.cod)}
                   onSelect={() => selectTienda(t)}
                   onAddToday={() => setConfirmAdd(t.tienda)} />

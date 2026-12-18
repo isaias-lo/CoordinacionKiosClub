@@ -1,11 +1,14 @@
 // Lo que dice cada baldosa del Mosaico de «Hoy», en palabras. Puro y testeable.
 //
 // La baldosa no calcula nada nuevo: el estado y el avance salen de `listaTiendas.ts` igual que
-// en la fila. Acá solo se decide cómo se leen: «3/5 pallets · 1/2 b.» mientras se carga, y
-// «✓ 2 pallets» cuando la tienda está lista.
+// en la fila. Acá solo se decide cómo se leen: «Faltan 2 P · 1 B» mientras se pesa, «Todo
+// pesado» cuando falta marcarla, y «✓ 2 pallets» cuando la tienda está lista.
+//
+// Antes decía «3/5 pallets · 1/2 b.»: lo que HAY. Para saber qué ir a buscar había que restar de
+// cabeza, y en una baldosa de 116 px eran dos o tres líneas con abreviaturas (17 dic).
 
 import type { AvanceTienda } from './unidadVisual';
-import type { EstadoLista } from './listaTiendas';
+import { textoFaltan, type EstadoLista, type Faltantes } from './listaTiendas';
 
 const NOMBRE: Record<string, { uno: string; varios: string }> = {
   pallet:     { uno: 'pallet', varios: 'pallets' },
@@ -21,7 +24,8 @@ const nombre = (clase: string, n: number) => {
 
 export const ESTADO_BALDOSA: Record<EstadoLista, string> = {
   lista: 'lista',
-  curso: 'cargando',
+  cerrar: 'por cerrar',
+  curso: 'pesando',
   pendiente: 'sin empezar',
 };
 
@@ -34,8 +38,15 @@ export function agregadosBaldosa(a?: { adquisicion: number; webRetiro: number })
   ].filter(Boolean);
 }
 
-/** «3/5 pallets · 1/2 b.», o «✓ 2 pallets» si está lista. */
-export function detalleBaldosa(estado: EstadoLista, avance: AvanceTienda): string {
+/**
+ * «Faltan 2 P · 1 B», «Todo pesado», o «✓ 2 pallets» si está lista. `faltan` son las unidades de
+ * Picking sin guardar en Bodega; sin ese dato (o si no falta nada en una tienda a medias) se
+ * vuelve al «3/5 pallets» de antes, que al menos no miente.
+ */
+export function detalleBaldosa(estado: EstadoLista, avance: AvanceTienda, faltan?: Faltantes | null): string {
+  if (estado === 'cerrar') return 'Todo pesado';
+  const falta = estado === 'lista' ? null : textoFaltan(faltan);
+  if (falta) return falta;
   if (avance.porTipo.length === 0) return estado === 'lista' ? '✓ Lista' : 'Sin unidades';
   if (estado === 'lista') {
     return '✓ ' + avance.porTipo.map(t => `${t.total} ${nombre(t.clase, t.total)}`).join(' · ');
@@ -43,9 +54,9 @@ export function detalleBaldosa(estado: EstadoLista, avance: AvanceTienda): strin
   return avance.porTipo.map(t => `${t.pesadas}/${t.total} ${nombre(t.clase, t.total)}`).join(' · ');
 }
 
-/** Cuánto del anillo va lleno, de 0 a 100. Lista siempre va completo. */
+/** Cuánto del anillo va lleno, de 0 a 100. Lista y por cerrar siempre van completos. */
 export function pctAnillo(estado: EstadoLista, avance: AvanceTienda): number {
-  if (estado === 'lista') return 100;
+  if (estado === 'lista' || estado === 'cerrar') return 100;
   if (avance.total <= 0) return 0;
   return Math.max(0, Math.min(100, Math.round((avance.pesadas / avance.total) * 100)));
 }
@@ -66,6 +77,7 @@ export function ariaBaldosa(t: {
   cod: string;
   estado: EstadoLista;
   avance: AvanceTienda;
+  faltan?: Faltantes | null;
   chip: string;
   conGuia: boolean;
   agregados?: { adquisicion: number; webRetiro: number };
@@ -75,9 +87,9 @@ export function ariaBaldosa(t: {
     `${t.nombre} (${t.cod})`,
     ESTADO_BALDOSA[t.estado],
     t.avance.total > 0 ? `${t.avance.pesadas} de ${t.avance.total} pesadas` : 'sin unidades',
-    detalleBaldosa(t.estado, t.avance).replace('✓ ', ''),
+    detalleBaldosa(t.estado, t.avance, t.faltan).replace('✓ ', ''),
   ];
-  if (t.chip.toLowerCase() !== ESTADO_BALDOSA[t.estado] && t.chip !== 'En curso') partes.push(t.chip);
+  if (t.chip.toLowerCase() !== ESTADO_BALDOSA[t.estado]) partes.push(t.chip);
   if (t.conGuia) partes.push('con guía');
   partes.push(...agregadosBaldosa(t.agregados));
   if (t.odoo && t.odoo.total > 0) partes.push(`Odoo ${t.odoo.done} de ${t.odoo.total}`);
