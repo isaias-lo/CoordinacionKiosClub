@@ -102,3 +102,32 @@ export function avisoAntesDeRegistrar(t: {
   if (t.sinGuardar > 0) lineas.push(`• ${t.sinGuardar} unidad${t.sinGuardar === 1 ? '' : 'es'} de Picking sin guardar en Bodega.`);
   return lineas.length ? `Antes de registrar:\n\n${lineas.join('\n')}` : null;
 }
+
+export interface PuntoChequeo { ok: boolean; texto: string }
+
+/**
+ * «Antes de registrar», a la vista sobre el botón (tanda 4, 18 dic): las mismas tres cosas que
+ * `avisoAntesDeRegistrar` pregunta en el diálogo, pero siempre visibles y con su ✓ cuando están
+ * bien. Así se ve qué falta antes de tocar Registrar, no después.
+ */
+export function chequeoAntesDeRegistrar(t: {
+  /** Tiendas de hoy. */
+  total: number;
+  sinTerminar: readonly string[];
+  sinPesar: number;
+  sinGuardar: number;
+}): PuntoChequeo[] {
+  const n = t.sinTerminar.length;
+  const s = (k: number, uno: string, varios: string) => (k === 1 ? uno : varios);
+  return [
+    n === 0
+      ? { ok: true, texto: t.total === 1 ? 'La tienda de hoy está lista' : `Las ${t.total} tiendas de hoy están listas` }
+      : { ok: false, texto: `${n} ${s(n, 'tienda', 'tiendas')} sin marcar lista: ${t.sinTerminar.slice(0, 3).join(', ')}${n > 3 ? ` y ${n - 3} más` : ''}` },
+    t.sinPesar === 0
+      ? { ok: true, texto: 'Nada guardado sin pesar' }
+      : { ok: false, texto: `${t.sinPesar} ${s(t.sinPesar, 'unidad guardada', 'unidades guardadas')} sin pesar` },
+    t.sinGuardar === 0
+      ? { ok: true, texto: 'Todo lo de Picking está en Bodega' }
+      : { ok: false, texto: `${t.sinGuardar} ${s(t.sinGuardar, 'unidad', 'unidades')} de Picking sin guardar en Bodega` },
+  ];
+}

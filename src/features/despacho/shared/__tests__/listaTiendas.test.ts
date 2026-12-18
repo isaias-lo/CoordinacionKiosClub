@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { avanceFila, chipFila, estadoLista, filtroVigente, gruposHoy, nuevasTrasTerminar, pasaFiltro, resumenDia, siguienteConFaltantes, textoFaltan, textoUnidadesDelDia } from '../listaTiendas';
+import { avanceFila, chipFila, estadoLista, filtroVigente, gruposHoy, nuevasTrasTerminar, pasaFiltro, resumenDia, chipResumen, siguienteConFaltantes, textoFaltan, textoUnidadesDelDia } from '../listaTiendas';
 
 const cero = { pallet: 0, bulto: 0, contenedor: 0, chocolate: 0 };
 
@@ -165,5 +165,18 @@ describe('siguienteConFaltantes', () => {
   });
   it('si la actual no está en la lista, empieza desde el principio', () => {
     expect(sig('Z')).toBe('B');
+  });
+});
+
+describe('chipResumen', () => {
+  const f = (o: Partial<{ P: number; B: number; C: number; CH: number }>) => ({ P: 0, B: 0, C: 0, CH: 0, ...o, total: Object.values(o).reduce((a, b) => a + (b ?? 0), 0) });
+  it('dice el estado en palabras', () => {
+    expect(chipResumen('lista')).toEqual({ texto: '✓ Lista', tono: 'ok' });
+    expect(chipResumen('cerrar')).toEqual({ texto: 'Por cerrar', tono: 'cerrar' });
+    expect(chipResumen('pendiente')).toEqual({ texto: 'Sin empezar', tono: 'apagado' });
+  });
+  it('pesando: lo que falta, o «Pesando» si no se sabe', () => {
+    expect(chipResumen('curso', f({ CH: 2 })).texto).toBe('Faltan 2 CH');
+    expect(chipResumen('curso', null).texto).toBe('Pesando');
   });
 });

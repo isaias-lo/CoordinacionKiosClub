@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { avisoAntesDeRegistrar, copiaParaOtraTienda, formatoKg, formatoMedidas, posicionDeUnidad, textoAvanceTiendas, totalesResumen } from '../resumenDia';
+import { avisoAntesDeRegistrar, chequeoAntesDeRegistrar, copiaParaOtraTienda, formatoKg, formatoMedidas, posicionDeUnidad, textoAvanceTiendas, totalesResumen } from '../resumenDia';
 import { claseNacional } from '../numeroCard';
 
 const it_ = (pkg: string, peso = 0, valor = 0) => ({ pkg, peso, valor });
@@ -70,5 +70,25 @@ describe('aviso antes de registrar', () => {
   });
   it('corta la lista larga', () => {
     expect(avisoAntesDeRegistrar({ sinTerminar: ['a', 'b', 'c', 'd', 'e', 'f', 'g'], sinPesar: 0, sinGuardar: 0 })).toContain('y 2 más');
+  });
+});
+
+describe('chequeoAntesDeRegistrar', () => {
+  it('todo bien: tres ✓', () => {
+    const r = chequeoAntesDeRegistrar({ total: 14, sinTerminar: [], sinPesar: 0, sinGuardar: 0 });
+    expect(r.every(p => p.ok)).toBe(true);
+    expect(r[0].texto).toBe('Las 14 tiendas de hoy están listas');
+  });
+  it('nombra las tiendas sin marcar, hasta tres', () => {
+    const r = chequeoAntesDeRegistrar({ total: 14, sinTerminar: ['A', 'B', 'C', 'D', 'E'], sinPesar: 0, sinGuardar: 0 });
+    expect(r[0]).toEqual({ ok: false, texto: '5 tiendas sin marcar lista: A, B, C y 2 más' });
+  });
+  it('singular y plural', () => {
+    const r = chequeoAntesDeRegistrar({ total: 1, sinTerminar: ['A'], sinPesar: 1, sinGuardar: 2 });
+    expect(r.map(p => p.texto)).toEqual([
+      '1 tienda sin marcar lista: A',
+      '1 unidad guardada sin pesar',
+      '2 unidades de Picking sin guardar en Bodega',
+    ]);
   });
 });

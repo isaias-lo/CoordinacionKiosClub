@@ -29,8 +29,9 @@ import { claseUnidad } from '../../shared/unidadVisual';
 import { confirmarCambioGuardado, pedidoRegistrarIgual } from '../../shared/confirmarGuardado';
 import { confirmar } from '../../shared/confirmar';
 import { taraTrasCorregir, textoPesoConTara } from '../../shared/pesoDelPallet';
-import { copiaParaOtraTienda, formatoMedidas, posicionDeUnidad, totalesResumen } from '../../shared/resumenDia';
-import { AvisoResumenTerminada, BotonHerramienta, CabeceraResumen, FilaResumenTienda, ResumenVacio, UnidadResumen } from '../../shared/ResumenDiaUI';
+import { copiaParaOtraTienda, formatoMedidas, posicionDeUnidad, totalesResumen, type PuntoChequeo } from '../../shared/resumenDia';
+import type { TonoChip } from '../../shared/listaTiendas';
+import { AntesDeRegistrar, AvisoResumenTerminada, BotonHerramienta, CabeceraResumen, FilaResumenTienda, ResumenVacio, UnidadResumen } from '../../shared/ResumenDiaUI';
 import { AVISO_ERROR } from '../../shared/colorAviso';
 import { nombreContenido, unirTipos } from '../../shared/contenidoCarga';
 import { unidosTrasUnir } from '../../shared/unifyPallets';
@@ -76,6 +77,10 @@ interface ResumenPageProps {
   extra?: ReactNode;
   /** Lo que falta cerrar del día (tiendas sin terminar, sin pesar). Se avisa antes de registrar. */
   avisoRegistrar?: string | null;
+  /** «Antes de registrar» a la vista sobre el botón. Ver `chequeoAntesDeRegistrar`. */
+  chequeo?: PuntoChequeo[];
+  /** El estado de cada tienda en palabras («Por cerrar», «Faltan 2 CH»). Ver `chipResumen`. */
+  chipDe?: (nombre: string) => { texto: string; tono: TonoChip } | undefined;
 }
 
 
@@ -84,7 +89,7 @@ function datosDeItem(i: DispatchItem): DatosPieza {
   return { etiqueta: rotuloDeUnidad(claseNacional(i.pkg), i.orden), clase: letraPieza(i.pkg), tipo: i.tipo, peso: i.peso };
 }
 
-export function ResumenPage({ panel = false, onRegistrar, terminada = () => false, avance, volver, extra, avisoRegistrar }: ResumenPageProps) {
+export function ResumenPage({ panel = false, onRegistrar, terminada = () => false, avance, volver, extra, avisoRegistrar, chequeo, chipDe }: ResumenPageProps) {
   const { state, dispatch, showToast } = useApp();
   const { profile } = useAuth();
   const { dispatch: dispatchData, selection } = state;
@@ -336,9 +341,9 @@ export function ResumenPage({ panel = false, onRegistrar, terminada = () => fals
 
   /* ── Pie: Exportar + Registrar ── */
   const actionBar = (
-    <div className={`bg-card border-t border-border px-3 py-2.5 flex gap-2 flex-shrink-0 items-center ${
-      panel ? '' : 'fixed bottom-0 left-0 right-0 z-[150]'
-    }`}>
+    <div className={`bg-card border-t border-border flex-shrink-0 ${panel ? '' : 'fixed bottom-0 left-0 right-0 z-[150]'}`}>
+    {!state.registrado && chequeo && <AntesDeRegistrar puntos={chequeo} />}
+    <div className="px-3 py-2.5 flex gap-2 items-center">
       <button type="button" onClick={exportAll} disabled={totalSel === 0}
         title={totalSel === 0 ? 'Marca unidades para exportar' : `Exportar ${totalSel} a Excel`}
         className="min-h-[44px] px-4 bg-bg-2 text-text-2 rounded-btn text-apoyo font-bold cursor-pointer active:bg-bg-3 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5">
@@ -358,6 +363,7 @@ export function ResumenPage({ panel = false, onRegistrar, terminada = () => fals
         </button>
       )}
     </div>
+    </div>
   );
 
   /* ── Una fila por tienda; tocarla despliega sus unidades ── */
@@ -374,7 +380,7 @@ export function ResumenPage({ panel = false, onRegistrar, terminada = () => fals
 
         return (
           <FilaResumenTienda key={name} cod={t?.cod ? formatCod(t.cod) : ''} nombre={name} sub={t?.region}
-            totales={tot} terminada={cerrada} abierta={isOpen}
+            totales={tot} terminada={cerrada} abierta={isOpen} chip={chipDe?.(name)}
             seleccion={{ n: sel.size, total: items.length }} juntado={juntadoDeTienda(items)}
             onToggle={() => { cancelEdit(); toggleExpanded(name); }}>
             {cerrada && <AvisoResumenTerminada />}
