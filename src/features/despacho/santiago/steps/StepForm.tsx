@@ -2569,7 +2569,7 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
                   </span>
                 )}
               </span>}>
-            {editarHoy ? 'Toca × para retirar de hoy' : 'Hoy'}
+            {editarHoy ? 'Toca × para retirar de hoy' : <span className="inline-flex items-center gap-1.5">Hoy <AyudaBodega tema="lista" /></span>}
           </RotuloLista>
           <div className={GRILLA_MOSAICO}>
             {/* En grupos: primero lo que pide una mano (por cerrar), al final lo cerrado. Ver `gruposHoy`. */}

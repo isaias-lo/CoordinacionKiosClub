@@ -23,6 +23,12 @@ describe('los «?» de Bodega', () => {
     for (const ab of ['Com', 'Hog', 'Ase', 'Cho', '⋯']) expect(tipo).toContain(ab);
   });
 
+  it('la lista avisa que el anillo de Odoo lleno no es tienda lista', () => {
+    const l = AYUDAS_BODEGA.lista.lineas.join(' ');
+    expect(l).toContain('anillo de Odoo');
+    expect(l).toContain('«Por cerrar»');
+  });
+
   it('juntar nombra los dos efectos con las mismas palabras de los botones', () => {
     const j = AYUDAS_BODEGA.juntar.lineas.join(' ');
     expect(j).toContain('«Queda dentro»');

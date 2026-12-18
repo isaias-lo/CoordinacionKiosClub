@@ -8,6 +8,17 @@
 export interface AyudaBodega { titulo: string; lineas: string[] }
 
 export const AYUDAS_BODEGA = {
+  // 18/12/2026, Isaias: los asistentes ven el anillo de Odoo completo y creen que la tienda está
+  // lista, pero el picker tarda de 5 a 25 minutos en imprimir la hoja después de validar.
+  lista: {
+    titulo: 'La lista de hoy',
+    lineas: [
+      'Cada tienda tiene dos anillos: el de afuera es lo pesado en Bodega y el de adentro, los movimientos de Odoo.',
+      'El anillo de Odoo lleno solo dice que se validó todo. La hoja sale minutos después: todavía pueden llegar pallets.',
+      '«Por cerrar»: todo lo que llegó está pesado. Falta que alguien la marque lista.',
+      '«Odoo» arriba cuenta las tiendas que tienen todos sus movimientos validados.',
+    ],
+  },
   tipoCarga: {
     titulo: 'Tipo de carga',
     lineas: [

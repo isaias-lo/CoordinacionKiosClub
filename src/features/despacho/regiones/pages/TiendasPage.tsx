@@ -2892,7 +2892,7 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
                     <span className="text-rotulo font-bold text-text-sub">Odoo</span>
                     <SectionCount done={nacProg.done} total={nacProg.total} />
                   </span>}>
-                {addDropActive ? '↓ Suelta aquí' : editarHoy ? 'Toca × para retirar de hoy' : 'Hoy'}
+                {addDropActive ? '↓ Suelta aquí' : editarHoy ? 'Toca × para retirar de hoy' : <span className="inline-flex items-center gap-1.5">Hoy <AyudaBodega tema="lista" /></span>}
               </RotuloLista>
               <div className={GRILLA_MOSAICO}>
                 {/* En grupos: primero lo que pide una mano (por cerrar), al final lo cerrado. Ver `gruposHoy`. */}
