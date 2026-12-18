@@ -7,7 +7,8 @@ import type { SolicitudMant, TecnicoMant, TiendaMant } from '../tipos';
 import type { FichaTienda } from '../utils/tablero';
 import { tituloDeSolicitud } from '../utils/formulario';
 import {
-  candidatasParaRuta, cuerpoDePublicacion, fueraDeLaLista, llevaDeSolicitud, opcionesDeDia, resumenCandidata,
+  candidatasParaRuta, cuerpoDePublicacion, fueraDeLaLista, llevaDeSolicitud, opcionesDeDia, resumenCandidata, textoManejo,
+  type Manejo,
   type Candidata,
 } from '../utils/armarRuta';
 import { CD, ordenarPorCercania, urlRutaGoogle } from '../utils/rutas';
@@ -49,6 +50,7 @@ export function ArmarRuta(
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [publicada, setPublicada] = useState<string | null>(null);
+  const [manejo, setManejo] = useState<Manejo | null>(null);
 
   useEffect(() => {
     traerTecnicos().then(setTecnicos).catch(e => { setTecnicos([]); setError(e instanceof Error ? e.message : 'No se pudo cargar la lista de técnicos'); });
@@ -161,10 +163,10 @@ export function ArmarRuta(
                 </a>
               </div>
             </div>
-            <MapaRuta pines={pines} recorrido={ruta}
+            <MapaRuta pines={pines} recorrido={ruta} alManejo={setManejo}
               alt={paradas.length ? `Ruta: CD, ${paradas.map(p => p.nombre).join(', ')} y vuelta al CD` : 'Mapa con el CD y las tiendas con trabajo'} />
             <p className="text-xs" style={{ color: 'var(--color-text-sub)' }}>
-              Toca un punto gris para sumarlo. La línea une las paradas en orden; el camino por calles, en «Abrir en Google Maps».
+              Toca un punto gris para sumarlo. El recorrido va por calles en el orden de las paradas, como en el Enrutador.
             </p>
           </Tarjeta>
         </section>
@@ -243,6 +245,11 @@ export function ArmarRuta(
               <p className="text-xs" style={{ color: 'var(--color-text-sub)' }}>
                 {nombresElegidos.length ? nombresTecnicos(nombresElegidos) : 'Falta elegir quién va'} · {textoDia}
               </p>
+              {paradas.length > 0 && (
+                <p className="text-xs" style={{ color: 'var(--color-text-sub)' }}>
+                  {manejo ? `Sale y vuelve al CD: ${textoManejo(manejo)} (Google)` : 'Calculando el recorrido…'}
+                </p>
+              )}
             </div>
             <button type="button" onClick={() => void publicar()} disabled={!!falta || enviando}
               className="min-h-[48px] w-full rounded-xl text-base font-bold text-white disabled:opacity-40"

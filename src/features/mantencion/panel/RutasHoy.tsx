@@ -8,7 +8,7 @@ import type { RutaMant, SolicitudMant } from '../tipos';
 import { tituloDeSolicitud } from '../utils/formulario';
 import { ETIQUETA_NO_SE_PUDO, avanceRuta, sePuedeBorrarRuta, urlRutaGoogle, type EstadoParada } from '../utils/rutas';
 import { detalleDeParada, nombresTecnicos } from '../utils/rutasHoy';
-import { opcionesDeDia } from '../utils/armarRuta';
+import { opcionesDeDia, textoManejo, type Manejo } from '../utils/armarRuta';
 import { Aviso, Tarjeta } from '../ui';
 import { MapaRuta, type PinMapa } from './MapaRuta';
 
@@ -39,6 +39,7 @@ export function RutasHoy({ solicitudes }: { solicitudes: SolicitudMant[] }) {
   const [elegida, setElegida] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [borrando, setBorrando] = useState<'pregunta' | 'enviando' | null>(null);
+  const [manejo, setManejo] = useState<Manejo | null>(null);
 
   const cargar = useCallback(async () => {
     try {
@@ -169,8 +170,9 @@ export function RutasHoy({ solicitudes }: { solicitudes: SolicitudMant[] }) {
               </div>
             </Tarjeta>
             <div className="order-1 space-y-2 lg:order-none">
-              <MapaRuta pines={pines} recorrido={pines.map(p => p.id)}
+              <MapaRuta pines={pines} recorrido={pines.map(p => p.id)} colorLinea="#4A5663" alManejo={setManejo}
                 alt={`Ruta de ${nombresTecnicos(ruta.tecnicos.map(t => t.nombre))}: ${ruta.paradas.map(p => `${p.nombreTienda} (${CHIP[detalleDeParada(p).estado].texto})`).join(', ')}`} />
+              {manejo && <p className="text-xs font-semibold">Recorrido completo: {textoManejo(manejo)}</p>}
               <div className="flex flex-wrap gap-3 text-xs" style={{ color: 'var(--color-text-sub)' }}>
                 {(Object.keys(COLOR) as EstadoParada[]).map(e => (
                   <span key={e} className="inline-flex items-center gap-1">
