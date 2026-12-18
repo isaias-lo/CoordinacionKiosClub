@@ -40,7 +40,7 @@ import { pkgCodeNacional } from '../../shared/tipoCode';
 import { CruceDePesosCard } from '@/features/despacho/shared/CruceDePesosCard';
 import { avanceTienda, claseUnidad } from '@/features/despacho/shared/unidadVisual';
 import { useTarjetaActiva } from '@/features/despacho/shared/useTarjetaActiva';
-import { AhoraUnidad, ChipUnificado, ChipSumados, CabeceraTienda, ColaPendientes, FilaPesada, RotuloSeccion, BotonAccion, EtiquetaUnidad, AvisoTiendaTerminada, AvisoCamionCargado, TiendaSinUnidades } from '@/features/despacho/shared/TiendaAbierta';
+import { AhoraUnidad, ChipUnificado, ChipSumados, CabeceraTienda, ColaPendientes, FilaPesada, RotuloSeccion, BotonAccion, EtiquetaUnidad, AvisoTiendaTerminada, AvisoCamionCargado, TiendaSinUnidades, TarjetaTodoPesado, BotonSiguienteTienda, CLASES_TONO, TONO_POR_CERRAR } from '@/features/despacho/shared/TiendaAbierta';
 import { indicesABorrar } from '@/features/despacho/shared/borrarVarios';
 import { confirmarCambioGuardado, confirmarEliminarVarios, confirmarQuitarSinGuardar, PEDIDO_SIN_PESAR, PEDIDO_REABRIR_TIENDA, pedidoPesoRaro } from '@/features/despacho/shared/confirmarGuardado';
 import { confirmar } from '@/features/despacho/shared/confirmar';
@@ -48,7 +48,7 @@ import { FilaTienda, BarraDelDia, UnidadesDelDia, FechasBodega, RotuloLista, Rot
 import { usePlegarCabecera } from '@/features/despacho/shared/usePlegarCabecera';
 import { avisoAntesDeRegistrar } from '@/features/despacho/shared/resumenDia';
 import { useAvisoNuevasTrasTerminar } from '@/features/despacho/shared/avisoNuevasTrasTerminar';
-import { avanceFila, estadoLista, gruposHoy, nuevasTrasTerminar, resumenDia, filtroVigente, pasaFiltro, type EstadoLista, type Faltantes, type FiltroLista } from '@/features/despacho/shared/listaTiendas';
+import { avanceFila, estadoLista, gruposHoy, nuevasTrasTerminar, resumenDia, filtroVigente, pasaFiltro, siguienteConFaltantes, textoFaltan, type EstadoLista, type Faltantes, type FiltroLista } from '@/features/despacho/shared/listaTiendas';
 import { RegistrarTiendaButton } from '@/features/despacho/shared/RegistrarTiendaButton';
 import { useRegistroDeTiendas } from '@/features/despacho/shared/useRegistroDeTiendas';
 import { fechaDespachoBodega, fechasDelRegistro } from '@/features/despacho/shared/fechaLocal';
@@ -2251,6 +2251,8 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
     if (!selectedTienda) return null;
     const tienda = TIENDAS[selectedTienda];
     const bloqueada = tiendaTerminada(tienda?.cod);
+    // «Por cerrar»: la tienda entera se tiñe (cabecera y fondo). Espejo de RM/Costa.
+    const porCerrar = !bloqueada && !!tienda?.cod && estadoDe({ name: selectedTienda, cod: tienda.cod }) === 'cerrar';
 
     /* Una unidad: la tarjeta de pesaje si está pendiente, o su línea si ya se pesó. */
     const renderUnidad = (row: FormRow) => {
@@ -2523,9 +2525,11 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
     const header = (
       <>
       <CabeceraTienda
+        tono={porCerrar ? TONO_POR_CERRAR : undefined}
         nombre={selectedTienda}
         subtitulo={`${tienda?.cod ? formatCod(tienda.cod) : ''}${tienda?.calle ? ` · ${tienda.calle} ${tienda.numero ?? ''}` : ''}`}
         avance={avance}
+        faltan={textoFaltan(faltanDe({ name: selectedTienda }))}
         // `piso` cuenta lo GUARDADO, igual que la fila de la lista, para que el chip no diga una
         // cosa afuera y otra adentro. Ver `topeTienda.ts`.
         piso={pisoOcupado(contarPorClase(dispatchData[selectedTienda] ?? [], i => claseNacional(i.pkg)))}
@@ -2608,7 +2612,7 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
       <div className="flex-1 flex flex-col overflow-hidden">
         {header}
         <fieldset disabled={bloqueada} className="contents">{pdfStrip}</fieldset>
-        <div ref={isMobile ? formScrollRef : formScrollDesktopRef} className="flex-1 overflow-y-auto px-2 py-2">
+        <div ref={isMobile ? formScrollRef : formScrollDesktopRef} className={`flex-1 overflow-y-auto px-2 py-2 ${porCerrar ? CLASES_TONO[TONO_POR_CERRAR].fondo : ''}`}>
           {(() => {
             const c = tienda?.cod ? cargaCamion.get(claveTienda(tienda.cod)) : undefined;
             return c ? <AvisoCamionCargado patente={c.patente} hora={horaCorta(c.en)} /> : null;
@@ -2616,6 +2620,17 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
           {bloqueada && tienda?.cod && (
             <AvisoTiendaTerminada nuevas={nuevasDe({ name: selectedTienda ?? '', cod: tienda.cod })}
               onReabrir={async () => { if (await confirmar(PEDIDO_REABRIR_TIENDA)) marcarTerminada(tienda.cod, false); }} />
+          )}
+          {/* «Por cerrar»: todo pesado y sin marcar. El botón grande arriba, no escondido en ⋯. Espejo de RM/Costa. */}
+          {porCerrar && tienda?.cod && (
+            <TarjetaTodoPesado pesadas={pesadas.length}
+              kg={pesadas.reduce((t, r) => t + (Number(r.savedItem?.peso) || 0), 0)}>
+              <TiendaTerminadaButton variante="suave" texto={`Marcar ${tienda.name} lista`}
+                cod={tienda.cod} info={terminadas.get(tienda.cod)} onToggle={marcarTerminada}
+                itemCount={items.length} sinPesarCount={items.filter(esSinPesar).length}
+                sinGuardar={avisoSinGuardar(unidadesSinGuardar(pickingSlotsFull[selectedTienda] ?? [], items))}
+                viendo={viendoPorTienda.get(tienda.cod)} />
+            </TarjetaTodoPesado>
           )}
           {/* Terminada: todo lo de adentro queda deshabilitado de una vez (inputs y botones). */}
           <fieldset disabled={bloqueada} className="contents">
@@ -2751,6 +2766,13 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
               }}
             />
           )}
+          {(() => {
+            // Sin nada por pesar acá: la próxima tienda a la que le falta algo, de un toque. Espejo de RM/Costa.
+            const sig = pendientes.length === 0 && tienda?.cod
+              ? siguienteConFaltantes(tiendasBarra, tienda.cod, t => t.cod, t => faltanDe(t).total)
+              : null;
+            return sig ? <div className="mt-2"><BotonSiguienteTienda nombre={sig.name} faltan={textoFaltan(faltanDe(sig)) ?? ''} onClick={() => select(sig.name)} /></div> : null;
+          })()}
         </div>
       </div>
     );
@@ -2850,8 +2872,6 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
               : multiDragOver ? '↓ Suelta PDFs' : 'Subir guías'}
           </button>
         </div>
-
-        <BarraDelDia resumen={resumenHoy} filtro={filtroHoy} onFiltro={setFiltroLista} />
 
         {/* Lista de tiendas: una fila por tienda. Ver `ListaTiendas.tsx`. */}
         <div ref={refLista} className="flex-1 overflow-y-auto bg-bg">
@@ -2984,6 +3004,7 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
 
         {/* Pie: Resumen y ⋯. Las cifras de pallets y bultos subieron a la barra del día. */}
         <PieLista
+          arriba={<BarraDelDia resumen={resumenHoy} filtro={filtroHoy} onFiltro={setFiltroLista} />}
           resumen={{ texto: `Resumen del día (${activeTiendasCount})`, onClick: () => { dispatch({ type: 'SET_TIENDA', payload: null }); setShowMobileResumen(true); } }}
           acciones={[
             // [C-05] La zona grande de "Subir guías" es `hidden lg:flex`: bajo 1024 px vive acá.

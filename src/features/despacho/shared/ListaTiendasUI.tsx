@@ -340,7 +340,7 @@ export function BarraDelDia({ resumen, filtro, onFiltro }: {
     { id: 'pendiente', n: resumen.pendiente, punto: 'bg-card border-[1.5px] border-text-sub', barra: '', uno: 'sin empezar', varios: 'sin empezar' },
   ];
   return (
-    <div className="bg-card border-b border-border px-3 pt-2 pb-1 flex flex-col gap-1.5 flex-shrink-0">
+    <div className="px-3.5 pt-2 pb-0.5 flex flex-col gap-1.5">
       <div className="flex items-baseline justify-between gap-2">
         <span role="img" className="flex items-baseline gap-1.5 tabular-nums whitespace-nowrap" aria-label={`${resumen.lista} de ${resumen.total} tiendas listas`}>
           <span className="font-barlow-condensed text-cifra font-extrabold text-text leading-none">{resumen.lista} de {resumen.total}</span>
@@ -490,7 +490,12 @@ export interface AccionPie {
  * El pie de la lista. En el teléfono: «Resumen» grande y ⋯ con lo demás. En el escritorio el
  * resumen ya está en la columna derecha, así que quedan solo las acciones con texto.
  */
-export function PieLista({ resumen, acciones }: { resumen: { texto: string; onClick: () => void }; acciones: AccionPie[] }) {
+export function PieLista({ resumen, acciones, arriba }: {
+  resumen: { texto: string; onClick: () => void }; acciones: AccionPie[];
+  /** Lo que va encima de los botones: la `BarraDelDia`. Isaias (18 dic) la pidió abajo, justo
+   *  sobre «Resumen del día», para que la lista de tiendas empiece arriba y se vea más pantalla. */
+  arriba?: ReactNode;
+}) {
   const [menu, setMenu] = useState(false);
   const caja = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -501,7 +506,9 @@ export function PieLista({ resumen, acciones }: { resumen: { texto: string; onCl
   }, [menu]);
   const escritorio = acciones.filter(a => a.enEscritorio);
   return (
-    <div className="flex-shrink-0 bg-card border-t border-border px-3.5 pt-2.5 pb-3 flex gap-2">
+    <div className="flex-shrink-0 bg-card border-t border-border">
+    {arriba}
+    <div className="px-3.5 pt-2.5 pb-3 flex gap-2">
       <button type="button" onClick={resumen.onClick}
         className="lg:hidden flex-1 min-h-[48px] rounded-card bg-navy text-white font-barlow-condensed text-titulo font-bold cursor-pointer active:opacity-90">
         {resumen.texto}
@@ -531,6 +538,7 @@ export function PieLista({ resumen, acciones }: { resumen: { texto: string; onCl
           <span className="font-barlow-condensed text-apoyo font-bold">{a.texto}</span>
         </button>
       ))}
+    </div>
     </div>
   );
 }

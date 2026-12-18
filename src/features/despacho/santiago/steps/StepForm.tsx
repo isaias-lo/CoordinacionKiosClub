@@ -47,7 +47,7 @@ import { useTarjetaActiva } from '../../shared/useTarjetaActiva';
 import { AvisoResumenTerminada, BotonHerramienta, CabeceraResumen, FilaResumenTienda, ResumenVacio, UnidadResumen } from '../../shared/ResumenDiaUI';
 import { useAvisoNuevasTrasTerminar } from '../../shared/avisoNuevasTrasTerminar';
 import { avisoAntesDeRegistrar, formatoMedidas, posicionDeUnidad, totalesResumen } from '../../shared/resumenDia';
-import { AhoraUnidad, ChipUnificado, ChipSumados, CabeceraTienda, ColaPendientes, FilaPesada, RotuloSeccion, BotonAccion, EtiquetaUnidad, AvisoTiendaTerminada, AvisoCamionCargado, TiendaSinUnidades, type OpcionAgregar } from '../../shared/TiendaAbierta';
+import { AhoraUnidad, ChipUnificado, ChipSumados, CabeceraTienda, ColaPendientes, FilaPesada, RotuloSeccion, BotonAccion, EtiquetaUnidad, AvisoTiendaTerminada, AvisoCamionCargado, TiendaSinUnidades, TarjetaTodoPesado, BotonSiguienteTienda, CLASES_TONO, TONO_POR_CERRAR, type OpcionAgregar, type TonoTienda } from '../../shared/TiendaAbierta';
 import { indicesABorrar } from '../../shared/borrarVarios';
 import { confirmarCambioGuardado, confirmarEliminarVarios, confirmarQuitarSinGuardar, PEDIDO_SIN_PESAR, PEDIDO_REABRIR_TIENDA, pedidoPesoRaro, pedidoRegistrarIgual } from '../../shared/confirmarGuardado';
 import { confirmar } from '../../shared/confirmar';
@@ -62,7 +62,7 @@ import { registrarTiendasSantiagoBD } from '../data/tiendasSantiago';
 import { sheetsSantiagoWrite } from '../utils/sheetsSantiago';
 import { FilaTienda, BarraDelDia, UnidadesDelDia, FechasBodega, RotuloLista, RotuloGrupo, PieLista, BaldosaAgregar, GRILLA_MOSAICO } from '@/features/despacho/shared/ListaTiendasUI';
 import { usePlegarCabecera } from '@/features/despacho/shared/usePlegarCabecera';
-import { avanceFila, estadoLista, gruposHoy, nuevasTrasTerminar, resumenDia, filtroVigente, pasaFiltro, type EstadoLista, type Faltantes, type FiltroLista } from '@/features/despacho/shared/listaTiendas';
+import { avanceFila, estadoLista, gruposHoy, nuevasTrasTerminar, resumenDia, filtroVigente, pasaFiltro, siguienteConFaltantes, textoFaltan, type EstadoLista, type Faltantes, type FiltroLista } from '@/features/despacho/shared/listaTiendas';
 import { RegistrarTiendaButton } from '@/features/despacho/shared/RegistrarTiendaButton';
 import { useRegistroDeTiendas } from '@/features/despacho/shared/useRegistroDeTiendas';
 import { fechaDespachoBodega, fechasDelRegistro } from '@/features/despacho/shared/fechaLocal';
@@ -357,14 +357,17 @@ function ConfirmCalendarModal({ name, mode, viendo, onConfirm, onCancel }: {
  * lo primero que se lee es cuánto falta, y Registrar / Marcar terminada viven en el menú ⋯ para
  * que no compitan con el pesaje. Los contadores por tipo ahora van en la barra de avance.
  */
-function TiendaFormHeader({ tienda, avance, onBack, swipe, terminadaInfo, onToggleTerminada, itemCount, sinPesarCount, sinGuardar, viendo, canalSano, botonRegistrar, agregar, piso, tope }: {
+function TiendaFormHeader({ tienda, tono, avance, faltan, onBack, swipe, terminadaInfo, onToggleTerminada, itemCount, sinPesarCount, sinGuardar, viendo, canalSano, botonRegistrar, agregar, piso, tope }: {
   tienda: TiendaSantiago;
+  tono?: TonoTienda;
   /** Piso ocupado y tope de recepción: acá es donde se pesa el pallet que la pasa. */
   piso?: number;
   tope?: number | null;
   /** El «+» junto al ⋯: pallet, bulto, contenedor, chocolate, adquisición y web/retiro. */
   agregar?: { opciones: OpcionAgregar[]; bloqueado?: boolean };
   avance: AvanceTienda;
+  /** «Faltan 2 CH» (`textoFaltan`): reemplaza el conteo por tipo en la cabecera. */
+  faltan?: string | null;
   itemCount: number;
   onBack: () => void;
   swipe?: { start: (e: React.TouchEvent) => void; move: (e: React.TouchEvent) => void; end: () => void };
@@ -377,9 +380,11 @@ function TiendaFormHeader({ tienda, avance, onBack, swipe, terminadaInfo, onTogg
 }) {
   return (
     <CabeceraTienda
+      tono={tono}
       nombre={tienda.tienda}
       subtitulo={`${formatCod(tienda.cod)} · ${tienda.ventanaHoraria}`}
       avance={avance}
+      faltan={faltan}
       piso={piso} tope={tope}
       onVolver={onBack}
       agregar={agregar}
@@ -2539,7 +2544,6 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
   ════════════════════════════════════ */
   const renderStoreGrid = () => (
     <>
-    <BarraDelDia resumen={resumenHoy} filtro={filtroHoy} onFiltro={setFiltroLista} />
     {/* Lista de tiendas: una fila por tienda. Ver `ListaTiendas.tsx`. */}
     <div ref={refLista} className="flex-1 overflow-y-auto bg-bg">
       {todayList.length > 0 && (
@@ -2661,6 +2665,7 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
   // Pie: Resumen y ⋯. Las cifras de pallets y bultos subieron a la barra del día.
   const renderStatsBar = () => (
     <PieLista
+      arriba={<BarraDelDia resumen={resumenHoy} filtro={filtroHoy} onFiltro={setFiltroLista} />}
       resumen={{ texto: `Resumen del día (${activeTiendasCount})`, onClick: goToResumen }}
       acciones={[
         // [C-05] La zona grande de "Subir guías" es `hidden lg:flex`: bajo 1024 px vive acá.
@@ -3211,10 +3216,14 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
   const renderMultiForm = (isMobile = false) => {
     if (!currentTienda) return null;
     const bloqueada = tiendaTerminada(currentTienda.cod);
+    // «Por cerrar»: la tienda entera se tiñe (cabecera y fondo). Ver `TONO_POR_CERRAR`.
+    const porCerrar = !bloqueada && estadoDe(currentTienda) === 'cerrar';
     const swipeHandlers = isMobile ? { start: onSheetDragStart, move: onSheetDragMove, end: onSheetDragEnd } : undefined;
     return (
       <>
         <TiendaFormHeader tienda={currentTienda} avance={avance} itemCount={tiendaItems.length}
+          faltan={textoFaltan(faltanDe(currentTienda.cod))}
+          tono={porCerrar ? TONO_POR_CERRAR : undefined}
           piso={pisoOcupado(contarPorClase(tiendaItems, i => claseSantiago(i.tipo)))}
           tope={topeByCod[currentTienda.cod]}
           onBack={() => setView('list')} swipe={swipeHandlers}
@@ -3249,7 +3258,7 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
           </div>
         )}
 
-        <div ref={isMobile ? formScrollRef : formScrollDesktopRef} className="flex-1 overflow-y-auto px-2 py-2">
+        <div ref={isMobile ? formScrollRef : formScrollDesktopRef} className={`flex-1 overflow-y-auto px-2 py-2 ${porCerrar ? CLASES_TONO[TONO_POR_CERRAR].fondo : ''}`}>
           {(() => {
             const c = cargaCamion.get(claveTienda(currentTienda.cod));
             return c ? <AvisoCamionCargado patente={c.patente} hora={horaCorta(c.en)} /> : null;
@@ -3257,6 +3266,17 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
           {bloqueada && (
             <AvisoTiendaTerminada nuevas={nuevasDe(currentTienda.cod)}
               onReabrir={async () => { if (await confirmar(PEDIDO_REABRIR_TIENDA)) marcarTerminada(currentTienda.cod, false); }} />
+          )}
+          {/* «Por cerrar»: todo pesado y sin marcar. El botón grande arriba, no escondido en ⋯. */}
+          {porCerrar && (
+            <TarjetaTodoPesado pesadas={pesadas.length}
+              kg={pesadas.reduce((t, r) => t + (Number(r.savedItem?.peso) || 0), 0)}>
+              <TiendaTerminadaButton variante="suave" texto={`Marcar ${currentTienda.tienda} lista`}
+                cod={currentTienda.cod} info={terminadas.get(currentTienda.cod)} onToggle={marcarTerminada}
+                itemCount={tiendaItems.length} sinPesarCount={tiendaItems.filter(esSinPesar).length}
+                sinGuardar={avisoSinGuardar(unidadesSinGuardar(pickingSlotsFull[currentTienda.cod] ?? [], tiendaItems))}
+                viendo={viendoPorTienda.get(currentTienda.cod)} />
+            </TarjetaTodoPesado>
           )}
           {/* Terminada: todo lo de adentro queda deshabilitado de una vez (inputs y botones). */}
           <fieldset disabled={bloqueada} className="contents">
@@ -3391,13 +3411,26 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
               }}
             />
           )}
-          {activeTiendasCount > 0 && (
-            <button onClick={goToResumen}
-              className="w-full py-3.5 bg-navy text-white border-none rounded-card font-barlow-condensed text-[16px] font-bold cursor-pointer active:bg-navy-dark mb-4 lg:hidden"
-              style={{ boxShadow: '0 4px 12px rgba(0,0,0,0.10)' }}>
-              Ver resumen ({activeTiendasCount}) →
-            </button>
-          )}
+          {(() => {
+            // Sin nada por pesar acá: la próxima tienda a la que le falta algo, de un toque.
+            const sig = pendientes.length === 0
+              ? siguienteConFaltantes(tiendasBarra, currentTienda.cod, t => t.cod, t => faltanDe(t.cod).total)
+              : null;
+            return (
+              <>
+                {sig && <BotonSiguienteTienda nombre={sig.tienda} faltan={textoFaltan(faltanDe(sig.cod)) ?? ''} onClick={() => selectTienda(sig)} />}
+                {activeTiendasCount > 0 && (
+                  <button onClick={goToResumen}
+                    className={sig
+                      ? 'w-full py-3 bg-card text-navy border border-border rounded-card font-barlow-condensed text-[16px] font-bold cursor-pointer mb-4 lg:hidden'
+                      : 'w-full py-3.5 bg-navy text-white border-none rounded-card font-barlow-condensed text-[16px] font-bold cursor-pointer active:bg-navy-dark mb-4 lg:hidden'}
+                    style={sig ? undefined : { boxShadow: '0 4px 12px rgba(0,0,0,0.10)' }}>
+                    Ver resumen ({activeTiendasCount}) →
+                  </button>
+                )}
+              </>
+            );
+          })()}
           <div className="h-4" />
         </div>
       </>

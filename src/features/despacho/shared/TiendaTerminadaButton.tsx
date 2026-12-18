@@ -5,13 +5,14 @@ import type { TerminadaInfo } from './useTiendaTerminada';
 import type { ViendoInfo } from './usePresenciaTienda';
 import { confirmar } from './confirmar';
 import { PEDIDO_REABRIR_TIENDA, pedidoTerminarTienda } from './confirmarGuardado';
+import { CLASES_TONO, TONO_POR_CERRAR, type TonoTienda } from './TiendaAbierta';
 
 /**
  * Botón/badge "Tienda Terminada" — marcador manual, NO bloquea edición (fase 1, ver
  * useTiendaTerminada.ts). Mismo lenguaje visual que el "✓ Completado" del pie de Resumen
  * (verde relleno = hecho, toca para deshacer).
  */
-export function TiendaTerminadaButton({ cod, info, onToggle, itemCount, sinPesarCount, sinGuardar, viendo, variante = 'navy' }: {
+export function TiendaTerminadaButton({ cod, info, onToggle, itemCount, sinPesarCount, sinGuardar, viendo, variante = 'navy', texto, tono = TONO_POR_CERRAR }: {
   cod: string;
   info?: TerminadaInfo;
   onToggle: (cod: string, terminada: boolean, por?: string) => void;
@@ -33,8 +34,13 @@ export function TiendaTerminadaButton({ cod, info, onToggle, itemCount, sinPesar
   /** [Presencia] Quién más tiene esta tienda abierta ahora — si alguien la está viendo, puede
    *  estar a mitad de agregar algo que todavía no se guardó. */
   viendo?: ViendoInfo[];
-  /** `navy` sobre el encabezado oscuro; `claro` en el menú ⋯ o al pie de la tienda abierta. */
-  variante?: 'navy' | 'claro';
+  /** `navy` sobre el encabezado oscuro; `claro` en el menú ⋯; `suave` (borde, sin relleno) en la
+   *  tienda «Todo pesado»: Isaias (18 dic) encontró brusco un botón verde relleno ahí. */
+  variante?: 'navy' | 'claro' | 'suave';
+  /** Color del borde y el texto en `suave`. */
+  tono?: TonoTienda;
+  /** El texto del botón sin marcar. Por defecto «Marcar terminada». */
+  texto?: string;
 }) {
   const { profile } = useAuth();
   const terminada = info?.terminada === true;
@@ -58,7 +64,10 @@ export function TiendaTerminadaButton({ cod, info, onToggle, itemCount, sinPesar
     <button
       onClick={handleClick}
       title={terminada && info?.por ? `Terminada por ${info.por}` : 'Marcar esta tienda como terminada'}
-      className={variante === 'claro'
+      className={variante === 'suave'
+        ? `w-full min-h-[44px] flex items-center justify-center gap-1.5 px-4 rounded-btn bg-card border-[1.5px] font-barlow-condensed text-cuerpo font-bold cursor-pointer transition-transform active:scale-[0.98] ${
+            CLASES_TONO[tono].borde} ${CLASES_TONO[tono].texto}`
+        : variante === 'claro'
         ? `w-full min-h-[44px] flex items-center justify-center gap-1.5 px-3 rounded-btn font-barlow-condensed text-cuerpo font-bold cursor-pointer border transition-all active:scale-[0.98] ${
             terminada ? 'bg-card text-est-ok border-border' : 'bg-est-ok text-white border-transparent'}`
         : `flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-bold uppercase tracking-wide cursor-pointer border transition-all active:scale-95 flex-shrink-0 ${
@@ -67,7 +76,7 @@ export function TiendaTerminadaButton({ cod, info, onToggle, itemCount, sinPesar
               : 'bg-white/10 text-white/80 border-white/20'
           }`}
     >
-      {terminada ? (variante === 'claro' ? 'Reabrir tienda' : '✓ Terminada') : 'Marcar terminada'}
+      {terminada ? (variante === 'navy' ? '✓ Terminada' : 'Reabrir tienda') : (texto ?? 'Marcar terminada')}
     </button>
   );
 }

@@ -48,6 +48,20 @@ export function textoFaltan(f?: Faltantes | null): string | null {
   return `${f.total === 1 ? 'Falta' : 'Faltan'} ${partes.join(' · ')}`;
 }
 
+/**
+ * La próxima tienda de hoy a la que le falta algo de Picking, empezando después de `actual` y dando
+ * la vuelta. `null` si a ninguna le falta nada. Es el «Siguiente» al pie de una tienda pesada: sin
+ * esto, había que volver a la lista y buscar a cuál entrar.
+ */
+export function siguienteConFaltantes<T>(tiendas: readonly T[], actual: string, clave: (t: T) => string, faltan: (t: T) => number): T | null {
+  const i = tiendas.findIndex(t => clave(t) === actual);
+  for (let k = 1; k <= tiendas.length; k++) {
+    const t = tiendas[(i + k + tiendas.length) % tiendas.length];
+    if (clave(t) !== actual && faltan(t) > 0) return t;
+  }
+  return null;
+}
+
 /** En qué orden salen los grupos de «Hoy»: primero lo que pide una mano, al final lo cerrado. */
 export const ORDEN_GRUPOS: readonly EstadoLista[] = ['cerrar', 'curso', 'pendiente', 'lista'];
 
