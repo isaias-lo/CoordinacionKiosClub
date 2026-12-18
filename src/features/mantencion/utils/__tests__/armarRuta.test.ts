@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   candidatasParaRuta, cuerpoDePublicacion, fueraDeLaLista, llevaDeSolicitud, opcionesDeDia, resumenCandidata,
-  proyeccion,
+  proyeccion, manejoDeTramos, textoManejo,
 } from '../armarRuta';
 import type { FichaTienda } from '../tablero';
 import type { SolicitudMant, TiendaMant } from '../../tipos';
@@ -134,5 +134,24 @@ describe('proyeccion (mapa esquemático)', () => {
 
   it('un solo punto no divide por cero: queda al centro', () => {
     expect(proyeccion([CD])(CD)).toEqual({ x: 50, y: 50 });
+  });
+});
+
+describe('manejoDeTramos / textoManejo (recorrido por calles, como el Enrutador)', () => {
+  it('suma los tramos: metros → km con un decimal, segundos → minutos', () => {
+    expect(manejoDeTramos([
+      { distance: { value: 8200 }, duration: { value: 1140 } },
+      { distance: { value: 10230 }, duration: { value: 1380 } },
+    ])).toEqual({ km: 18.4, minutos: 42 });
+  });
+
+  it('un tramo sin dato cuenta cero', () => {
+    expect(manejoDeTramos([{ distance: { value: 5000 } }, {}])).toEqual({ km: 5, minutos: 0 });
+  });
+
+  it('menos de una hora, más de una hora, horas justas', () => {
+    expect(textoManejo({ km: 18.4, minutos: 42 })).toBe('18,4 km · 42 min de manejo');
+    expect(textoManejo({ km: 31, minutos: 72 })).toBe('31 km · 1 h 12 min de manejo');
+    expect(textoManejo({ km: 40.5, minutos: 120 })).toBe('40,5 km · 2 h de manejo');
   });
 });

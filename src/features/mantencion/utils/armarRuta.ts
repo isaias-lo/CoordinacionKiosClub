@@ -150,3 +150,25 @@ export function proyeccion(puntos: readonly Punto[]): (p: Punto) => { x: number;
   const lado = Math.max(alto, ancho, 0.02) * 1.25;
   return p => ({ x: 50 + (((p.lon - lonC) * k) / lado) * 100, y: 50 - ((p.lat - latC) / lado) * 100 });
 }
+
+/** Km y minutos de manejo de una ruta completa, según Google. */
+export interface Manejo { km: number; minutos: number }
+
+/**
+ * Suma los tramos que devuelve Directions (metros y segundos) a km con un decimal y minutos
+ * enteros. Un tramo sin dato cuenta cero: mejor un total un poco corto que ninguno.
+ */
+export function manejoDeTramos(tramos: ReadonlyArray<{ distance?: { value?: number }; duration?: { value?: number } }>): Manejo {
+  const metros = tramos.reduce((s, t) => s + (t.distance?.value ?? 0), 0);
+  const segundos = tramos.reduce((s, t) => s + (t.duration?.value ?? 0), 0);
+  return { km: Math.round(metros / 100) / 10, minutos: Math.round(segundos / 60) };
+}
+
+/** «18,4 km · 42 min de manejo» / «31 km · 1 h 12 min de manejo». */
+export function textoManejo(m: Manejo): string {
+  const km = Number.isInteger(m.km) ? String(m.km) : m.km.toFixed(1).replace('.', ',');
+  const h = Math.floor(m.minutos / 60);
+  const min = m.minutos % 60;
+  const tiempo = h ? `${h} h${min ? ` ${min} min` : ''}` : `${min} min`;
+  return `${km} km · ${tiempo} de manejo`;
+}
