@@ -385,14 +385,15 @@ export function FechasBodega({ armado, despacho, min, onDespacho, registrado, ru
   const faltaHoy = sinRegistrar.dias.find(d => d.dia === armado);
   return (
     <>
-    <div className="bg-card border-b border-border px-3 py-1.5 flex items-center gap-3 flex-shrink-0">
+    <div className="bg-card border-b border-border px-3 py-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 flex-shrink-0">
       <BotonArmado armado={armado} ruta={ruta} dias={dias} />
       <label className="flex flex-col leading-tight">
         <span className="text-rotulo font-bold uppercase text-text-sub">Despacho</span>
         <input type="date" value={despacho} min={min} onChange={e => onDespacho(e.target.value)}
-          className="min-h-[40px] border-[1.5px] border-border rounded-btn px-1.5 py-0.5 text-apoyo font-bold text-navy bg-card" />
+          className="min-h-[40px] w-[118px] border-[1.5px] border-border rounded-btn px-1 py-0.5 text-apoyo font-bold text-navy bg-card" />
       </label>
-      {children && <span className="ml-auto">{children}</span>}
+      {/* Sin encogerse: en la columna de 320 px el selector RM|Costa se cortaba («Cos»). Si no cabe, baja. */}
+      {children && <span className="ml-auto flex-shrink-0">{children}</span>}
       <PildoraRegistro registrado={registrado} falta={faltaHoy} alinear={!children} />
     </div>
     <AvisoDiasAnteriores armado={armado} ruta={ruta} dias={dias} />
