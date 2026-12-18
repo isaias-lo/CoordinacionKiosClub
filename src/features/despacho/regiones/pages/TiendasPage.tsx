@@ -46,9 +46,9 @@ import { confirmarCambioGuardado, confirmarEliminarVarios, confirmarQuitarSinGua
 import { confirmar } from '@/features/despacho/shared/confirmar';
 import { FilaTienda, UnidadesDelDia, FechasBodega, RotuloLista, RotuloGrupo, PieLista, BaldosaAgregar, ZonaGuias, GRILLA_MOSAICO } from '@/features/despacho/shared/ListaTiendasUI';
 import { usePlegarCabecera } from '@/features/despacho/shared/usePlegarCabecera';
-import { avisoAntesDeRegistrar } from '@/features/despacho/shared/resumenDia';
+import { avisoAntesDeRegistrar, chequeoAntesDeRegistrar } from '@/features/despacho/shared/resumenDia';
 import { useAvisoNuevasTrasTerminar } from '@/features/despacho/shared/avisoNuevasTrasTerminar';
-import { avanceFila, estadoLista, gruposHoy, nuevasTrasTerminar, resumenDia, siguienteConFaltantes, textoFaltan, type EstadoLista, type Faltantes } from '@/features/despacho/shared/listaTiendas';
+import { avanceFila, estadoLista, gruposHoy, nuevasTrasTerminar, resumenDia, chipResumen, siguienteConFaltantes, textoFaltan, type EstadoLista, type Faltantes } from '@/features/despacho/shared/listaTiendas';
 import { RegistrarTiendaButton } from '@/features/despacho/shared/RegistrarTiendaButton';
 import { useRegistroDeTiendas } from '@/features/despacho/shared/useRegistroDeTiendas';
 import { fechaDespachoBodega, fechasDelRegistro } from '@/features/despacho/shared/fechaLocal';
@@ -1071,6 +1071,17 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
     sinPesar: Object.values(dispatchData).flat().filter(esSinPesar).length,
     sinGuardar: tiendasBarra.reduce((a, t) => a + unidadesSinGuardar(pickingSlotsFull[t.name] ?? [], dispatchData[t.name] || []).total, 0),
   });
+  // Lo mismo, a la vista sobre Registrar (tanda 4), y el estado de cada tienda en el resumen.
+  const chequeoRegistrar = tiendasBarra.length ? chequeoAntesDeRegistrar({
+    total: tiendasBarra.length,
+    sinTerminar: tiendasBarra.filter(t => !tiendaTerminada(t.cod)).map(t => TIENDAS[t.name]?.name ?? t.name),
+    sinPesar: Object.values(dispatchData).flat().filter(esSinPesar).length,
+    sinGuardar: tiendasBarra.reduce((a, t) => a + unidadesSinGuardar(pickingSlotsFull[t.name] ?? [], dispatchData[t.name] || []).total, 0),
+  }) : undefined;
+  const chipResumenDe = (name: string) => {
+    const t = TIENDAS[name];
+    return t?.cod ? chipResumen(estadoDe({ name, cod: t.cod }), faltanDe({ name })) : undefined;
+  };
   // Las unidades de la barra salen de las MISMAS tiendas que su «X/Y listas» (ver StepForm).
   const itemsBarra = tiendasBarra.flatMap(t => dispatchData[t.name] || []);
   const barraP  = itemsBarra.filter(i => i.pkg === 'pallet').length;
@@ -3103,14 +3114,14 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
       {/* RIGHT PANEL — resumen (right column on desktop only) */}
       <div className="hidden lg:flex lg:flex-col overflow-hidden flex-shrink-0"
            style={isDesktop ? { width: rightWidth } : undefined}>
-        <ResumenPage panel onRegistrar={onRegistrar} terminada={tiendaTerminada} avance={avanceResumen} avisoRegistrar={avisoRegistrar} />
+        <ResumenPage panel onRegistrar={onRegistrar} terminada={tiendaTerminada} avance={avanceResumen} avisoRegistrar={avisoRegistrar} chequeo={chequeoRegistrar} chipDe={chipResumenDe} />
       </div>
 
       {/* Mobile Resumen Overlay */}
       {showMobileResumen && (
         <div className="fixed inset-0 z-50 flex flex-col lg:hidden bg-bg">
           <div className="flex-1 overflow-hidden flex flex-col">
-            <ResumenPage panel onRegistrar={onRegistrar} terminada={tiendaTerminada} avance={avanceResumen} avisoRegistrar={avisoRegistrar}
+            <ResumenPage panel onRegistrar={onRegistrar} terminada={tiendaTerminada} avance={avanceResumen} avisoRegistrar={avisoRegistrar} chequeo={chequeoRegistrar} chipDe={chipResumenDe}
               volver={
                 <button type="button" onClick={() => setShowMobileResumen(false)} aria-label="Volver a las tiendas"
                   className="w-10 h-10 -ml-1 flex items-center justify-center rounded-btn text-text-2 bg-bg-2 active:bg-bg-3 flex-shrink-0">

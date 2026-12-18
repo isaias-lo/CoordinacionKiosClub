@@ -44,9 +44,9 @@ import { logActividad, ordenToLabel } from '@/lib/actividad';
 import { ordenarCardsPorTipo } from '../../shared/ordenCards';
 import { avanceTienda, claseUnidad, type AvanceTienda } from '../../shared/unidadVisual';
 import { useTarjetaActiva } from '../../shared/useTarjetaActiva';
-import { AvisoResumenTerminada, BotonHerramienta, CabeceraResumen, FilaResumenTienda, ResumenVacio, UnidadResumen } from '../../shared/ResumenDiaUI';
+import { AntesDeRegistrar, AvisoResumenTerminada, BotonHerramienta, CabeceraResumen, FilaResumenTienda, ResumenVacio, UnidadResumen } from '../../shared/ResumenDiaUI';
 import { useAvisoNuevasTrasTerminar } from '../../shared/avisoNuevasTrasTerminar';
-import { avisoAntesDeRegistrar, formatoMedidas, posicionDeUnidad, totalesResumen } from '../../shared/resumenDia';
+import { avisoAntesDeRegistrar, chequeoAntesDeRegistrar, formatoMedidas, posicionDeUnidad, totalesResumen } from '../../shared/resumenDia';
 import { AhoraUnidad, ChipUnificado, ChipSumados, CabeceraTienda, ColaPendientes, FilaPesada, RotuloSeccion, BotonAccion, EtiquetaUnidad, AvisoTiendaTerminada, AvisoCamionCargado, TiendaSinUnidades, TarjetaTodoPesado, BotonSiguienteTienda, CLASES_TONO, TONO_POR_CERRAR, type OpcionAgregar, type TonoTienda } from '../../shared/TiendaAbierta';
 import { indicesABorrar } from '../../shared/borrarVarios';
 import { confirmarCambioGuardado, confirmarEliminarVarios, confirmarQuitarSinGuardar, PEDIDO_SIN_PESAR, PEDIDO_REABRIR_TIENDA, pedidoPesoRaro, pedidoRegistrarIgual } from '../../shared/confirmarGuardado';
@@ -62,7 +62,7 @@ import { registrarTiendasSantiagoBD } from '../data/tiendasSantiago';
 import { sheetsSantiagoWrite } from '../utils/sheetsSantiago';
 import { FilaTienda, UnidadesDelDia, FechasBodega, RotuloLista, RotuloGrupo, PieLista, BaldosaAgregar, ZonaGuias, GRILLA_MOSAICO } from '@/features/despacho/shared/ListaTiendasUI';
 import { usePlegarCabecera } from '@/features/despacho/shared/usePlegarCabecera';
-import { avanceFila, estadoLista, gruposHoy, nuevasTrasTerminar, resumenDia, siguienteConFaltantes, textoFaltan, type EstadoLista, type Faltantes } from '@/features/despacho/shared/listaTiendas';
+import { avanceFila, estadoLista, gruposHoy, nuevasTrasTerminar, resumenDia, chipResumen, siguienteConFaltantes, textoFaltan, type EstadoLista, type Faltantes } from '@/features/despacho/shared/listaTiendas';
 import { RegistrarTiendaButton } from '@/features/despacho/shared/RegistrarTiendaButton';
 import { useRegistroDeTiendas } from '@/features/despacho/shared/useRegistroDeTiendas';
 import { fechaDespachoBodega, fechasDelRegistro } from '@/features/despacho/shared/fechaLocal';
@@ -2730,6 +2730,7 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
                 <FilaResumenTienda key={cod} cod={formatCod(cod)} nombre={t?.tienda || cod}
                   sub={[t?.comuna, t?.ventanaHoraria].filter(Boolean).join(' · ')}
                   totales={totalesResumen(it, i => claseSantiago(i.tipo))} terminada={cerrada} abierta={isOpen}
+                  chip={t ? chipResumen(estadoDe(t), faltanDe(cod)) : undefined}
                   juntado={juntadoDeTienda(it)}
                   onToggle={() => { rCancelEdit(); toggleResumenExpanded(cod); }}>
                       {cerrada && <AvisoResumenTerminada />}
@@ -2920,9 +2921,18 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
         </div>
 
         {/* Bottom action bar — Volver (solo móvil) + REGISTRAR al pie derecho (movido desde el
-            header, igual que Nacional). El 🗑 "Nuevo despacho" se quitó. */}
-        <div className="flex-shrink-0 bg-white border-t border-border px-3 py-2.5 flex gap-2 items-center"
-             style={{ boxShadow: '0 -4px 16px rgba(0,0,0,0.08)' }}>
+            header, igual que Nacional). El 🗑 "Nuevo despacho" se quitó. Encima, «Antes de
+            registrar» a la vista (tanda 4). */}
+        <div className="flex-shrink-0 bg-white border-t border-border" style={{ boxShadow: '0 -4px 16px rgba(0,0,0,0.08)' }}>
+        {!registered && tiendasBarra.length > 0 && (
+          <AntesDeRegistrar puntos={chequeoAntesDeRegistrar({
+            total: tiendasBarra.length,
+            sinTerminar: tiendasBarra.filter(t => !tiendaTerminada(t.cod)).map(t => t.tienda),
+            sinPesar: Object.values(items).flat().filter(esSinPesar).length,
+            sinGuardar: tiendasBarra.reduce((a, t) => a + unidadesSinGuardar(pickingSlotsFull[t.cod] ?? [], items[t.cod] || []).total, 0),
+          })} />
+        )}
+        <div className="px-3 py-2.5 flex gap-2 items-center">
           <button
             onClick={() => setView('list')}
             className="lg:hidden w-12 flex items-center justify-center py-3.5 bg-bg-2 text-text-2 border border-border rounded-card text-[18px] cursor-pointer active:bg-bg-3"
@@ -2947,11 +2957,12 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
                 if (aviso && !(await confirmar(pedidoRegistrarIgual(aviso)))) return;
                 onRegistrar?.();
               }}
-              className="ml-auto py-2.5 px-5 bg-red text-white border-none rounded-card font-barlow-condensed text-[15px] font-bold tracking-wide cursor-pointer transition-all active:scale-95 flex items-center justify-center gap-1.5"
-              style={{ boxShadow: '0 4px 16px rgba(211,47,47,0.30)' }}>
-              Registrar
+              // Navy, como en Nacional: el rojo se lee como error o borrar (diagnóstico 17 dic).
+              className="ml-auto min-h-[44px] px-5 bg-navy text-white border-none rounded-btn text-cuerpo font-bold cursor-pointer active:opacity-80 flex items-center justify-center gap-1.5">
+              Registrar despacho
             </button>
           )}
+        </div>
         </div>
       </div>
     );

@@ -37,7 +37,7 @@ import { agregadosBaldosa, ariaBaldosa, detalleBaldosa, pctAnillo, pctOdoo } fro
 import { textoJuntadoTienda, type JuntadoTienda } from './juntados';
 import { textoCamion, type CargaCamion } from './cargaEnCamion';
 
-const TONO_CHIP: Record<TonoChip, string> = {
+export const TONO_CHIP: Record<TonoChip, string> = {
   ok:      'text-est-ok bg-est-ok-suave',
   aviso:   'text-est-aviso bg-est-aviso-suave',
   cerrar:  'text-est-aviso bg-est-aviso-suave',

@@ -168,3 +168,15 @@ export function textoUnidadesDelDia(unidades: readonly { letra: string; n: numbe
     })
     .join(', ');
 }
+
+/**
+ * El estado de una tienda en el Resumen del día, en palabras (tanda 4, 18 dic). Antes decía
+ * «En curso» para todo lo no terminado: una tienda con todo pesado y una sin empezar se veían
+ * igual. Ahora dice lo mismo que la lista y, si está pesando, lo que le falta.
+ */
+export function chipResumen(estado: EstadoLista, faltan?: Faltantes | null): { texto: string; tono: TonoChip } {
+  if (estado === 'lista') return { texto: '✓ Lista', tono: 'ok' };
+  if (estado === 'cerrar') return { texto: 'Por cerrar', tono: 'cerrar' };
+  if (estado === 'curso') return { texto: textoFaltan(faltan) ?? 'Pesando', tono: 'curso' };
+  return { texto: 'Sin empezar', tono: 'apagado' };
+}

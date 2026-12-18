@@ -24,7 +24,9 @@ import { textoJuntadoTienda, type Juntado, type JuntadoTienda } from './juntados
 import { textoUnificado } from './unifyPallets';
 import { ESTILO_UNIDAD, LETRA_UNIDAD, type ClaseUnidad } from './unidadVisual';
 import { formatCLP, formatCLPCorto } from './formatoCLP';
-import { formatoKg, textoAvanceTiendas, type TotalesResumen } from './resumenDia';
+import { formatoKg, textoAvanceTiendas, type PuntoChequeo, type TotalesResumen } from './resumenDia';
+import { TONO_CHIP } from './ListaTiendasUI';
+import type { TonoChip } from './listaTiendas';
 
 type Pesable = Exclude<ClaseUnidad, 'agregado'>;
 const NOMBRE_KPI: Record<Pesable, string> = { pallet: 'Pallets', bulto: 'Bultos', contenedor: 'Cont.', chocolate: 'Choc.' };
@@ -126,12 +128,14 @@ export function BotonHerramienta({ children, onClick, title, activo }: { childre
 }
 
 /** La fila de una tienda en el resumen. Toca para desplegar sus unidades. */
-export function FilaResumenTienda({ cod, nombre, sub, totales, terminada, abierta, seleccion, juntado, onToggle, children }: {
+export function FilaResumenTienda({ cod, nombre, sub, totales, terminada, chip, abierta, seleccion, juntado, onToggle, children }: {
   cod: string;
   nombre: string;
   sub?: string;
   totales: TotalesResumen;
   terminada: boolean;
+  /** El estado en palabras (`chipResumen`): «Por cerrar», «Faltan 2 CH». Sin él, «✓ Terminada» / «En curso». */
+  chip?: { texto: string; tono: TonoChip };
   abierta: boolean;
   /** Cuántas unidades están marcadas para exportar (solo Nacional). */
   seleccion?: { n: number; total: number };
@@ -153,9 +157,13 @@ export function FilaResumenTienda({ cod, nombre, sub, totales, terminada, abiert
           {sub && <span className="block text-apoyo text-text-sub truncate">{sub}</span>}
         </span>
         <span className="flex items-center gap-1.5">
-          <span className={`text-rotulo font-bold uppercase px-2 py-0.5 rounded-full whitespace-nowrap ${terminada ? 'text-est-ok bg-est-ok-suave' : 'text-navy bg-navy/[0.08]'}`}>
-            {terminada ? '✓ Terminada' : 'En curso'}
-          </span>
+          {chip ? (
+            <span className={`text-rotulo font-bold uppercase px-2 py-0.5 rounded-full whitespace-nowrap ${TONO_CHIP[chip.tono]}`}>{chip.texto}</span>
+          ) : (
+            <span className={`text-rotulo font-bold uppercase px-2 py-0.5 rounded-full whitespace-nowrap ${terminada ? 'text-est-ok bg-est-ok-suave' : 'text-navy bg-navy/[0.08]'}`}>
+              {terminada ? '✓ Terminada' : 'En curso'}
+            </span>
+          )}
           <ChevronDown size={18} aria-hidden="true" className={`text-text-sub transition-transform ${abierta ? 'rotate-180' : ''}`} />
         </span>
         <span className="col-span-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-apoyo text-text-sub">
@@ -169,6 +177,30 @@ export function FilaResumenTienda({ cod, nombre, sub, totales, terminada, abiert
         </span>
       </button>
       {abierta && children}
+    </div>
+  );
+}
+
+/**
+ * «Antes de registrar»: tres líneas con ✓ o ! justo sobre el botón Registrar, en los dos espejos.
+ * Ver `chequeoAntesDeRegistrar`. El diálogo de confirmación sigue: esto solo lo deja a la vista.
+ */
+export function AntesDeRegistrar({ puntos }: { puntos: PuntoChequeo[] }) {
+  if (!puntos.length) return null;
+  const todo = puntos.every(p => p.ok);
+  return (
+    <div className="px-3.5 pt-2.5 pb-1 flex flex-col gap-1">
+      <span className="font-barlow-condensed text-rotulo font-bold uppercase text-text-sub">
+        {todo ? 'Listo para registrar' : 'Antes de registrar'}
+      </span>
+      <ul className="m-0 p-0 list-none flex flex-col gap-0.5">
+        {puntos.map(p => (
+          <li key={p.texto} className={`flex items-start gap-1.5 text-apoyo leading-snug ${p.ok ? 'text-text-sub' : 'text-text font-semibold'}`}>
+            <span aria-hidden="true" className={`w-4 flex-shrink-0 text-center font-bold ${p.ok ? 'text-est-ok' : 'text-est-aviso'}`}>{p.ok ? '✓' : '!'}</span>
+            <span className="min-w-0">{p.texto}</span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
