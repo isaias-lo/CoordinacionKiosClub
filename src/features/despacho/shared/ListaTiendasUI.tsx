@@ -32,7 +32,7 @@ import { useDiasConPendientes, BotonArmado, AvisoDiasAnteriores } from './Elegir
 import { usePesadoSinRegistrar, AvisoPesadoSinRegistrar, PildoraRegistro, type BodegaRegistro } from './AvisoPesadoSinRegistrar';
 import { StoreProgressBar } from './StoreProgressBar';
 import type { ViendoInfo } from './usePresenciaTienda';
-import { chipFila, textoUnidadesDelDia, TITULO_GRUPO, type EstadoLista, type Faltantes, type FiltroLista, type ResumenDia, type TonoChip } from './listaTiendas';
+import { chipFila, textoUnidadesDelDia, TITULO_GRUPO, type EstadoLista, type Faltantes, type TonoChip } from './listaTiendas';
 import { agregadosBaldosa, ariaBaldosa, detalleBaldosa, pctAnillo, pctOdoo } from './baldosaTienda';
 import { textoJuntadoTienda, type JuntadoTienda } from './juntados';
 import { textoCamion, type CargaCamion } from './cargaEnCamion';
@@ -321,64 +321,6 @@ export function BaldosaAgregar({ onClick }: { onClick: () => void }) {
 }
 
 /**
- * «1 de 16 listas», una barra con los cuatro estados y, debajo, los estados con su nombre y su
- * conteo, que son también los filtros: tocarlo deja solo esas tiendas, tocarlo de nuevo vuelve a
- * todas.
- *
- * Antes eran tres píldoras en la misma línea, «● 0 · ● 6 cargando · ○ 10», dos sin palabra: había
- * que saber de memoria qué era cada punto (17 dic). Ahora cada una dice lo que cuenta, y la barra
- * deja ver de un vistazo cuánto del día está cerrado, por cerrar y a medias.
- */
-export function BarraDelDia({ resumen, filtro, onFiltro }: {
-  resumen: ResumenDia; filtro: FiltroLista; onFiltro: (f: FiltroLista) => void;
-}) {
-  if (resumen.total === 0) return null;
-  const estados: { id: EstadoLista; n: number; punto: string; barra: string; uno: string; varios: string }[] = [
-    { id: 'lista',     n: resumen.lista,     punto: 'bg-est-ok',    barra: 'bg-est-ok',    uno: 'lista',       varios: 'listas' },
-    { id: 'cerrar',    n: resumen.cerrar,    punto: 'bg-est-aviso', barra: 'bg-est-aviso', uno: 'por cerrar',  varios: 'por cerrar' },
-    { id: 'curso',     n: resumen.curso,     punto: 'bg-navy',      barra: 'bg-navy',      uno: 'pesando',     varios: 'pesando' },
-    { id: 'pendiente', n: resumen.pendiente, punto: 'bg-card border-[1.5px] border-text-sub', barra: '', uno: 'sin empezar', varios: 'sin empezar' },
-  ];
-  return (
-    <div className="px-3.5 pt-2 pb-0.5 flex flex-col gap-1.5">
-      <div className="flex items-baseline justify-between gap-2">
-        <span role="img" className="flex items-baseline gap-1.5 tabular-nums whitespace-nowrap" aria-label={`${resumen.lista} de ${resumen.total} tiendas listas`}>
-          <span className="font-barlow-condensed text-cifra font-extrabold text-text leading-none">{resumen.lista} de {resumen.total}</span>
-          <span className="text-cuerpo font-semibold text-text">{resumen.total === 1 ? 'lista' : 'listas'}</span>
-        </span>
-      </div>
-      {/* La barra: un tramo por estado, del ancho de sus tiendas. Lo sin empezar es el fondo. */}
-      <div aria-hidden="true" className="flex h-2 rounded-full overflow-hidden gap-0.5 bg-bg-3">
-        {estados.filter(e => e.barra && e.n > 0).map(e => (
-          <span key={e.id} className={e.barra} style={{ width: `${(e.n / resumen.total) * 100}%` }} />
-        ))}
-      </div>
-      <span className="flex flex-wrap items-center gap-x-1" role="group" aria-label="Filtrar tiendas de hoy">
-        {/* Un estado sin tiendas no se muestra (salvo el filtro puesto): a primera hora eran tres
-            píldoras en cero que empujaban la lista hacia abajo. */}
-        {estados.filter(e => e.n > 0 || filtro === e.id).map(e => {
-          const on = filtro === e.id;
-          const nombre = e.n === 1 ? e.uno : e.varios;
-          return (
-            // 44 px de alto para el dedo; la píldora visible es la de adentro.
-            <button key={e.id} type="button" aria-pressed={on} disabled={!on && e.n === 0}
-              onClick={() => onFiltro(on ? 'todas' : e.id)}
-              aria-label={on ? `Mostrando solo ${nombre} (${e.n}). Tocar para ver todas` : `Mostrar solo ${nombre} (${e.n})`}
-              className="min-h-[44px] flex items-center cursor-pointer disabled:cursor-default group">
-              <span className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-apoyo font-semibold tabular-nums whitespace-nowrap group-disabled:opacity-50 ${
-                on ? 'bg-navy text-white border-navy' : 'bg-card text-text-2 border-border'}`}>
-                <i className={`w-2.5 h-2.5 rounded-full ${e.punto} ${on ? 'ring-1 ring-white' : ''}`} aria-hidden="true" />
-                {e.n} {nombre}
-              </span>
-            </button>
-          );
-        })}
-      </span>
-    </div>
-  );
-}
-
-/**
  * El título de un grupo dentro del mosaico de «Hoy»: «Por cerrar · todo pesado, falta marcarla
  * lista». Ocupa la fila entera de la grilla. Ver `gruposHoy`.
  */
@@ -492,8 +434,7 @@ export interface AccionPie {
  */
 export function PieLista({ resumen, acciones, arriba }: {
   resumen: { texto: string; onClick: () => void }; acciones: AccionPie[];
-  /** Lo que va encima de los botones: la `BarraDelDia`. Isaias (18 dic) la pidió abajo, justo
-   *  sobre «Resumen del día», para que la lista de tiendas empiece arriba y se vea más pantalla. */
+  /** Lo que va encima de los botones (hoy nada: la barra «X de N listas» se quitó el 18 dic). */
   arriba?: ReactNode;
 }) {
   const [menu, setMenu] = useState(false);
@@ -539,6 +480,31 @@ export function PieLista({ resumen, acciones, arriba }: {
         </button>
       ))}
     </div>
+    </div>
+  );
+}
+
+/**
+ * «Subir guías» en escritorio: una línea discreta que también recibe PDFs soltados encima. Antes
+ * era un botón azul a todo el ancho que dominaba la columna, aunque se usa una o dos veces al día
+ * (diagnóstico 17 dic). Bajo 1024 px sigue en el menú ⋯ del pie. Nacional y RM/Costa la comparten.
+ */
+export function ZonaGuias({ cargando, onElegir, onSoltar }: {
+  cargando: boolean; onElegir: () => void; onSoltar: (files: FileList) => void;
+}) {
+  const [encima, setEncima] = useState(false);
+  return (
+    <div className="hidden lg:flex px-3 py-1 bg-bg border-b border-border flex-shrink-0">
+      <button type="button" onClick={() => !cargando && onElegir()} disabled={cargando}
+        onDragOver={e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy'; setEncima(true); } }}
+        onDragLeave={e => { e.stopPropagation(); setEncima(false); }}
+        onDrop={e => { e.preventDefault(); e.stopPropagation(); setEncima(false); if (!cargando && e.dataTransfer.files.length) onSoltar(e.dataTransfer.files); }}
+        className={`flex-1 min-h-[36px] flex items-center justify-center gap-1.5 rounded-btn border border-dashed text-apoyo font-semibold cursor-pointer transition-colors disabled:opacity-60 ${
+          encima ? 'border-navy bg-navy/[0.08] text-navy' : 'border-border-2 text-text-sub hover:text-navy hover:border-navy'}`}>
+        {cargando
+          ? <><span className="w-3 h-3 border-2 border-navy/30 border-t-navy rounded-full animate-spin" aria-hidden="true" />Procesando guías…</>
+          : encima ? '↓ Suelta las guías' : <><b className="font-bold">Subir guías</b><span>· PDF, o suéltalas aquí</span></>}
+      </button>
     </div>
   );
 }
