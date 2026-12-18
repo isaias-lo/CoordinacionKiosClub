@@ -44,7 +44,7 @@ import { AhoraUnidad, ChipUnificado, ChipSumados, CabeceraTienda, ColaPendientes
 import { indicesABorrar } from '@/features/despacho/shared/borrarVarios';
 import { confirmarCambioGuardado, confirmarEliminarVarios, confirmarQuitarSinGuardar, PEDIDO_SIN_PESAR, PEDIDO_REABRIR_TIENDA, pedidoPesoRaro } from '@/features/despacho/shared/confirmarGuardado';
 import { confirmar } from '@/features/despacho/shared/confirmar';
-import { FilaTienda, BarraDelDia, UnidadesDelDia, FechasBodega, RotuloLista, RotuloGrupo, PieLista, BaldosaAgregar, GRILLA_MOSAICO } from '@/features/despacho/shared/ListaTiendasUI';
+import { FilaTienda, BarraDelDia, UnidadesDelDia, FechasBodega, RotuloLista, RotuloGrupo, PieLista, BaldosaAgregar, ZonaGuias, GRILLA_MOSAICO } from '@/features/despacho/shared/ListaTiendasUI';
 import { usePlegarCabecera } from '@/features/despacho/shared/usePlegarCabecera';
 import { avisoAntesDeRegistrar } from '@/features/despacho/shared/resumenDia';
 import { useAvisoNuevasTrasTerminar } from '@/features/despacho/shared/avisoNuevasTrasTerminar';
@@ -404,7 +404,6 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
   const [confirmRemoveName, setConfirmRemoveName]  = useState<string | null>(null);
   const [addDropActive,     setAddDropActive]      = useState(false);
   const [removeDropActive,  setRemoveDropActive]   = useState(false);
-  const [multiDragOver,     setMultiDragOver]      = useState(false);
   const [presets,           setPresets]            = useState<Record<string, { pallets: number; bultos: number; contenedores: number; chocolates: number }>>({});
   // [P7] Versión del catálogo: se incrementa al hidratar tiendas de la BD (registro de módulo, no
   // reactivo por sí solo). `sinDatosSendu` son las que aparecen pero les falta data de envío.
@@ -2530,6 +2529,8 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
         subtitulo={`${tienda?.cod ? formatCod(tienda.cod) : ''}${tienda?.calle ? ` · ${tienda.calle} ${tienda.numero ?? ''}` : ''}`}
         avance={avance}
         faltan={textoFaltan(faltanDe({ name: selectedTienda }))}
+        // Volver a la lista, como en RM/Costa: antes en Nacional solo se salía arrastrando la hoja.
+        onVolver={isMobile ? () => dispatch({ type: 'SET_TIENDA', payload: null }) : undefined}
         // `piso` cuenta lo GUARDADO, igual que la fila de la lista, para que el chip no diga una
         // cosa afuera y otra adentro. Ver `topeTienda.ts`.
         piso={pisoOcupado(contarPorClase(dispatchData[selectedTienda] ?? [], i => claseNacional(i.pkg)))}
@@ -2857,21 +2858,9 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
           </EnCampana>
         )}
 
-        {/* Toolbar: Multi-PDF — desktop only */}
-        <div className="hidden lg:flex px-2 py-1.5 bg-bg border-b border-border flex-shrink-0 gap-1.5">
-          <input ref={multiFileRef} type="file" accept=".pdf" multiple className="hidden" onChange={e => e.target.files && handleMultiplePdfs(e.target.files)} />
-          <button
-            onClick={() => multiFileRef.current?.click()}
-            disabled={multiPdfLoading}
-            onDragOver={e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy'; setMultiDragOver(true); } }}
-            onDragLeave={e => { e.stopPropagation(); setMultiDragOver(false); }}
-            onDrop={e => { e.preventDefault(); e.stopPropagation(); setMultiDragOver(false); if (!multiPdfLoading && e.dataTransfer.files.length) handleMultiplePdfs(e.dataTransfer.files); }}
-            className={`flex-1 py-3 border-2 rounded-btn font-barlow-condensed text-[16px] font-extrabold tracking-wide cursor-pointer transition-all flex items-center justify-center gap-2 disabled:opacity-60 ${multiDragOver ? 'border-[#1E40AF] bg-[rgba(30,64,175,0.18)] text-[#1E40AF] scale-[1.02]' : 'border-[#1E40AF] bg-[rgba(30,64,175,0.06)] text-[#1E40AF] active:bg-[rgba(30,64,175,0.12)]'}`}>
-            {multiPdfLoading
-              ? <><div className="w-3 h-3 border-2 border-[#1E40AF]/30 border-t-[#1E40AF] rounded-full animate-spin" />Procesando…</>
-              : multiDragOver ? '↓ Suelta PDFs' : 'Subir guías'}
-          </button>
-        </div>
+        {/* Subir guías: línea discreta en escritorio; bajo 1024 px vive en el ⋯ del pie. */}
+        <input ref={multiFileRef} type="file" accept=".pdf" multiple className="hidden" onChange={e => e.target.files && handleMultiplePdfs(e.target.files)} />
+        <ZonaGuias cargando={multiPdfLoading} onElegir={() => multiFileRef.current?.click()} onSoltar={handleMultiplePdfs} />
 
         {/* Lista de tiendas: una fila por tienda. Ver `ListaTiendas.tsx`. */}
         <div ref={refLista} className="flex-1 overflow-y-auto bg-bg">
@@ -2886,7 +2875,6 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
               <RotuloLista derecha={editarHoy
                 ? <button type="button" onClick={() => setEditarHoy(false)} className="text-apoyo font-bold text-navy normal-case cursor-pointer">Listo</button>
                 : <span className="flex items-center gap-1.5">
-                    <span className="hidden lg:inline text-rotulo text-text-sub normal-case">arrastra aquí para agregar</span>
                     <UnidadesDelDia unidades={[{ letra: 'P', n: barraP }, { letra: 'B', n: barraB }, { letra: 'CH', n: barraCH }]} />
                     {/* Tiendas con todos sus movimientos de Odoo hechos, como antes en este rótulo. */}
                     <span className="text-rotulo font-bold text-text-sub">Odoo</span>

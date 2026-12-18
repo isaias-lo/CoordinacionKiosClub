@@ -60,7 +60,7 @@ import { UndoBar } from '../../shared/UndoBar';
 import { tipoCodeSantiago } from '../../shared/tipoCode';
 import { registrarTiendasSantiagoBD } from '../data/tiendasSantiago';
 import { sheetsSantiagoWrite } from '../utils/sheetsSantiago';
-import { FilaTienda, BarraDelDia, UnidadesDelDia, FechasBodega, RotuloLista, RotuloGrupo, PieLista, BaldosaAgregar, GRILLA_MOSAICO } from '@/features/despacho/shared/ListaTiendasUI';
+import { FilaTienda, BarraDelDia, UnidadesDelDia, FechasBodega, RotuloLista, RotuloGrupo, PieLista, BaldosaAgregar, ZonaGuias, GRILLA_MOSAICO } from '@/features/despacho/shared/ListaTiendasUI';
 import { usePlegarCabecera } from '@/features/despacho/shared/usePlegarCabecera';
 import { avanceFila, estadoLista, gruposHoy, nuevasTrasTerminar, resumenDia, filtroVigente, pasaFiltro, siguienteConFaltantes, textoFaltan, type EstadoLista, type Faltantes, type FiltroLista } from '@/features/despacho/shared/listaTiendas';
 import { RegistrarTiendaButton } from '@/features/despacho/shared/RegistrarTiendaButton';
@@ -613,7 +613,6 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
   /* Guías PDF (compartidas con EstadoPage) */
   const [guides,        setGuides]        = useState<Record<string, GuideEntry>>(loadGuides);
   const [guideUploading, setGuideUploading] = useState(false);
-  const [guideDragOver,  setGuideDragOver]  = useState(false);
   const guideFileRef = useRef<HTMLInputElement>(null);
   // Sync de guías cross-device (merge por-tienda tipo AppContext): `guidesRef` = copia siempre-actual
   // para el merge; `lastSyncedGuidesRef` = línea base (lo último empujado/adoptado) para saber qué
@@ -2552,7 +2551,9 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
             ? <button type="button" onClick={() => setEditarHoy(false)} className="text-apoyo font-bold text-navy normal-case cursor-pointer">Listo</button>
             : <span className="flex items-center gap-2">
                 <UnidadesDelDia unidades={[{ letra: 'P', n: barraP }, { letra: 'B', n: barraB }, { letra: 'CH', n: barraCH }]} />
-                {/* Tiendas con todos sus movimientos de Odoo hechos, por sección, como antes. */}
+                {/* Tiendas con todos sus movimientos de Odoo hechos, por sección, como antes. «Odoo»
+                    delante, como en Nacional: sin él, «RM 0/14» se leía como tiendas listas. */}
+                {rmProg.total + costaProg.total > 0 && <span className="text-rotulo font-bold text-text-sub">Odoo</span>}
                 {rmProg.total > 0 && (
                   <span className="flex items-center gap-1.5">
                     <span className="text-rotulo font-bold text-text-sub">RM</span>
@@ -3533,23 +3534,11 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
         </div>
         </div>
 
-        {/* ── Subir guías PDF de Santiago ── */}
-        <div className="hidden lg:flex px-2 py-1.5 bg-bg border-b border-border flex-shrink-0">
-          <input
-            ref={guideFileRef} type="file" accept=".pdf" multiple className="hidden"
-            onChange={e => e.target.files && handleGuideFiles(e.target.files)} />
-          <button
-            onClick={() => !guideUploading && guideFileRef.current?.click()}
-            disabled={guideUploading}
-            onDragOver={e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy'; setGuideDragOver(true); } }}
-            onDragLeave={e => { e.stopPropagation(); setGuideDragOver(false); }}
-            onDrop={e => { e.preventDefault(); e.stopPropagation(); setGuideDragOver(false); if (!guideUploading && e.dataTransfer.files.length) handleGuideFiles(e.dataTransfer.files); }}
-            className={`flex-1 py-3 border-2 rounded-btn font-barlow-condensed text-[16px] font-extrabold tracking-wide cursor-pointer transition-all flex items-center justify-center gap-2 disabled:opacity-60 ${guideDragOver ? 'border-[#1E40AF] bg-[rgba(30,64,175,0.18)] text-[#1E40AF] scale-[1.02]' : 'border-[#1E40AF] bg-[rgba(30,64,175,0.06)] text-[#1E40AF] active:bg-[rgba(30,64,175,0.12)]'}`}>
-            {guideUploading
-              ? <><div className="w-3 h-3 border-2 border-[#1E40AF]/30 border-t-[#1E40AF] rounded-full animate-spin" />Procesando…</>
-              : guideDragOver ? '↓ Suelta PDFs' : 'Subir guías'}
-          </button>
-        </div>
+        {/* Subir guías: línea discreta en escritorio; bajo 1024 px vive en el ⋯ del pie. */}
+        <input
+          ref={guideFileRef} type="file" accept=".pdf" multiple className="hidden"
+          onChange={e => e.target.files && handleGuideFiles(e.target.files)} />
+        <ZonaGuias cargando={guideUploading} onElegir={() => guideFileRef.current?.click()} onSoltar={handleGuideFiles} />
 
         {renderStoreGrid()}
         {renderStatsBar()}

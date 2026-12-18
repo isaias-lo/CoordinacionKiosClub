@@ -542,3 +542,28 @@ export function PieLista({ resumen, acciones, arriba }: {
     </div>
   );
 }
+
+/**
+ * «Subir guías» en escritorio: una línea discreta que también recibe PDFs soltados encima. Antes
+ * era un botón azul a todo el ancho que dominaba la columna, aunque se usa una o dos veces al día
+ * (diagnóstico 17 dic). Bajo 1024 px sigue en el menú ⋯ del pie. Nacional y RM/Costa la comparten.
+ */
+export function ZonaGuias({ cargando, onElegir, onSoltar }: {
+  cargando: boolean; onElegir: () => void; onSoltar: (files: FileList) => void;
+}) {
+  const [encima, setEncima] = useState(false);
+  return (
+    <div className="hidden lg:flex px-3 py-1 bg-bg border-b border-border flex-shrink-0">
+      <button type="button" onClick={() => !cargando && onElegir()} disabled={cargando}
+        onDragOver={e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy'; setEncima(true); } }}
+        onDragLeave={e => { e.stopPropagation(); setEncima(false); }}
+        onDrop={e => { e.preventDefault(); e.stopPropagation(); setEncima(false); if (!cargando && e.dataTransfer.files.length) onSoltar(e.dataTransfer.files); }}
+        className={`flex-1 min-h-[36px] flex items-center justify-center gap-1.5 rounded-btn border border-dashed text-apoyo font-semibold cursor-pointer transition-colors disabled:opacity-60 ${
+          encima ? 'border-navy bg-navy/[0.08] text-navy' : 'border-border-2 text-text-sub hover:text-navy hover:border-navy'}`}>
+        {cargando
+          ? <><span className="w-3 h-3 border-2 border-navy/30 border-t-navy rounded-full animate-spin" aria-hidden="true" />Procesando guías…</>
+          : encima ? '↓ Suelta las guías' : <><b className="font-bold">Subir guías</b><span>· PDF, o suéltalas aquí</span></>}
+      </button>
+    </div>
+  );
+}
