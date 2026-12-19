@@ -82,6 +82,18 @@
 .pk-editar-btns{display:flex;gap:8px}
 .pk-hecho{padding:8px 11px;border:1px solid #BBF7D0;background:#F0FDF4;border-radius:8px;font-size:12.5px;color:#14532D}
 .pk-apoyos-lista li:last-child{border-bottom:0}
+/* Agrupada por área (19/12/2026, mockup «Apoyos por área»). El encabezado de cada grupo no es una fila
+   de persona: no lleva la grilla de cinco columnas. «Sin área» va en ámbar, como su selector. */
+.pk-apoyos-lista li.pk-apoyos-grupo{display:flex;align-items:center;gap:8px;padding:7px 10px;background:#F2F4F7;border-bottom:1px solid #E4E7EC}
+.pk-apoyos-grupo .nom{font-size:11px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:#344054}
+.pk-apoyos-grupo .cuenta{font-size:11px;font-weight:700;color:#344054;background:#fff;border:1px solid #E4E7EC;border-radius:999px;padding:0 7px}
+.pk-apoyos-lista li.pk-apoyos-grupo.sin{background:#FFFBEB}
+.pk-apoyos-grupo.sin .nom,.pk-apoyos-grupo.sin .cuenta{color:#7A4A06}
+.pk-apoyos-grupo .pk-btn{padding:2px 8px;font-size:11.5px}
+.pk-apoyos-lista li.pk-apoyos-vacio{display:block;font-size:12.5px;color:#5F6B7D}
+.pk-apoyos-nueva{display:flex;flex-direction:column;gap:8px}
+.pk-apoyos-nueva label{font-size:11px;font-weight:700;letter-spacing:.06em;color:#5F6B7D}
+.pk-apoyos-nueva input{border:0;outline:none;background:transparent;font:inherit;font-size:13px;width:100%;color:inherit}
 .pk-apoyos-lista .quien{display:flex;flex-direction:column;min-width:0}
 .pk-apoyos-lista .quien b{font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pk-apoyos-lista .quien .pk-mono{font-size:10.5px;color:#5F6B7D;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

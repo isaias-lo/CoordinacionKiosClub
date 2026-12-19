@@ -181,7 +181,7 @@ export function VistaConfiguracion(p: Props) {
 
 /** Fuera de Picking no hay lista compartida: la pestaña se ve como antes del paso 2. */
 const SIN_LISTA: PersonasDisponibles = {
-  estado: 'error', personas: [], vinculos: [], lista: [],
+  estado: 'error', personas: [], vinculos: [], lista: [], areas: [], areasEditables: false,
   error: 'la lista de personas se carga dentro de Picking.', hacer: async () => 'Sin lista de personas.',
   renombrar: async () => ({ error: 'Sin lista de personas.', tarjetas: 0, pallets: 0 }),
   recargar: async () => {}, cargadaEn: null,
@@ -258,7 +258,9 @@ function Nombres(p: Props & { pa: PersonasDisponibles }) {
       </div>
     </div>
     {conUsan && (
-      <TarjetaApoyos lista={lista} vinculos={pa.vinculos}
+      <TarjetaApoyos lista={lista} vinculos={pa.vinculos} areas={pa.areas} areasEditables={pa.areasEditables}
+        onCrearArea={nombre => pa.hacer({ accion: 'crear_area', nombre })}
+        onQuitarArea={nombre => pa.hacer({ accion: 'quitar_area', nombre })}
         onAgregar={(nombre, area) => pa.hacer({ accion: 'agregar', nombre, area })}
         onArea={(id, area) => pa.hacer({ accion: 'area', id, area })}
         onQuitar={id => pa.hacer({ accion: 'quitar', id })}

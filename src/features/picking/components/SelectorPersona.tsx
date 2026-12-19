@@ -11,7 +11,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { usePersonasDisponibles } from '../ajustes/PersonasContext';
 import {
-  AREAS, claveDeNombre, esDuenoDe, filtrarPersonas, nombreEnEtiqueta, nombreLimpio, opcionesDeCuenta,
+  AREAS_SIN_TABLA, claveDeNombre, esDuenoDe, filtrarPersonas, nombreEnEtiqueta, nombreLimpio, opcionesDeCuenta,
   personaDeEtiqueta, validarPersonaNueva, type AreaApoyo, type Elegible,
 } from '../ajustes/personasPicking';
 import { todayISO } from '../picking-utils';
@@ -108,7 +108,7 @@ export function SelectorPersona({ cuenta, valor, onCambio, respaldo, grande = fa
       {abierto && (
         <div className="pk-sel-panel" role="dialog" aria-label={`Quién usó la cuenta ${cuenta}`}>
           {nueva ? (
-            <PersonaNueva texto={busca} lista={lista} onVolver={() => setNueva(false)}
+            <PersonaNueva texto={busca} lista={lista} areas={ctx?.areas} onVolver={() => setNueva(false)}
               onUsar={elegir}
               onAgregar={async (nombre, apoyo, area) => {
                 const e = await ctx.hacer({ accion: 'agregar', nombre, apoyo, area });
@@ -151,13 +151,15 @@ export function SelectorPersona({ cuenta, valor, onCambio, respaldo, grande = fa
  * Agregar a alguien ahí mismo. Antes revisa que no esté con otra grafía. Lo usa también el cuadro
  * «¿Quién lo hizo?» de la Planilla, con su propia nota al pie.
  */
-export function PersonaNueva({ texto, lista, onVolver, onUsar, onAgregar,
+export function PersonaNueva({ texto, lista, onVolver, onUsar, onAgregar, areas = AREAS_SIN_TABLA,
                                nota = 'Queda en Ajustes › Pickers y apoyos para la próxima vez.' }: {
   texto: string;
   lista: readonly Elegible[];
   onVolver: () => void;
   onUsar: (p: Elegible) => void;
   onAgregar: (nombre: string, apoyo: boolean, area: AreaApoyo | null) => Promise<string | null>;
+  /** Las áreas de la base (19/12/2026); sin la lista, las de siempre. */
+  areas?: readonly string[];
   /** Lo que se le dice debajo de los botones: dónde queda la persona nueva. */
   nota?: string;
 }) {
@@ -197,7 +199,7 @@ export function PersonaNueva({ texto, lista, onVolver, onUsar, onAgregar,
           <label htmlFor="sel-nuevo-area" className="pk-oculto">Área</label>
           <select id="sel-nuevo-area" className="pk-sel-busca" value={area} onChange={e => setArea(e.target.value as AreaApoyo | '')}>
             <option value="">Área (se puede completar después)</option>
-            {AREAS.map(a => <option key={a} value={a}>{a}</option>)}
+            {areas.map(a => <option key={a} value={a}>{a}</option>)}
           </select>
         </>
       )}

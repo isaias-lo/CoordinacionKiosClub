@@ -15,7 +15,7 @@
 // también cuando una acción falla: un «ya existe» es justamente la señal de una lista vieja.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { debeRecargar, type AreaApoyo, type PersonaPicking, type VinculoCuenta } from './personasPicking';
+import { AREAS_SIN_TABLA, debeRecargar, type AreaApoyo, type PersonaPicking, type VinculoCuenta } from './personasPicking';
 
 export type EstadoPersonas = 'cargando' | 'listo' | 'faltaSql' | 'error';
 
@@ -25,7 +25,9 @@ export type PedidoPersonas =
   | { accion: 'quitar'; id: number }
   | { accion: 'vincular'; cuenta: string; persona: string }
   | { accion: 'desvincular'; cuenta: string; persona: string }
-  | { accion: 'usar'; cuenta: string; persona: string; dia: string };
+  | { accion: 'usar'; cuenta: string; persona: string; dia: string }
+  | { accion: 'crear_area'; nombre: string }
+  | { accion: 'quitar_area'; nombre: string };
 
 /** Lo que devuelve corregir un nombre: el error, o cuántas tarjetas y pallets lo llevan (o se corrigieron). */
 export interface ResultadoRenombre {
@@ -38,6 +40,10 @@ export interface ListaPersonas {
   estado: EstadoPersonas;
   personas: PersonaPicking[];
   vinculos: VinculoCuenta[];
+  /** Las áreas de apoyo, en orden (`areas_apoyo`). Sin esa tabla, las de siempre. */
+  areas: string[];
+  /** `false` mientras no se corra el SQL de las áreas: no se pueden crear ni quitar. */
+  areasEditables: boolean;
   error: string | null;
   /** Manda una acción y recarga. Devuelve el motivo en palabras si falló, o `null`. */
   hacer: (pedido: PedidoPersonas) => Promise<string | null>;
@@ -54,6 +60,8 @@ export function usePersonasPicking(): ListaPersonas {
   const [estado, setEstado] = useState<EstadoPersonas>('cargando');
   const [personas, setPersonas] = useState<PersonaPicking[]>([]);
   const [vinculos, setVinculos] = useState<VinculoCuenta[]>([]);
+  const [areas, setAreas] = useState<string[]>([...AREAS_SIN_TABLA]);
+  const [areasEditables, setAreasEditables] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [cargadaEn, setCargadaEn] = useState<number | null>(null);
   const ultimoPedido = useRef(0);
@@ -66,11 +74,15 @@ export function usePersonasPicking(): ListaPersonas {
     const pedido = (async () => { try {
       const r = await fetch('/api/pickers-personas', { cache: 'no-store' });
       const d = await r.json() as { personas?: PersonaPicking[]; vinculos?: VinculoCuenta[];
+                                    areas?: string[]; areasEditables?: boolean;
                                     faltaSql?: boolean; error?: string };
       if (d.faltaSql) { setEstado('faltaSql'); return; }
       if (!r.ok || d.error) throw new Error(d.error ?? `Error ${r.status}`);
       setPersonas(d.personas ?? []);
       setVinculos(d.vinculos ?? []);
+      // Un servidor anterior al 19/12/2026 no manda áreas: quedan las de siempre.
+      setAreas(d.areas?.length ? d.areas : [...AREAS_SIN_TABLA]);
+      setAreasEditables(!!d.areasEditables);
       setError(null);
       setCargadaEn(Date.now());
       setEstado('listo');
@@ -150,5 +162,5 @@ export function usePersonasPicking(): ListaPersonas {
     }
   }, [cargar]);
 
-  return { estado, personas, vinculos, error, hacer, renombrar, recargar, cargadaEn };
+  return { estado, personas, vinculos, areas, areasEditables, error, hacer, renombrar, recargar, cargadaEn };
 }
