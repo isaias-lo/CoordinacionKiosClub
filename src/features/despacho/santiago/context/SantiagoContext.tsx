@@ -242,6 +242,9 @@ interface SantiagoContextValue {
    *  peso ya había llegado por el canal de picking_pallets (~600ms) pero el ítem "guardado" podía
    *  demorar minutos. Quien selecciona la tienda llama esto para no depender de esa carrera. */
   catchUp: () => void;
+  /** Ver el mismo campo en AppContext.tsx: hasta que no se baja el estado del día, lo que hay es el
+   *  arranque de localStorage y no se publican conteos con él (`shared/conteosDeBodega.ts`). */
+  hidratado: boolean;
 }
 
 const SantiagoContext = createContext<SantiagoContextValue | null>(null);
@@ -276,6 +279,7 @@ export function SantiagoProvider({ children }: { children: ReactNode }) {
   const debounceRef     = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isPushingRef    = useRef(false); // true while the async Supabase upsert is in-flight
   const isInitializedRef = useRef(false);
+  const [hidratado, setHidratado] = useState(false); // ver `hidratado` en SantiagoContextValue
   const clearedAtRef         = useRef<number>(0); // timestamp of last intentional RESET push
   const lastPushTimestampRef = useRef<number>(0); // pushedAt value included in last push payload
   const lastServerStampRef   = useRef<number>(0); // [C3/RC-6] updated_at (reloj SERVIDOR) del último push/adopción
@@ -299,6 +303,7 @@ export function SantiagoProvider({ children }: { children: ReactNode }) {
   // Load + subscribe + poll (Realtime fires instantly; poll is the guaranteed fallback)
   useEffect(() => {
     isInitializedRef.current = false;
+    setHidratado(false);
     if (!userId) return;
 
     const normalize = (s: SyncableState): SyncableState => ({
@@ -388,6 +393,9 @@ export function SantiagoProvider({ children }: { children: ReactNode }) {
     fetchSessionStateMeta('santiago', todayKey)
       .then((m) => {
         isInitializedRef.current = true;
+        // Se marca al final de la vuelta en todos los caminos; React junta los dos cambios de
+        // estado, así que el primer render hidratado ya trae el LOAD_STATE de abajo.
+        setHidratado(true);
         if (!m?.state) return;
         // Reject data without an explicit sessionDate or from a different calendar day
         const remoteSessionDate = (m.state as { sessionDate?: string }).sessionDate;
@@ -406,7 +414,7 @@ export function SantiagoProvider({ children }: { children: ReactNode }) {
           : s.items;
         dispatch({ type: 'LOAD_STATE', payload: { ...s, items } });
       })
-      .catch(() => { isInitializedRef.current = true; });
+      .catch(() => { isInitializedRef.current = true; setHidratado(true); });
 
     // Realtime subscription (instant when WebSocket works). Track connection health so the
     // polling fallback below only runs when Realtime is down — otherwise we'd re-download the
@@ -562,7 +570,7 @@ export function SantiagoProvider({ children }: { children: ReactNode }) {
   const catchUp = useCallback(() => catchUpRef.current(), []);
 
   return (
-    <SantiagoContext.Provider value={{ state, dispatch, flushPending, canalSano, catchUp }}>
+    <SantiagoContext.Provider value={{ state, dispatch, flushPending, canalSano, catchUp, hidratado }}>
       {children}
     </SantiagoContext.Provider>
   );

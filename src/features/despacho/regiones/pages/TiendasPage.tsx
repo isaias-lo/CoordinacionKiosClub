@@ -88,6 +88,7 @@ import { CampoPesoPallet } from '../../shared/CampoPesoPallet';
 import { nombreContenido, contenidoRegiones, CONTENIDO_CHOCOLATE, tipoDesdePicking, tipoQueManda, unirTipos } from '@/features/despacho/shared/contenidoCarga';
 import { SelectorTipoCarga } from '@/features/despacho/shared/SelectorTipoCarga';
 import { numeroParaUnidadNueva, numerarPorClase, contarPorClase, etiquetaCard, claseNacional, ordenNacional, renumerarOrdenNacional, bultosNacional } from '@/features/despacho/shared/numeroCard';
+import { conteosNacional } from '@/features/despacho/shared/conteosDeBodega';
 import { leerPeso, limpiarTecleo, avisoDePeso, pesoFueraDeRango } from '@/features/despacho/shared/pesoIngresado';
 import { remapSlots, etiquetaSuma } from '@/features/despacho/shared/deshacerSuma';
 import { recrearSlotConNumero } from '@/features/despacho/shared/recrearSlot';
@@ -343,7 +344,7 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
   const verCruce = veElCruce(profile?.role);
   const cruceDelDia = useCruceDelDia(fechaChile(), verCruce);
   const registroTiendas = useRegistroDeTiendas(fechaChile());
-  const { state, dispatch, showToast, flushPending, canalSano, catchUp } = useApp();
+  const { state, dispatch, showToast, flushPending, canalSano, catchUp, hidratado } = useApp();
 
   /**
    * Registra UNA tienda, sin cerrar el dia. Espejo exacto del de RM/Costa.
@@ -580,21 +581,15 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const counts: Record<string, { p: number; b: number; c: number; ch: number }> = {};
-    // [P5] Tiendas que ESTE cliente tiene en pantalla (con o sin carga): acota el borrado de
-    // `despacho_sesion` a su propio universo, para no borrar las cargadas por otra persona.
-    const conocidas: string[] = [];
-    Object.entries(dispatchData).forEach(([name, items]) => {
-      const tienda = TIENDAS[name];
-      if (!tienda) return;
-      conocidas.push(tienda.cod);
-      if (!items.length) return;
-      const p  = items.filter(i => i.pkg === 'pallet').length;
-      const b  = bultosNacional(items);   // los agregados viajan como bulto — ver numeroCard
-      const c  = items.filter(i => i.pkg === 'contenedor').length;
-      const ch = items.filter(i => i.pkg === 'chocolate').length;
-      if (p > 0 || b > 0 || c > 0 || ch > 0) counts[tienda.cod] = { p, b, c, ch };
-    });
+    // Hasta que no se baja el estado del día, `dispatchData` es el arranque de localStorage, que
+    // puede tener horas: publicarlo hacía caer a 0 o 1 los pallets de las tiendas en el Enrutador
+    // cada vez que alguien abría Bodega (19/12/2026). Ver `shared/conteosDeBodega.ts`.
+    // [P5] `conocidas` = tiendas que ESTE cliente tiene en pantalla (con o sin carga): acota el
+    // borrado de `despacho_sesion` a su propio universo, para no borrar las de otra persona.
+    // Los agregados viajan como bulto — ver numeroCard.
+    const publicar = conteosNacional({ hidratado, dispatch: dispatchData, codDe: n => TIENDAS[n]?.cod, bultos: bultosNacional });
+    if (!publicar) return;
+    const { counts, conocidas } = publicar;
     // EL DÍA DE LA SESIÓN, no el de hoy. Esta pantalla cargó el estado de ese día y muestra sus
     // tiendas: lo que haya acá le pertenece. Una pestaña abierta desde el viernes escribía la
     // carga del viernes con la fecha de hoy — 19 pallets y 6 bultos fantasma en el Manual del
@@ -603,7 +598,7 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
     // `_localDate` es la constante de MÓDULO (línea 116): se fija al cargar la página.
     localStorage.setItem('regionesCounts', JSON.stringify({ date: _localDate, counts }));
     pushCounts('regiones', counts, conocidas, _localDate).catch(() => {});
-  }, [dispatchData]);
+  }, [dispatchData, hidratado]);
 
   /* Mantiene formRows al día mientras la tienda ya está abierta (todo lo que NO es "reconstruir
      desde cero al entrar", que hace el useLayoutEffect de arriba). Antes eran tres useEffect
