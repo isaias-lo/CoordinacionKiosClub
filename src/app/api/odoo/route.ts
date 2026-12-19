@@ -249,7 +249,8 @@ async function _fetchDayPickings(
   if (_pickingTypeIds.length > 0) {
     domain.push(['picking_type_id', 'in', _pickingTypeIds]);
   } else {
-    domain.push(['origin', 'ilike', 'Abastecimiento']);
+    // Sin los ids del tipo, por el texto: también las «Urgencia» (ver `categoriaDeOrigin`).
+    domain.push('|', ['origin', 'ilike', 'Abastecimiento'], ['origin', 'ilike', 'Urgencia']);
   }
 
   const allPickings = (await odooRpc(url, {

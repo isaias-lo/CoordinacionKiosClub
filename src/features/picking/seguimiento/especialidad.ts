@@ -35,9 +35,10 @@
 // «Solicitud de tienda» son abastecimiento normal de seco con el origen escrito a mano, y son
 // 179 movimientos del mes. Mandarlos a un cuarto grupo «otro» los sacaría de la vista de todos.
 
+import { categoriaDeOrigin } from '@/features/despacho/shared/aperturaOdoo';
+
 export type Especialidad = 'seco' | 'chocolates' | 'congelados';
 
-const CATEGORIA = /Abastecimiento\s+(?:Apertura\s+)?(Comida|Aseo|Hogar|Chocolates?|Congelados)/i;
 
 export const ESPECIALIDADES: readonly Especialidad[] = ['seco', 'chocolates', 'congelados'];
 
@@ -48,7 +49,10 @@ export const NOMBRE_ESPECIALIDAD: Record<Especialidad, string> = {
 
 /** La especialidad de un movimiento. Lo que no calza es seco — ver la cabecera. */
 export function especialidadDeOrigin(origin: string | null | undefined): Especialidad {
-  const c = CATEGORIA.exec(String(origin ?? ''))?.[1] ?? '';
+  // La regla de `categoriaDeOrigin`, no una copia: acá había otra igual, y cuando apareció
+  // «Urgencia Chocolates» (19/12/2026) habría quedado en seco mientras la Planilla la ponía en
+  // Chocolates.
+  const c = categoriaDeOrigin(origin) ?? '';
   if (/^Chocolate/i.test(c)) return 'chocolates';
   if (/^Congelados/i.test(c)) return 'congelados';
   return 'seco';

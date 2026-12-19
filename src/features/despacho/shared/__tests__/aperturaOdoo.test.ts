@@ -171,3 +171,23 @@ describe('desgloseEnPalabras', () => {
     expect(desgloseEnPalabras(dias[0])).toBe('1 Comida');
   });
 });
+
+describe('categoriaDeOrigin: las «Urgencia» (19/12/2026)', () => {
+  it('lee la sección de una urgencia igual que la de un abastecimiento', () => {
+    expect(categoriaDeOrigin('Urgencia Comida - 20CTC 19/12/2026')).toBe('Comida');
+    expect(categoriaDeOrigin('Urgencia Hogar - 01TPS 19/12/2026')).toBe('Hogar');
+    expect(categoriaDeOrigin('Urgencia Aseo - 01TPS 19/12/2026')).toBe('Aseo');
+    expect(categoriaDeOrigin('Urgencia Chocolates - 29CFL 19/12/2026')).toBe('Chocolates');
+    expect(categoriaDeOrigin('Urgencia Congelados - 58TAM 19/12/2026')).toBe('Congelados');
+  });
+
+  it('una urgencia que no dice la sección sigue sin sección, como la «emergencia Black»', () => {
+    expect(categoriaDeOrigin('Urgencia 16PQA 19/12/2026')).toBeNull();
+    expect(categoriaDeOrigin('Abastecimiento de emergencia Black 16PQA 29/11/2026')).toBeNull();
+  });
+
+  it('lo de siempre no cambia', () => {
+    expect(categoriaDeOrigin('Abastecimiento Comida 27MCH 03/11/2026')).toBe('Comida');
+    expect(categoriaDeOrigin('Abastecimiento Apertura Aseo 62PLD 30/10/2026')).toBe('Aseo');
+  });
+});

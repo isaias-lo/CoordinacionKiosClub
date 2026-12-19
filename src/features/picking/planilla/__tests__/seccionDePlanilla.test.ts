@@ -56,3 +56,16 @@ describe('seccionDePlanilla: lo que no tiene celda', () => {
     expect(seccionDePlanilla('')).toBeNull();
   });
 });
+
+describe('seccionDePlanilla: las «Urgencia» (19/12/2026)', () => {
+  it('una urgencia tiene celda en su sección, como un abastecimiento', () => {
+    expect(seccionDePlanilla('Urgencia Aseo - 01TPS 19/12/2026')).toBe('Aseo');
+    expect(seccionDePlanilla('Urgencia Chocolates - 01TPS 19/12/2026')).toBe('Chocolates');
+  });
+  it('la de Congelados no: tiene su pestaña', () => {
+    expect(seccionDePlanilla('Urgencia Congelados - 58TAM 19/12/2026')).toBeNull();
+  });
+  it('su auditoría tampoco', () => {
+    expect(seccionDePlanilla('AUDITORIA Urgencia Comida - 20CTC 19/12/2026')).toBeNull();
+  });
+});

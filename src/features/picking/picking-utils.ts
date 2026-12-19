@@ -254,9 +254,9 @@ export function isAbastecimientoOp(origin: string): boolean {
   return categoriaDeOrigin(origin) !== null;
 }
 
-/** True si un picking es de Abastecimiento Congelados. */
+/** True si un picking es de Abastecimiento Congelados (o una Urgencia de Congelados, ver `categoriaDeOrigin`). */
 export function esOpCongelados(origin: string): boolean {
-  return origin.includes('Abastecimiento Congelados');
+  return origin.includes('Abastecimiento Congelados') || /^\s*Urgencia\s+Congelados\b/i.test(origin);
 }
 
 /**

@@ -188,3 +188,11 @@ describe('extrasDesdeOdoo: el nombre de la cuenta', () => {
     expect(de(r, '27MCH')[0]).toMatchObject({ picker: 'Isaac Henriquez', cuenta: 'Isaac Henriquez' });
   });
 });
+
+describe('extrasDesdeOdoo: las «Urgencia» (19/12/2026)', () => {
+  it('una urgencia de una tienda del día no es un extra: va en su celda, no como «Solicitud»', () => {
+    const r = correr([mov('Urgencia Comida - 27MCH 13/11/2026', { toLocation: '27MCH/Entrada' })]);
+    expect(de(r, '27MCH')).toEqual([]);
+    expect(r.fueraDelDia).toEqual([]);
+  });
+});

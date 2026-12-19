@@ -68,7 +68,8 @@ export function tipoDeOrigen(origen?: string | null): TipoCruce | null {
   // Anclar al principio cubre esto y cualquier otro prefijo que aparezca mañana. El descarte de
   // AUDITORIA de arriba queda igual: es redundante con el ancla, pero documenta un incidente
   // medido y no cuesta nada.
-  const m = /^\s*abastecimiento\s+(comida|aseo|hogar|chocolates?)\b/i.exec(texto);
+  // «Urgencia Comida - 20CTC 19/12/2026» es un abastecimiento más (19/12/2026); también anclada.
+  const m = /^\s*(?:abastecimiento|urgencia)\s+(comida|aseo|hogar|chocolates?)\b/i.exec(texto);
   if (!m) return null;
   return m[1].toLowerCase().replace(/s$/, '') as TipoCruce;
 }

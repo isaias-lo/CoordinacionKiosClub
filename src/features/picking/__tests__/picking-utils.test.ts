@@ -14,6 +14,8 @@ import {
   parseOrigin,
   getStoreName,
   getStoreGroup,
+  esOpCongelados,
+  computeOdooProgress,
 } from '../picking-utils';
 
 describe('isPickeableState — qué cuenta para el semáforo de tienda', () => {
@@ -376,5 +378,25 @@ describe('getStoreGroup', () => {
   it('returns "region" when sources includes "regiones"', () => {
     const result = getStoreGroup({ cod: 'UNKNOWN', name: 'X', sources: ['regiones'] });
     expect(result).toBe('region');
+  });
+});
+
+describe('las «Urgencia» en Picking y en el avance de Bodega (19/12/2026)', () => {
+  it('Picking las muestra, con su sección, su tienda y su fecha', () => {
+    const origin = 'Urgencia Comida - 20CTC 19/12/2026';
+    expect(isAbastecimientoOp(origin)).toBe(true);
+    expect(parseOrigin(origin)).toEqual({ categories: ['Comida'], storeCode: '20CTC', originDate: '19/12/2026' });
+  });
+  it('la de Congelados cuenta como congelados; las demás no', () => {
+    expect(esOpCongelados('Urgencia Congelados - 58TAM 19/12/2026')).toBe(true);
+    expect(esOpCongelados('Urgencia Comida - 20CTC 19/12/2026')).toBe(false);
+    expect(esOpCongelados('Abastecimiento Congelados 58TAM 19/12/2026')).toBe(true);
+  });
+  it('el avance de la tienda las cuenta', () => {
+    const avance = computeOdooProgress([
+      { origin: 'Abastecimiento Comida 20CTC 19/12/2026', state: 'done', toLocation: '20CTC/Entrada' },
+      { origin: 'Urgencia Hogar - 20CTC 19/12/2026', state: 'assigned', toLocation: '20CTC/Entrada' },
+    ]);
+    expect(avance['20CTC']).toEqual({ total: 2, done: 1, congTotal: 0, congDone: 0 });
   });
 });
