@@ -3,9 +3,10 @@ import { supabaseServer } from '@/lib/supabaseServer';
 import { verifyActor } from '@/lib/apiAuth';
 import { claveDeCuenta } from '@/features/picking/seguimiento/nombreDeCuenta';
 import {
-  AREAS, claveDeNombre, elegibles, esDuenoDe, etiquetaRenombrada, palabraParaBuscar, patronDePalabra,
-  validarPersonaNueva, validarRenombre, type AreaApoyo, type PersonaPicking,
+  AREAS_SIN_TABLA, claveDeNombre, elegibles, esDuenoDe, etiquetaRenombrada, palabraParaBuscar, patronDePalabra,
+  validarPersonaNueva, validarRenombre, type PersonaPicking,
 } from '@/features/picking/ajustes/personasPicking';
+import { ordenarAreas, siguienteOrden, validarAreaNueva, type FilaArea } from '@/features/picking/ajustes/areasApoyo';
 
 // Ajustes › Pickers y apoyos: las personas sin cuenta propia (apoyos de otras áreas) y quién más usa
 // cada cuenta además de su dueño. Las reglas viven en `ajustes/personasPicking.ts`, que también usa
@@ -16,11 +17,26 @@ import {
 
 const UNAUTH = () => NextResponse.json({ error: 'No autorizado' }, { status: 401 });
 
+type Sb = ReturnType<typeof supabaseServer>;
+
 /** Postgres responde 42P01 cuando la tabla no existe: el SQL todavía no se corrió. */
 const TABLA_NO_EXISTE = '42P01';
 const FALTA_SQL = { faltaSql: true, archivo: 'sql/2026-12-02_pickers_y_apoyos.sql' };
 
-const esArea = (a: unknown): a is AreaApoyo => typeof a === 'string' && (AREAS as readonly string[]).includes(a);
+/** El SQL de las áreas (19/12/2026). Sin él la lista es la de siempre y no se pueden crear áreas. */
+const FALTA_SQL_AREAS = 'Falta correr sql/2026-12-19_areas_apoyo.sql para crear o quitar áreas.';
+
+/**
+ * Las áreas de la base, en orden. Sin la tabla `areas_apoyo` —el SQL de las áreas todavía no se
+ * corrió— son las de siempre y no se pueden crear: la regla vieja de la base rechazaría cualquier otra.
+ */
+async function areasActuales(sb: Sb): Promise<{ lista: string[]; filas: FilaArea[]; tabla: boolean; error?: string }> {
+  const r = await sb.from('areas_apoyo').select('nombre, orden');
+  if (r.error?.code === TABLA_NO_EXISTE) return { lista: [...AREAS_SIN_TABLA], filas: [], tabla: false };
+  if (r.error) return { lista: [], filas: [], tabla: true, error: r.error.message };
+  const filas = (r.data ?? []) as FilaArea[];
+  return { lista: ordenarAreas(filas), filas, tabla: true };
+}
 
 export async function GET(request: NextRequest) {
   if (!await verifyActor(request)) return UNAUTH();
@@ -34,8 +50,13 @@ export async function GET(request: NextRequest) {
   if (vinculos.error?.code === TABLA_NO_EXISTE) return NextResponse.json(FALTA_SQL);
   if (vinculos.error) return NextResponse.json({ error: vinculos.error.message }, { status: 500 });
 
+  const areas = await areasActuales(sb);
+  if (areas.error) return NextResponse.json({ error: areas.error }, { status: 500 });
+
   return NextResponse.json({
     personas: personas.data ?? [],
+    areas: areas.lista,
+    areasEditables: areas.tabla,
     vinculos: (vinculos.data ?? []).map(v => ({
       cuenta: v.cuenta, persona: v.persona, origen: v.origen, ultimoUso: v.ultimo_uso })),
   });
@@ -48,9 +69,9 @@ type Pedido =
   | { accion: 'vincular'; cuenta: string; persona: string }
   | { accion: 'desvincular'; cuenta: string; persona: string }
   | { accion: 'usar'; cuenta: string; persona: string; dia: string }
-  | { accion: 'renombrar'; id: number; nombre?: string; simular?: boolean };
-
-type Sb = ReturnType<typeof supabaseServer>;
+  | { accion: 'renombrar'; id: number; nombre?: string; simular?: boolean }
+  | { accion: 'crear_area'; nombre: string }
+  | { accion: 'quitar_area'; nombre: string };
 
 /**
  * Las etiquetas ya anotadas con el nombre de esta persona —en las tarjetas de Picking y en los
@@ -112,7 +133,11 @@ export async function POST(request: NextRequest) {
     // Desde Ajustes se agregan apoyos; desde el selector de Picking, también alguien del equipo.
     const apoyo = body.apoyo ?? true;
     const area = apoyo ? body.area ?? null : null;
-    if (area !== null && !esArea(area)) return NextResponse.json({ error: 'Área desconocida' }, { status: 400 });
+    if (area !== null) {
+      const areas = await areasActuales(sb);
+      if (areas.error) return NextResponse.json({ error: areas.error }, { status: 500 });
+      if (!areas.lista.includes(area)) return NextResponse.json({ error: 'Área desconocida' }, { status: 400 });
+    }
     // La misma validación que la pantalla, contra los dueños y las personas ACTIVAS.
     const [duenos, todas] = await Promise.all([
       sb.from('picker_canonical_names').select('key, display_name'),
@@ -148,9 +173,47 @@ export async function POST(request: NextRequest) {
   }
 
   if (body.accion === 'area') {
-    if (body.area !== null && !esArea(body.area)) return NextResponse.json({ error: 'Área desconocida' }, { status: 400 });
+    if (body.area !== null) {
+      const areas = await areasActuales(sb);
+      if (areas.error) return NextResponse.json({ error: areas.error }, { status: 500 });
+      if (!areas.lista.includes(body.area)) return NextResponse.json({ error: 'Área desconocida' }, { status: 400 });
+    }
     const { error } = await sb.from('personas_picking')
       .update({ area: body.area, updated_at: ahora }).eq('id', body.id);
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ ok: true });
+  }
+
+  if (body.accion === 'crear_area') {
+    // Mockup aprobado el 19/12/2026: el área se crea desde el selector, y una casi igual a otra no.
+    const areas = await areasActuales(sb);
+    if (areas.error) return NextResponse.json({ error: areas.error }, { status: 500 });
+    if (!areas.tabla) return NextResponse.json({ error: FALTA_SQL_AREAS }, { status: 409 });
+    const v = validarAreaNueva(body.nombre ?? '', areas.lista);
+    if (!v.ok) return NextResponse.json({ error: v.motivo }, { status: 409 });
+    const { error } = await sb.from('areas_apoyo')
+      .insert({ nombre: v.nombre, orden: siguienteOrden(areas.filas), creado_por: actor.name });
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ ok: true, area: v.nombre });
+  }
+
+  if (body.accion === 'quitar_area') {
+    // Solo vacía: un área con gente se queda, y hay que moverla antes. A los dados de baja que la
+    // tenían se les deja sin área, que es lo que la base exige para borrarla.
+    const areas = await areasActuales(sb);
+    if (areas.error) return NextResponse.json({ error: areas.error }, { status: 500 });
+    if (!areas.tabla) return NextResponse.json({ error: FALTA_SQL_AREAS }, { status: 409 });
+    if (!areas.lista.includes(body.nombre)) return NextResponse.json({ error: 'Área desconocida' }, { status: 400 });
+    const usan = await sb.from('personas_picking').select('id', { count: 'exact', head: true })
+      .eq('area', body.nombre).eq('activo', true);
+    if (usan.error) return NextResponse.json({ error: usan.error.message }, { status: 500 });
+    if ((usan.count ?? 0) > 0) {
+      return NextResponse.json({ error: `Tiene ${usan.count} persona(s): muévelas a otra área antes de quitarla.` }, { status: 409 });
+    }
+    const soltar = await sb.from('personas_picking').update({ area: null, updated_at: ahora })
+      .eq('area', body.nombre).eq('activo', false);
+    if (soltar.error) return NextResponse.json({ error: soltar.error.message }, { status: 500 });
+    const { error } = await sb.from('areas_apoyo').delete().eq('nombre', body.nombre);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     return NextResponse.json({ ok: true });
   }

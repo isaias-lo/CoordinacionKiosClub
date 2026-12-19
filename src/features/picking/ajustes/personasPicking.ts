@@ -24,8 +24,18 @@
 
 import { claveDeCuenta } from '../seguimiento/nombreDeCuenta';
 
-export const AREAS = ['Web', 'Etiquetado', 'Inventario', 'Control interno', 'Otra'] as const;
-export type AreaApoyo = typeof AREAS[number];
+/**
+ * Las áreas con que nació la lista (02/12/2026). Hasta correr `sql/2026-12-19_areas_apoyo.sql`, la
+ * regla de la base (`personas_picking_area_check`) solo acepta estas: es la lista que se ofrece
+ * mientras la tabla `areas_apoyo` no exista.
+ */
+export const AREAS_SIN_TABLA = ['Web', 'Etiquetado', 'Inventario', 'Control interno', 'Otra'] as const;
+
+/** Las que trae la tabla `areas_apoyo` al crearse: las de antes y Movimiento interno (19/12/2026). */
+export const AREAS_BASE = ['Web', 'Etiquetado', 'Inventario', 'Control interno', 'Movimiento interno', 'Otra'] as const;
+
+/** Un área de apoyo. Desde el 19/12/2026 se pueden crear en Ajustes, así que es texto. Ver `areasApoyo.ts`. */
+export type AreaApoyo = string;
 
 /** Una fila de `personas_picking`. */
 export interface PersonaPicking {
@@ -66,8 +76,12 @@ export function claveDeNombre(nombre: string): string {
     .toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
-/** Las palabras que se escriben a mano junto al nombre y no son parte de él: «apoyo» y el área. */
-const MARCAS = new Set(['apoyo', ...AREAS.flatMap(a => claveDeNombre(a).split(' '))]);
+/**
+ * Las palabras que se escriben a mano junto al nombre y no son parte de él: «apoyo» y el área. Salen
+ * de las áreas BASE y no de las que se creen después: esta función no tiene la lista de la base, y
+ * un área nueva escrita junto a un nombre solo deja de sacarse, no rompe nada.
+ */
+const MARCAS = new Set(['apoyo', ...AREAS_BASE.flatMap(a => claveDeNombre(a).split(' '))]);
 const PUNTUACION = /[()[\]{}.,;:/\\_-]+/g;
 
 /** Las palabras de un nombre escrito a mano, sin marcas ni puntuación, con su grafía original. */

@@ -190,7 +190,7 @@ export function CuadroQuienLoHizo({ pedido, otrasTiendas, tandas = SIN_TANDAS, o
         </div>
 
         {nueva ? (
-          <PersonaNueva texto={busca} lista={lista}
+          <PersonaNueva texto={busca} lista={lista} areas={ctx?.areas}
             nota={`Queda en Ajustes y como persona de la cuenta ${cuenta}: la próxima vez aparece arriba.`}
             onVolver={() => setNueva(false)}
             onUsar={p => { setElegida(p); setNueva(false); }}
