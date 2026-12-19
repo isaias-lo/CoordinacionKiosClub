@@ -46,3 +46,11 @@ describe('especialidadDeOrigin', () => {
     expect(ESPECIALIDADES).toHaveLength(3);
   });
 });
+
+describe('especialidadDeOrigin: las «Urgencia» (19/12/2026)', () => {
+  it('la de Chocolates suma en Chocolates y la de Congelados en Congelados', () => {
+    expect(especialidadDeOrigin('Urgencia Chocolates - 29CFL 19/12/2026')).toBe('chocolates');
+    expect(especialidadDeOrigin('Urgencia Congelados - 58TAM 19/12/2026')).toBe('congelados');
+    expect(especialidadDeOrigin('Urgencia Hogar - 01TPS 19/12/2026')).toBe('seco');
+  });
+});

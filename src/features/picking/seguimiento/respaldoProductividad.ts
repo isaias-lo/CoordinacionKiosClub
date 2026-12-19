@@ -52,6 +52,7 @@ export function tipoDeOrigen(origen: string): string {
   if (/solicitud/i.test(o)) return 'Solicitud';
   if (/Abastecimiento\s+Apertura/i.test(o)) return 'Apertura';
   if (/^\s*Abastecimiento/i.test(o)) return 'Abastecimiento';
+  if (/^\s*Urgencia/i.test(o)) return 'Urgencia';
   return 'Otro';
 }
 

@@ -232,3 +232,13 @@ describe('aunSinDar: lo que sigue a nombre de quien lo creó', () => {
     expect(m).toMatchObject({ picker: 'Cristobal Labra', cuenta: 'Pickers 15', asignadoEn: '2026-12-02 18:02:00' });
   });
 });
+
+describe('movimientosDesdeOdoo: las «Urgencia» (19/12/2026)', () => {
+  it('una urgencia entra en la celda de su sección, con la tienda del destino', () => {
+    const [m] = movimientosDesdeOdoo([crudo({
+      ref: '99REC/DT/164786', origin: 'Urgencia Hogar - 01TPS 19/12/2026', toLocation: '01TPS/Entrada',
+    })], NOMBRES, dias());
+    expect(m.cod).toBe('01TPS');
+    expect(m.seccion).toBe('Hogar');
+  });
+});

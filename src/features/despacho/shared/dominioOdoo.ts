@@ -41,10 +41,14 @@ export const TIPO_DESPACHO_A_TIENDAS = 'Despacho Tiendas';
  * `picking_type_id.code = 'outgoing'` NO sirve: devuelve cero. En este Odoo el despacho del CD a
  * la tienda está tipado como movimiento interno, porque las dos bodegas son de la misma empresa.
  */
-export function dominioDespachosDelDia(fechaISO: string): (string | number)[][] {
+export function dominioDespachosDelDia(fechaISO: string): (string | (string | number)[])[] {
   return [
     ['picking_type_id.name', '=', TIPO_DESPACHO_A_TIENDAS],
+    // Las «Urgencia» (19/12/2026) son despachos del CD como cualquier abastecimiento: sus pallets
+    // se pesan y se registran. Sin ellas el cruce marcaba ese peso como sobrante de Bodega.
+    '|',
     ['origin', 'like', 'Abastecimiento'],
+    ['origin', 'like', 'Urgencia'],
     ['date_done', '>=', `${fechaISO} 00:00:00`],
     ['date_done', '<=', `${fechaISO} 23:59:59`],
     ['state', '=', 'done'],

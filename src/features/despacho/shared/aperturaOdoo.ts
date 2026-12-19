@@ -82,9 +82,18 @@ export function esAuditoria(origin: string | null | undefined): boolean {
  * Existe porque el mapa de Picking busca `'Abastecimiento Comida'` con las dos palabras PEGADAS, y
  * una apertura dice `'Abastecimiento Apertura Comida'`: con «Apertura» en medio no coincidía
  * ninguna, así que los 16 movimientos de 62PLD salían sin categoría.
+ *
+ * ── «URGENCIA» VALE LO MISMO QUE «ABASTECIMIENTO» (19/12/2026) ────────────────────────────────
+ *
+ * Ese día Abastecimiento creó 59 movimientos «Urgencia Comida - 20CTC 19/12/2026»: 15 tiendas por
+ * Comida, Hogar, Aseo y Chocolates, del mismo tipo «Despacho Tiendas», en tandas y con picker. Sin
+ * «Abastecimiento» en el origen no tenían sección: Picking no los mostraba, la Planilla les ponía
+ * «Solicitud» (o nada, si no tenían tanda) y no iban a olas. El coordinador decidió tratarlos como
+ * un abastecimiento más. Esta es la regla que leen la Planilla, olas, Picking, el avance de Bodega,
+ * las auditorías y Estadísticas: por eso se cambia acá y no en cada uno.
  */
 export function categoriaDeOrigin(origin: string | null | undefined): string | null {
-  const m = /Abastecimiento\s+(?:Apertura\s+)?(Comida|Aseo|Hogar|Chocolates?|Congelados)/i
+  const m = /(?:Abastecimiento|Urgencia)\s+(?:Apertura\s+)?(Comida|Aseo|Hogar|Chocolates?|Congelados)/i
     .exec(String(origin ?? ''));
   if (!m) return null;
   const cruda = m[1].toLowerCase();

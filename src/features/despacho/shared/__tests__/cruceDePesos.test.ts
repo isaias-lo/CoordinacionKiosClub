@@ -15,6 +15,14 @@ describe('tipoDeOrigen — el tipo lo declara Odoo', () => {
     expect(tipoDeOrigen('Abastecimiento Chocolates 31TLC 29/09/2026')).toBe('chocolate');
   });
 
+  it('una «Urgencia» es un abastecimiento más (19/12/2026)', () => {
+    expect(tipoDeOrigen('Urgencia Comida - 20CTC 19/12/2026')).toBe('comida');
+    expect(tipoDeOrigen('Urgencia Chocolates - 01TPS 19/12/2026')).toBe('chocolate');
+    // Anclada igual que «Abastecimiento»: un traslado interno que la nombre no entra.
+    expect(tipoDeOrigen('Guía Urgencia Hogar 19/12/2026')).toBeNull();
+    expect(tipoDeOrigen('AUDITORIA Urgencia Aseo - 01TPS 19/12/2026')).toBeNull();
+  });
+
   it('tolera el PUNTO FINAL, que existe en los datos reales', () => {
     expect(tipoDeOrigen('Abastecimiento Comida 56EGN 28/09/2026.')).toBe('comida');
   });

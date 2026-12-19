@@ -197,3 +197,10 @@ describe('lo que se dice al terminar', () => {
     expect(columnasFaltantes(e)).toEqual(['Tipo']);
   });
 });
+
+describe('tipoDeOrigen: las «Urgencia» (19/12/2026)', () => {
+  it('el respaldo dice que fue una urgencia', () => {
+    expect(tipoDeOrigen('Urgencia Comida - 20CTC 19/12/2026')).toBe('Urgencia');
+    expect(tipoDeOrigen('Abastecimiento Comida 20CTC 18/12/2026')).toBe('Abastecimiento');
+  });
+});

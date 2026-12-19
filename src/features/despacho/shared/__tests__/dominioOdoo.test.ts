@@ -38,8 +38,15 @@ describe('el cruce solo mira lo que el CD despachó a una tienda', () => {
     expect(d).toContainEqual(['date_done', '<=', '2026-09-28 23:59:59']);
   });
 
-  it('cinco condiciones, ni una más', () => {
-    expect(dominio).toHaveLength(5);
+  it('también trae las «Urgencia» (19/12/2026): el «o» abarca solo los dos orígenes', () => {
+    // En Odoo el '|' toma las DOS condiciones que le siguen. Si se corriera de lugar, el «o»
+    // abarcaría el tipo o la fecha y volverían los traslados entre tiendas.
+    const i = dominio.indexOf('|');
+    expect(dominio.slice(i, i + 3)).toEqual(['|', ['origin', 'like', 'Abastecimiento'], ['origin', 'like', 'Urgencia']]);
+  });
+
+  it('seis condiciones y el «o» de las urgencias, ni una más', () => {
+    expect(dominio).toHaveLength(7);
   });
 
   it('el nombre del tipo va en una constante, no suelto en el dominio', () => {
