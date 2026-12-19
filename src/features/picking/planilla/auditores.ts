@@ -45,6 +45,7 @@
 
 import { esAuditoria } from '@/features/despacho/shared/aperturaOdoo';
 import { categoriaDeOrigin } from '@/features/despacho/shared/aperturaOdoo';
+import { tipoDeMovimiento, type TipoMovimiento } from './tipoMovimiento';
 import { resolveStoreCode } from '@/features/picking/picking-utils';
 import { SECCIONES, type SeccionPlanilla } from './armarPlanilla';
 import type { MovimientoOdoo } from './desdeOdoo';
@@ -75,6 +76,9 @@ export interface AuditorCelda {
   corregido?: boolean;
   /** Con `corregido`, el nombre que decía Odoo antes de corregir (el dueño de la cuenta). */
   nombreOdoo?: string;
+  /** De qué tipo es lo auditado: «AUDITORIA Urgencia …» va en la fila de urgencia de la tienda.
+   *  Ver `tipoMovimiento.ts`. */
+  tipo?: TipoMovimiento;
 }
 
 /** La llave de una celda de la planilla. */
@@ -156,12 +160,15 @@ export function auditoresPorCelda(
     // 18/11 en 62PLD Comida, con 37 y 31 líneas—. Es una sola persona y va una sola vez, con el
     // lapso de las dos juntas: desde la primera asignación hasta la última validación, o en curso
     // mientras una siga abierta.
-    const ya = lista.find(a => a.cuenta === cuenta);
+    // Por cuenta Y tipo: la misma persona auditando la urgencia y el abastecimiento de la misma
+    // celda son dos filas de la hoja, no una.
+    const tipo = tipoDeMovimiento(m.origin);
+    const ya = lista.find(a => a.cuenta === cuenta && (a.tipo ?? 'Abastecimiento') === tipo);
     if (!ya) {
       // `||` y no `??`: una cuenta que está en la tabla SIN nombre —Mario Patiño, el 11/12/2026— trae
       // un texto vacío, que no es `null`, y el auditor salía en blanco.
       lista.push({ nombre: nombres[cuenta] || cuenta, cuenta, hora: horaDe(m.validadoEn),
-                   asignadoEn: m.asignadoEn ?? null, validadoEn: m.validadoEn ?? null });
+                   asignadoEn: m.asignadoEn ?? null, validadoEn: m.validadoEn ?? null, tipo });
     } else {
       ya.asignadoEn = primera(ya.asignadoEn ?? null, m.asignadoEn ?? null);
       ya.validadoEn = ya.validadoEn && m.validadoEn ? ultima(ya.validadoEn, m.validadoEn) : null;

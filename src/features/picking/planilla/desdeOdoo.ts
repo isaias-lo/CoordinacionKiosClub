@@ -30,6 +30,7 @@ import { buscadorDeNombres, personaDeCuenta } from '@/features/picking/seguimien
 import type { MovimientoPlanilla, SeccionPlanilla } from './armarPlanilla';
 import { indiceRegistros, resolverOrigen } from './backorders';
 import { seccionDePlanilla } from './seccionDePlanilla';
+import { tipoDeMovimiento } from './tipoMovimiento';
 import { movimientoDeApertura } from '@/features/despacho/shared/aperturaEnEtiqueta';
 
 /** Un movimiento tal como lo devuelve la acción `planilla_dia`. */
@@ -138,6 +139,8 @@ export function movimientosDesdeOdoo(
       backorderDe: resolverOrigen(m.backorderDe, indice) ?? undefined,
       tanda: m.tanda?.trim() || undefined,
       aperturaTexto: movimientoDeApertura(m.origin)?.texto,
+      // En qué fila de la tienda va: la de urgencia o la de abastecimiento (19/12/2026).
+      tipo: tipoDeMovimiento(m.origin),
     });
   }
   return out;

@@ -242,3 +242,13 @@ describe('movimientosDesdeOdoo: las «Urgencia» (19/12/2026)', () => {
     expect(m.seccion).toBe('Hogar');
   });
 });
+
+describe('movimientosDesdeOdoo: el tipo de cada movimiento (19/12/2026)', () => {
+  it('urgencia, apertura o abastecimiento, por su origen', () => {
+    const movs = movimientosDesdeOdoo([
+      crudo({ ref: '1', origin: 'Urgencia Comida - 27MCH 03/11/2026' }),
+      crudo({ ref: '2', origin: 'Abastecimiento Comida 27MCH 03/11/2026' }),
+    ], NOMBRES, dias());
+    expect(movs.map(m => m.tipo)).toEqual(['Urgencia', 'Abastecimiento']);
+  });
+});

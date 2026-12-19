@@ -191,10 +191,11 @@ describe('hoja de Chocolates', () => {
     expect(html).not.toContain('size: letter landscape');
   });
 
-  it('las columnas: #, Tienda, Zona, Registros, Picker, Auditor y Peso (kg)', () => {
+  it('las columnas: #, Tienda, Zona, Tipo, Registros, Picker, Auditor y Peso (kg)', () => {
     const cab = html.slice(html.indexOf('<thead>'), html.indexOf('</thead>'));
     const rotulos = [...cab.matchAll(/<th[^>]*>([^<]*)<\/th>/g)].map(m => m[1]);
-    expect(rotulos).toEqual(['#', 'Tienda', 'Zona', 'Registros', 'Picker', 'Auditor', 'Peso (kg)']);
+    // Tipo, al lado de la zona, desde el 19/12/2026 (urgencias).
+    expect(rotulos).toEqual(['#', 'Tienda', 'Zona', 'Tipo', 'Registros', 'Picker', 'Auditor', 'Peso (kg)']);
   });
 
   it('cada fila trae sus registros, el picker entero, el auditor y la casilla del peso en blanco', () => {
@@ -214,7 +215,7 @@ describe('hoja de Chocolates', () => {
   });
 
   it('el total es el de Chocolates y deja su peso en blanco para escribirlo', () => {
-    expect(html).toMatch(/TOTAL<\/td><td><\/td>\s*<td class="der">62<\/td>/);
+    expect(html).toMatch(/TOTAL<\/td><td><\/td><td><\/td>\s*<td class="der">62<\/td>/);
     expect(html).toContain('2 tiendas · 62 registros');
   });
 
@@ -226,11 +227,11 @@ describe('hoja de Chocolates', () => {
   });
 
   it('Picker y Auditor miden lo que el nombre más largo, no el resto de la hoja', () => {
-    // «Valentina Conejera» es lo más largo: 18 letras → 111 px. # 26 + Tienda 50 + Zona 64 + Registros 62
-    // + Peso 76 + 2 × 111 = 500.
+    // «Valentina Conejera» es lo más largo: 18 letras → 111 px. # 26 + Tienda 50 + Zona 64 + Tipo 80
+    // + Registros 62 + Peso 76 + 2 × 111 = 580.
     expect(html).toContain('<th style="width:111px">Picker</th>');
     expect(html).toContain('<th class="aud" style="width:111px">Auditor</th>');
-    expect(html).toContain('<table class="choc" style="width:500px">');
+    expect(html).toContain('<table class="choc" style="width:580px">');
   });
 
   it('un día sin chocolates imprime la hoja diciendo por qué está vacía', () => {
@@ -297,9 +298,10 @@ describe('la columna Zona, para cuando la hoja sale en blanco y negro', () => {
   });
 
   it('el total deja vacía la celda de la zona en las dos hojas', () => {
+    // Y la del tipo: dos celdas vacías antes del primer total.
     expect(htmlPlanilla(p, '2026-12-14', new Map()))
-      .toMatch(/<td style="font-size:8px;font-weight:800">TOTAL<\/td><td><\/td><td class="der">100<\/td>/);
-    expect(htmlChocolates(p, '2026-12-14', new Map())).toMatch(/TOTAL<\/td><td><\/td>\s*<td class="der">25<\/td>/);
+      .toMatch(/<td style="font-size:8px;font-weight:800">TOTAL<\/td><td><\/td><td><\/td><td class="der">100<\/td>/);
+    expect(htmlChocolates(p, '2026-12-14', new Map())).toMatch(/TOTAL<\/td><td><\/td><td><\/td>\s*<td class="der">25<\/td>/);
   });
 });
 
@@ -343,5 +345,58 @@ describe('htmlDetalle: sin firmas', () => {
     const html = htmlDetalle(movimientos, '2026-12-01');
     expect(html).not.toContain('Supervisor de Picking');
     expect(html).toContain('size: letter landscape');
+  });
+});
+
+describe('columna Tipo: urgencia y abastecimiento el mismo día (19/12/2026)', () => {
+  const p = armarPlanilla([
+    mov({ cod: '01TPS', registros: 134, picker: 'Marjorie Arriagada', tipo: 'Abastecimiento' }),
+    mov({ cod: '01TPS', registros: 40, picker: 'Marcelo Vergara', tipo: 'Urgencia' }),
+    mov({ cod: '02SCL', registros: 49, picker: 'Simon Sabathier', tipo: 'Urgencia' }),
+  ], [{ cod: '01TPS', zona: 'rm' }, { cod: '02SCL', zona: 'rm' }]);
+  const auds = new Map([['01TPS|Comida', [
+    { ...aud('Bryan Montecinos'), tipo: 'Urgencia' as const },
+    { ...aud('Mildred Rojas'), tipo: 'Abastecimiento' as const },
+  ]]]);
+  const html = htmlPlanilla(p, '2026-12-19', auds);
+  const filas = filasDeTienda(html);
+
+  it('la tienda repetida sale en dos filas seguidas, la urgencia primero', () => {
+    expect(filas).toHaveLength(3);
+    expect(filas[0]).toContain('01TPS');
+    expect(filas[0]).toContain('<td class="tipo urg">URGENCIA</td>');
+    expect(filas[1]).toContain('01TPS');
+    expect(filas[1]).toContain('<td class="tipo">Abastecimiento</td>');
+  });
+
+  it('cada fila con lo suyo: el picker y el auditor de su tipo', () => {
+    expect(filas[0]).toContain('Marcelo Vergara');
+    expect(filas[0]).toContain('Bryan Montecinos');
+    expect(filas[0]).not.toContain('Marjorie Arriagada');
+    expect(filas[1]).toContain('Marjorie Arriagada');
+    expect(filas[1]).toContain('Mildred Rojas');
+    expect(filas[1]).not.toContain('Bryan Montecinos');
+  });
+
+  it('las dos filas de la tienda llevan el mismo fondo; la tienda siguiente, la franja', () => {
+    expect(filas[0]).not.toContain('class="par"');
+    expect(filas[1]).not.toContain('class="par"');
+    expect(filas[2]).toContain('<tr class="par">');
+  });
+
+  it('el encabezado dice cuántas tiendas tienen urgencia, y la columna va al lado de la zona', () => {
+    expect(html).toContain('2 tiendas · 2 con carga · 2 con URGENCIA');
+    expect(html).toContain('<th style="width:64px">Zona</th><th style="width:80px">Tipo</th>');
+  });
+
+  it('un día sin urgencias no las nombra en el encabezado', () => {
+    expect(htmlPlanilla(planillaLunes, '2026-12-14', new Map())).not.toContain('con URGENCIA');
+  });
+
+  it('el detalle también dice el tipo de cada movimiento', () => {
+    const det = htmlDetalle([mov({ cod: '01TPS', tipo: 'Urgencia' }), mov({ cod: '02SCL' })], '2026-12-19');
+    expect(det).toContain('<th>Tienda</th><th>Tipo</th><th>Sección</th>');
+    expect(det).toContain('<td class="tipo urg">URGENCIA</td>');
+    expect(det).toContain('<td class="tipo">Abastecimiento</td>');
   });
 });
