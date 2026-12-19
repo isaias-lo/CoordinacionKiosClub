@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
-  calza, contarPorZona, describirFiltro, filtrarMovimientos, filtrarPlanilla,
-  FILTRO_VACIO, sinFiltro, sumaRegistros, type FiltroPlanilla,
+  calza, contarPorZona, describirFiltro, filtrarExtras, filtrarMovimientos, filtrarPlanilla,
+  FILTRO_VACIO, sinFiltro, sumaRegistros, tipoBuscado, type FiltroPlanilla,
 } from '../filtrarPlanilla';
+import type { ExtraPlanilla } from '../extrasPlanilla';
 import { armarPlanilla, type MovimientoPlanilla } from '../armarPlanilla';
 import { estadoPorCod } from '../estadoTienda';
 import type { ZonaPlanilla } from '../zonaPlanilla';
@@ -371,5 +372,105 @@ describe('el filtro por estado de la tienda', () => {
   it('el papel dice qué estados se eligieron', () => {
     expect(describirFiltro(f({ zonas: new Set(['norte'] as const), estados: new Set(['en-curso'] as const) })))
       .toContain('en curso');
+  });
+});
+
+// ── Buscar por TIPO (19/12/2026) ──────────────────────────────────────────────────────────────
+describe('tipoBuscado', () => {
+  it('reconoce cada tipo desde 4 letras, sin tildes ni mayúsculas, y en plural', () => {
+    expect(tipoBuscado('urge')).toEqual({ clase: 'movimiento', tipo: 'Urgencia' });
+    expect(tipoBuscado('URGENCIAS')).toEqual({ clase: 'movimiento', tipo: 'Urgencia' });
+    expect(tipoBuscado('abastecimiento')).toEqual({ clase: 'movimiento', tipo: 'Abastecimiento' });
+    expect(tipoBuscado('Apertura')).toEqual({ clase: 'movimiento', tipo: 'Apertura' });
+    expect(tipoBuscado('agregados')).toEqual({ clase: 'extra', tipo: 'Agregado' });
+    expect(tipoBuscado('solicitudes')).toEqual({ clase: 'extra', tipo: 'Solicitud' });
+    expect(tipoBuscado('cheaf')).toEqual({ clase: 'etiqueta', etiqueta: 'Cheaf' });
+  });
+  it('con menos de 4 letras, o algo que no es un tipo, sigue buscando tienda y picker', () => {
+    expect(tipoBuscado('sol')).toBeNull();
+    expect(tipoBuscado('Soledad')).toBeNull();
+    expect(tipoBuscado('38SP2')).toBeNull();
+    expect(tipoBuscado('marcelo')).toBeNull();
+  });
+});
+
+describe('filtrar la planilla por tipo', () => {
+  const p = armarPlanilla([
+    mov({ cod: '38SP2', seccion: 'Comida', registros: 40, tipo: 'Urgencia' }),
+    mov({ cod: '38SP2', seccion: 'Hogar', registros: 76, tipo: 'Abastecimiento' }),
+    mov({ cod: '75PUC', seccion: 'Hogar', registros: 50, tipo: 'Abastecimiento' }),
+    mov({ cod: '24SPP', seccion: 'Aseo', registros: 18, tipo: 'Urgencia' }),
+  ], TIENDAS);
+
+  it('«urgencia» deja solo las urgencias, y los totales son los de ellas', () => {
+    const r = filtrarPlanilla(p, f({ texto: 'urgencia' }));
+    expect(r.filas.map(x => x.cod)).toEqual(['24SPP', '38SP2']);
+    expect(r.filas[1].celdas.Hogar).toEqual([]);
+    expect(r.totales).toEqual({ Comida: 40, Aseo: 18, Hogar: 0, Chocolates: 0 });
+  });
+
+  it('«abastecimiento» deja los abastecimientos, también de la tienda que tuvo urgencia', () => {
+    const r = filtrarPlanilla(p, f({ texto: 'abastecimiento' }));
+    expect(r.filas.map(x => x.cod)).toEqual(['38SP2', '75PUC']);
+    expect(r.filas[0].celdas.Comida).toEqual([]);
+  });
+
+  it('junto con la zona: urgencias de la RM', () => {
+    const r = filtrarPlanilla(p, f({ texto: 'urgencia', zonas: new Set<ZonaPlanilla>(['rm']) }));
+    expect(r.filas.map(x => x.cod)).toEqual(['38SP2']);
+  });
+
+  const extra = (tipo: ExtraPlanilla['tipo'], etiqueta: string, origin: string) => ({ tipo, etiqueta, origin });
+  const extrasPorCod = new Map([
+    ['75PUC', [extra('Agregado', 'Cheaf', 'Agregado Cheaf 75PUC 19/12/2026')]],
+    ['24SPP', [extra('Solicitud', 'Solicitud de tienda', 'Solicitud de tienda 24SPP')]],
+  ]);
+
+  it('«agregado» deja las tiendas con agregados y esconde lo demás de la fila', () => {
+    const r = filtrarPlanilla(p, f({ texto: 'agregados' }), undefined, extrasPorCod);
+    expect(r.filas.map(x => x.cod)).toEqual(['75PUC']);
+    expect(r.filas[0].celdas.Hogar).toEqual([]);
+    expect(r.totales.Hogar).toBe(0);
+  });
+
+  it('«cheaf» encuentra los agregados de Cheaf; sin la lista de agregados no encuentra ninguno', () => {
+    expect(filtrarPlanilla(p, f({ texto: 'cheaf' }), undefined, extrasPorCod).filas.map(x => x.cod)).toEqual(['75PUC']);
+    expect(filtrarPlanilla(p, f({ texto: 'cheaf' })).filas).toEqual([]);
+  });
+
+  it('el detalle filtra sus movimientos por tipo; un tipo de agregado lo deja vacío', () => {
+    const movs = [mov({ cod: '38SP2', tipo: 'Urgencia' }), mov({ cod: '75PUC' })];
+    expect(filtrarMovimientos(movs, f({ texto: 'urgencias' }), ZONA_POR_COD).map(m => m.cod)).toEqual(['38SP2']);
+    expect(filtrarMovimientos(movs, f({ texto: 'abastecimiento' }), ZONA_POR_COD).map(m => m.cod)).toEqual(['75PUC']);
+    expect(filtrarMovimientos(movs, f({ texto: 'agregado' }), ZONA_POR_COD)).toEqual([]);
+  });
+
+  it('la hoja impresa dice el tipo', () => {
+    expect(describirFiltro(f({ texto: 'urgencia' }))).toBe('tipo Urgencia');
+    expect(describirFiltro(f({ texto: 'solicitudes' }))).toBe('tipo Solicitudes');
+    expect(describirFiltro(f({ texto: 'marcelo' }))).toBe('«marcelo»');
+  });
+});
+
+describe('filtrarExtras', () => {
+  const x = (tipo: ExtraPlanilla['tipo'], etiqueta: string, origin: string) =>
+    ({ ref: origin, cod: '75PUC', tipo, etiqueta, origin }) as unknown as ExtraPlanilla;
+  const e = {
+    porTienda: new Map([['75PUC', [x('Agregado', 'Cheaf', 'Agregado Cheaf'), x('Solicitud', 'Solicitud', 'Pedido')]]]),
+    fueraDelDia: [x('Abastecimiento', 'Comida', 'Urgencia Comida - 65POF 19/12/2026'), x('Agregado', 'Display', 'Agregado Display')],
+  };
+
+  it('sin tipo buscado, todo como estaba', () => {
+    expect(filtrarExtras(e, f({ texto: 'marcelo' }))).toBe(e);
+  });
+  it('con un tipo de agregado, solo esos', () => {
+    const r = filtrarExtras(e, f({ texto: 'agregado' }));
+    expect(r.porTienda.get('75PUC')?.map(y => y.etiqueta)).toEqual(['Cheaf']);
+    expect(r.fueraDelDia.map(y => y.etiqueta)).toEqual(['Display']);
+  });
+  it('con un tipo de movimiento, ningún agregado de la tienda; de las que no despachan, las de ese tipo', () => {
+    const r = filtrarExtras(e, f({ texto: 'urgencia' }));
+    expect(r.porTienda.size).toBe(0);
+    expect(r.fueraDelDia.map(y => y.origin)).toEqual(['Urgencia Comida - 65POF 19/12/2026']);
   });
 });
