@@ -5,13 +5,15 @@ import { Printer, RotateCcw, AlertTriangle, Package } from 'lucide-react';
 import { pesoTotalValido, avisoCantidad, cajasDelTipo, type TipoCaja, type PesoTotalGuardado } from '../pesoTotal';
 import { BarcodeCard } from '@/features/despacho/shared/BarcodeCard';
 import { aperturaDelPallet } from '@/features/despacho/shared/aperturaEnEtiqueta';
+import { urgenciaDelPallet } from '@/features/despacho/shared/urgenciaEnEtiqueta';
+import { tandasDelBatch } from '../planilla/nombrePorTanda';
 import { cajaDeLaEtiqueta } from '@/features/despacho/shared/cajaEnLaEtiqueta';
 import type { PickerGroup, PickingOperation, PalletSlot, PickerType, PrintRecord, SectionFilter } from '../picking-types';
 import { tiposDeUnidad, type ClaveUnidad } from '../tiposUnidad';
 import { mensajeReimpresion } from '../reimpresion';
 import { idsDeSeleccion } from '../seleccionImpresion';
 import { STATE_INFO, sanitizeForBarcode, buildCanonicalId, todayISO } from '../picking-utils';
-import { categoriasDeSlotsManual, categoriasDelPallet } from '../picking-secciones';
+import { categoriasDeSlotsManual, categoriasDelPallet, seccionDeSlot } from '../picking-secciones';
 import { fmtHoraChile } from '@/lib/fechaChile';
 import { PanelDetalle, type PanelDetalleProps } from './PanelDetalle';
 import { CuerpoTelefono } from './CuerpoTelefono';
@@ -608,6 +610,7 @@ export const PickerGroupCard = React.memo(function PickerGroupCard({
                           adelanto={!!adelanto} adelantoFecha={adelanto?.fecha_despacho ?? null}
                           aperturaDia={adelanto?.dia_movimientos ?? null}
                           apertura={aperturaDelPallet(group.operations, slot?.refs)}
+                          urgencia={urgenciaDelPallet(group.operations, { refs: slot?.refs, tandas: tandasDelBatch(slot?.batch), seccion: slot ? seccionDeSlot(slot) : null })}
                           caja={cajaDeLaEtiqueta(slotTipo, slot?.subtipo)}
                           compact
                         />

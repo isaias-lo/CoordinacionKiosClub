@@ -21,6 +21,7 @@ import { refreshCalendario, subscribeToCalendarChanges } from '@/features/despac
 import { fetchCalendarioCongelados, subscribeToCalendarioCongelados, type CalRecord } from '@/lib/calendarioCongeladosSync';
 import { LabelConfig, DEFAULT_LABEL_CONFIG, BarcodeCard } from '@/features/despacho/shared/BarcodeCard';
 import { aperturaDelPallet, type AperturaEtiqueta } from '@/features/despacho/shared/aperturaEnEtiqueta';
+import { urgenciaDelPallet, type UrgenciaEtiqueta } from '@/features/despacho/shared/urgenciaEnEtiqueta';
 import { zonaDeTienda, etiquetaTipoTienda } from '@/features/despacho/shared/zonaTienda';
 import { subtipoDeCaja, claveUnidad, partirClave, medidasDeCaja } from '@/features/despacho/shared/subtipoCaja';
 import { cajaDeLaEtiqueta, type CajaEtiqueta } from '@/features/despacho/shared/cajaEnLaEtiqueta';
@@ -1853,6 +1854,8 @@ export function PickingScreen() {
       // [APERTURA] el día de sus movimientos (tienda agregada) y cuáles lleva el pallet.
       aperturaDia: string | null;
       apertura: AperturaEtiqueta | null;
+      // [URGENCIA] si el pallet lleva movimientos «Urgencia …» (19/12/2026).
+      urgencia: UrgenciaEtiqueta | null;
     };
     const labels: LabelData[] = [];
     for (const cod of selectedCods) {
@@ -1953,6 +1956,8 @@ export function PickingScreen() {
             // la banda: este camino no le pasaba el día de la apertura.
             aperturaDia: aperturasPorCod.get(group.storeCod) ?? null,
             apertura: aperturaDelPallet(fullOps, slot.refs),
+            // Por SU tanda y su sección, no por los refs: esos son los de todo el grupo.
+            urgencia: urgenciaDelPallet(fullOps, { refs: slot.refs, tandas: suyas, seccion: seccionDeSlot(slot) }),
           });
         }
       }
