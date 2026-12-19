@@ -11,7 +11,6 @@
 // quería anticipar. Por eso el aviso se ancla al límite, no al promedio.
 
 import { MAX_ALTO_CM } from './palletLimits';
-import { partsOf, lineaTotal, type ManualLine } from './manualText';
 
 /** Desde acá se avisa: los últimos 15 cm antes del límite. */
 export const ALTO_AVISO_CM = MAX_ALTO_CM - 15;
@@ -163,31 +162,11 @@ export function etiquetaAviso(av: { cerca: number; excede: number }): string {
 }
 
 /**
- * El texto de "Copiar todo": las tiendas CON sus avisos de alto, el TOTAL y el pesaje por tipo.
- *
- * En #463 los avisos quedaban fuera del copiado para que el formato "COD: 2P" siguiera limpio. Se
- * pidió lo contrario: que lo copiado diga lo mismo que la pantalla. Así que se arma con las mismas
- * piezas (partsOf, lineaTotal, etiquetaAviso, lineasPesaje) y no puede diferir de lo que se ve.
+ * El texto de «Copiar todo» se arma desde el 19/12/2026 en `tiendasPorTipo.ts`
+ * (`textoTiendasPorTipo`), con estas mismas piezas —`partsOf`, `lineaTotal`, `etiquetaAviso`,
+ * `lineasPesaje`— y separado por tipo de movimiento. Sigue valiendo lo pedido en #463: lo copiado
+ * dice lo mismo que la pantalla.
  */
-export function textoManualParaCopiar(
-  lines: ManualLine[],
-  tot: { p: number; b: number; c: number; ch: number },
-  avisos: Record<string, { cerca: number; excede: number }>,
-  resumen: ResumenPesaje,
-  agregados: Record<string, { a: number; w: number }> = {},
-): string {
-  if (!lines.length) return '';
-  const tiendas = lines.map(l => {
-    const av = avisos[l.cod];
-    const ag = agregados[l.cod];
-    return `${l.cod}: ${partsOf(l.p, l.b, l.c, l.ch, ag?.a ?? 0, ag?.w ?? 0)}${av ? `  ${etiquetaAviso(av)}` : ''}`;
-  });
-  return [
-    ...tiendas, '',
-    lineaTotal(tot, lines.length, { a: resumen.a, w: resumen.w }),
-    ...lineasPesaje(resumen),
-  ].join('\n');
-}
 
 /**
  * Tiendas con pallets altos, y cuántos. Solo aparecen las que tienen alguno: el aviso vale

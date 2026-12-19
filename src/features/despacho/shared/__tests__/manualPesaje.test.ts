@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   ALTO_AVISO_CM, nivelAlto, resumenPesaje, avisosAltoPorTienda, textoResumenPesaje,
-  lineasPesaje, etiquetaAviso, textoManualParaCopiar, lineaAgregados, agregadosPorTienda,
+  lineasPesaje, etiquetaAviso, lineaAgregados, agregadosPorTienda,
 } from '../manualPesaje';
 import { MAX_ALTO_CM } from '../palletLimits';
 
@@ -160,31 +160,7 @@ describe('etiquetaAviso', () => {
   });
 });
 
-describe('textoManualParaCopiar — lo copiado dice lo mismo que la pantalla', () => {
-  const lines = [
-    { cod: '31TLC', p: 2, b: 3, c: 0, ch: 0 },
-    { cod: '38SP2', p: 2, b: 0, c: 0, ch: 0 },
-  ];
-  const tot = { p: 4, b: 3, c: 0, ch: 0 };
-  const r = resumenPesaje([s('31TLC', 'P', 100, 175), s('31TLC', 'P', 0), s('38SP2', 'B', 5)], new Set(['31TLC', '38SP2']));
-
-  it('lleva el aviso de alto al lado de la tienda que lo tiene', () => {
-    const t = textoManualParaCopiar(lines, tot, { '31TLC': { cerca: 1, excede: 0 } }, r);
-    expect(t.split('\n')[0]).toBe('31TLC: 2P - 3B  ⚠ 1 alto');
-    expect(t.split('\n')[1]).toBe('38SP2: 2P');
-  });
-
-  it('cierra con el TOTAL y el pesaje por tipo, en líneas separadas', () => {
-    const t = textoManualParaCopiar(lines, tot, {}, r).split('\n');
-    expect(t).toContain('TOTAL: 4P - 3B - 2 TIENDAS');
-    expect(t).toContain('Pallets: 1/2 (50%)');
-    expect(t).toContain('Bultos: 1/1 (100%)');
-  });
-
-  it('sin tiendas no hay nada que copiar', () => {
-    expect(textoManualParaCopiar([], tot, {}, r)).toBe('');
-  });
-});
+// El texto de «Copiar todo» se prueba en `tiendasPorTipo.test.ts` (`textoTiendasPorTipo`).
 
 describe('los AGREGADOS se cuentan, pero no se pesan', () => {
   // El día real del 29/09, tal como lo reportó el coordinador:

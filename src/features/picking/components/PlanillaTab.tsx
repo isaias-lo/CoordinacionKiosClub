@@ -1073,7 +1073,7 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
       {montado && verReporte && createPortal(
         <ReporteDelDia fecha={fecha} actualizado={actualizado}
           movimientos={movimientos.filter(m => m.estado === 'done' || m.estado === 'assigned')}
-          extras={extras} estados={porEstado} auditorias={deAuditorias}
+          extras={extras} estados={porEstado} auditorias={deAuditorias} nombres={nombrePorCod}
           onCerrar={() => setVerReporte(false)} />,
         document.body,
       )}

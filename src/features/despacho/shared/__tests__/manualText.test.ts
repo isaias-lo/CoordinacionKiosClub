@@ -66,6 +66,10 @@ describe('lineaTotal', () => {
     expect(lineaTotal({ p: 1, b: 0, c: 0, ch: 0 }, 1)).toBe('TOTAL: 1P - 1 TIENDA');
   });
 
+  it('con otro rótulo es el subtotal de un bloque de «Tiendas por tipo»', () => {
+    expect(lineaTotal({ p: 38, b: 21, c: 0, ch: 35 }, 16, { a: 0, w: 0 }, '🚨 URGENCIA')).toBe('🚨 URGENCIA: 38P - 56B - 16 TIENDAS');
+  });
+
   it('es exactamente la última línea de buildManualText — no se pueden desalinear', () => {
     const lines = [{ cod: '01A', p: 2, b: 1, c: 0, ch: 0 }];
     const { text, tot, withItems } = buildManualText(lines);
