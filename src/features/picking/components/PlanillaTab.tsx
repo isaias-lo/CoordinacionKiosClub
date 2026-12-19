@@ -40,7 +40,7 @@ import { auditadas, auditadoDeOtrosDias, auditoriasPorCelda, conAuditadoCorregid
          type AuditadoDeOtroDia, type AuditoriaFila } from '../planilla/filasDeCelda';
 import { auditoresDelBloque, bloquesPorTipo, textoDeTipo } from '../planilla/tipoMovimiento';
 import { COLOR_ZONA, ZONAS, zonaPlanilla, type ZonaPlanilla } from '../planilla/zonaPlanilla';
-import { contarPorZona, describirFiltro, filtrarMovimientos, filtrarPlanilla, sinFiltro,
+import { contarPorZona, describirFiltro, filtrarExtras, filtrarMovimientos, filtrarPlanilla, sinFiltro,
          type FiltroPlanilla } from '../planilla/filtrarPlanilla';
 import { textoBackorder, tituloBackorder } from '../planilla/backorders';
 import { horaChile, duracionMinutos, formatearDuracion, lineaDeReloj, relojDe, type LineaReloj } from '../planilla/horasPlanilla';
@@ -448,8 +448,11 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
   const filtrando = !sinFiltro(filtro);
 
   const planilla = useMemo(
-    () => filtrarPlanilla(planillaCompleta, filtro, nombrePorCod),
-    [planillaCompleta, filtro, nombrePorCod]);
+    () => filtrarPlanilla(planillaCompleta, filtro, nombrePorCod, extras.porTienda),
+    [planillaCompleta, filtro, nombrePorCod, extras]);
+  // Con un tipo escrito en el buscador (19/12/2026), la tabla muestra solo los agregados de ese tipo.
+  // `extras` sin filtrar sigue siendo el de los conteos y el respaldo.
+  const extrasVisibles = useMemo(() => filtrarExtras(extras, filtro), [extras, filtro]);
 
   // Las pastillas cuentan sobre la hoja COMPLETA. Si contaran sobre la filtrada, al elegir Ruta
   // Norte las otras cuatro dirían 0 y no habría forma de volver a ellas.
@@ -758,7 +761,7 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
           <input
             type="text" value={texto} onChange={e => setTexto(e.target.value)}
             onKeyDown={e => { if (e.key === 'Escape') setTexto(''); }}
-            placeholder="Buscar tienda o picker…"
+            placeholder="Buscar tienda, picker o tipo…"
             aria-label="Buscar por código de tienda, nombre de tienda o nombre del picker"
             style={{ minHeight: 36, width: 168, padding: texto ? '0 28px 0 28px' : '0 10px 0 28px',
                      fontSize: 13, fontFamily: 'inherit', borderRadius: 9,
@@ -1031,7 +1034,7 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
             ? <TablaPlanilla planilla={planilla} auditorias={auditoriasCelda} diaDe={diaDe}
                             onCorregir={abrirCorreccion} ahora={ahora}
                             onCorregirAuditor={abrirAuditor}
-                            extras={extras.porTienda} fueraDelDia={extras.fueraDelDia}
+                            extras={extrasVisibles.porTienda} fueraDelDia={extrasVisibles.fueraDelDia}
                             onCorregirExtra={abrirCorreccionExtra}
                             auditadoOtroDia={auditadoOtroDia} onIrADia={setFecha} />
             : <TablaDetalle movimientos={delDia} onCorregir={abrirCorreccion} />}

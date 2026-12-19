@@ -27,6 +27,14 @@
 // teclado para filtrar una fila. La lista de tiendas de Picking (`StoreListPanel`) compara en
 // mayúsculas pero CON acentos, así que ahí «pen» no encuentra 23PEÑ; acá sí.
 //
+// ── Y TAMBIÉN EL TIPO (19/12/2026) ─────────────────────────────────────────────────────────────
+//
+// Pedido del coordinador: escribir «urgencia», «abastecimiento» o «apertura» deja solo los movimientos
+// de ese tipo, y los totales pasan a ser los de ese tipo. Escribir «agregado», «extra», «solicitud» o
+// «cheaf» deja las tiendas que los tienen, con solo esos. Desde 4 letras: con 3, «sol» se comería a
+// una Soledad. Acá SÍ se recorta la fila: lo que se pregunta es el tipo, no qué tiendas tocó alguien.
+// Ver `tipoBuscado`.
+//
 // ── VACÍO = TODAS ─────────────────────────────────────────────────────────────────────────────
 //
 // `zonas` vacío significa todas, no ninguna. Es el estado del botón «Todas» y el inicial. La
@@ -38,6 +46,65 @@ import { SECCIONES, totalesDeFilas, type FilaPlanilla, type MovimientoPlanilla, 
 import { COLOR_ZONA, ZONAS, type ZonaPlanilla } from './zonaPlanilla';
 import { flatCode } from '../picking-utils';
 import { describirEstados, estadoDeTienda, type EstadoTienda } from './estadoTienda';
+import { tipoDe, tipoDeMovimiento, type TipoMovimiento } from './tipoMovimiento';
+import type { ExtraPlanilla, ExtrasDelDia } from './extrasPlanilla';
+
+/** Lo que el buscador entiende como un TIPO, y no como una tienda o un picker. */
+export type TipoBuscado =
+  | { clase: 'movimiento'; tipo: TipoMovimiento }
+  | { clase: 'extra'; tipo: 'Agregado' | 'Extra' | 'Solicitud' }
+  | { clase: 'etiqueta'; etiqueta: string };
+
+/** Las palabras de cada tipo, en la forma de `flatCode` (sin tildes y en mayúsculas). */
+const PALABRAS_DE_TIPO: ReadonlyArray<[string, TipoBuscado]> = [
+  ['URGENCIA', { clase: 'movimiento', tipo: 'Urgencia' }],
+  ['ABASTECIMIENTO', { clase: 'movimiento', tipo: 'Abastecimiento' }],
+  ['APERTURA', { clase: 'movimiento', tipo: 'Apertura' }],
+  ['AGREGADO', { clase: 'extra', tipo: 'Agregado' }],
+  ['EXTRA', { clase: 'extra', tipo: 'Extra' }],
+  ['SOLICITUD', { clase: 'extra', tipo: 'Solicitud' }],
+  ['CHEAF', { clase: 'etiqueta', etiqueta: 'Cheaf' }],
+];
+
+/**
+ * El tipo que se buscó, o `null` si lo escrito no es un tipo. Calza desde 4 letras —«urge», «agre»—
+ * y también en plural: «urgencias», «solicitudes».
+ */
+export function tipoBuscado(texto: string): TipoBuscado | null {
+  const q = flatCode(texto).trim();
+  if (q.length < 4) return null;
+  for (const [palabra, tipo] of PALABRAS_DE_TIPO) {
+    if (palabra.startsWith(q) || q === `${palabra}S` || q === `${palabra}ES`) return tipo;
+  }
+  return null;
+}
+
+/** Cómo se llama el tipo buscado, para decirlo en la hoja impresa. */
+function nombreDeTipo(t: TipoBuscado): string {
+  if (t.clase === 'movimiento') return t.tipo;
+  if (t.clase === 'extra') return t.tipo === 'Solicitud' ? 'Solicitudes' : `${t.tipo}s`;
+  return t.etiqueta;
+}
+
+/** Si un agregado, extra o solicitud es del tipo buscado. */
+function calzaExtra(t: TipoBuscado, x: Pick<ExtraPlanilla, 'tipo' | 'etiqueta' | 'origin'>): boolean {
+  if (t.clase === 'extra') return x.tipo === t.tipo;
+  if (t.clase === 'etiqueta') {
+    const e = flatCode(t.etiqueta);
+    return flatCode(x.etiqueta).includes(e) || flatCode(x.origin).includes(e);
+  }
+  // Un movimiento de sección de una tienda que hoy no despacha llega como extra «Abastecimiento».
+  return x.tipo === 'Abastecimiento' && tipoDeMovimiento(x.origin) === t.tipo;
+}
+
+/** La fila con solo los movimientos de un tipo. */
+function conSoloTipo(fila: FilaPlanilla, tipo: TipoMovimiento): FilaPlanilla {
+  const celdas = { ...fila.celdas };
+  for (const s of SECCIONES) celdas[s] = fila.celdas[s].filter(c => tipoDe(c) === tipo);
+  return { ...fila, celdas };
+}
+
+const SIN_CELDAS = (): FilaPlanilla['celdas'] => ({ Comida: [], Aseo: [], Hogar: [], Chocolates: [] });
 
 export interface FiltroPlanilla {
   /** Lo escrito en el buscador. Calza contra el código y el nombre de la tienda. */
@@ -109,9 +176,23 @@ export function filtrarPlanilla(
   p: Planilla,
   f: FiltroPlanilla,
   nombrePorCod?: ReadonlyMap<string, string>,
+  /** Los agregados, extras y solicitudes de cada tienda: sin ellos, buscar «agregado» no encuentra nada. */
+  extrasPorCod?: ReadonlyMap<string, readonly Pick<ExtraPlanilla, 'tipo' | 'etiqueta' | 'origin'>[]>,
 ): Planilla {
   if (sinFiltro(f)) return p;
   const estados = f.estados ?? new Set<EstadoTienda>();
+  const tipo = tipoBuscado(f.texto);
+  if (tipo) {
+    // El estado es el de la TIENDA entera, como en las pastillas, aunque se mire un solo tipo.
+    const pasa = (fila: FilaPlanilla) => (f.zonas.size === 0 || f.zonas.has(fila.zona))
+      && (estados.size === 0 || estados.has(estadoDeTienda(fila) as EstadoTienda));
+    const filas = tipo.clase === 'movimiento'
+      ? p.filas.filter(pasa).map(fila => conSoloTipo(fila, tipo.tipo))
+          .filter(fila => SECCIONES.some(s => fila.celdas[s].length > 0))
+      : p.filas.filter(fila => pasa(fila) && (extrasPorCod?.get(fila.cod) ?? []).some(x => calzaExtra(tipo, x)))
+          .map(fila => ({ ...fila, celdas: SIN_CELDAS() }));
+    return { ...p, filas, totales: totalesDeFilas(filas) };
+  }
   const filas = p.filas.filter(fila => calza(f, {
     cod: fila.cod, zona: fila.zona, nombre: nombrePorCod?.get(fila.cod),
     pickers: pickersDeFila(fila),
@@ -130,6 +211,14 @@ export function filtrarMovimientos(
 ): MovimientoPlanilla[] {
   if (sinFiltro(f)) return movimientos;
   const estados = f.estados ?? new Set<EstadoTienda>();
+  const tipo = tipoBuscado(f.texto);
+  if (tipo) {
+    // El Detalle lista movimientos de sección: un agregado no está acá.
+    if (tipo.clase !== 'movimiento') return [];
+    return movimientos.filter(m => tipoDe(m) === tipo.tipo
+      && (f.zonas.size === 0 || f.zonas.has(zonaPorCod.get(m.cod) as ZonaPlanilla))
+      && (estados.size === 0 || estados.has(estadoDeCod?.get(m.cod) as EstadoTienda)));
+  }
   return movimientos.filter(m => calza(f, {
     cod: m.cod, zona: zonaPorCod.get(m.cod), nombre: nombrePorCod?.get(m.cod),
     pickers: m.picker ? [m.picker] : [],
@@ -152,9 +241,29 @@ export function describirFiltro(f: FiltroPlanilla): string {
     partes.push(ZONAS.filter(z => f.zonas.has(z)).map(z => COLOR_ZONA[z].label).join(' + '));
   }
   const q = f.texto.trim();
-  if (q) partes.push(`«${q}»`);
+  const tipo = tipoBuscado(q);
+  if (tipo) partes.push(`tipo ${nombreDeTipo(tipo)}`);
+  else if (q) partes.push(`«${q}»`);
   if (f.estados?.size) partes.push(describirEstados(f.estados));
   return partes.join(' · ');
+}
+
+/**
+ * Los agregados, extras y solicitudes que se ven con un tipo buscado: los de ese tipo y nada más; con
+ * un tipo de movimiento, ninguno (no son urgencias ni abastecimientos), salvo los de tiendas que hoy
+ * no despachan, que son movimientos de sección. Sin tipo buscado, todos, como siempre.
+ */
+export function filtrarExtras(e: ExtrasDelDia, f: FiltroPlanilla): ExtrasDelDia {
+  const tipo = tipoBuscado(f.texto);
+  if (!tipo) return e;
+  const porTienda = new Map<string, ExtraPlanilla[]>();
+  if (tipo.clase !== 'movimiento') {
+    for (const [cod, xs] of e.porTienda) {
+      const suyos = xs.filter(x => calzaExtra(tipo, x));
+      if (suyos.length) porTienda.set(cod, suyos);
+    }
+  }
+  return { porTienda, fueraDelDia: e.fueraDelDia.filter(x => calzaExtra(tipo, x)) };
 }
 
 /** Cuántas tiendas hay por zona en la hoja COMPLETA: es el número de las pastillas. */
