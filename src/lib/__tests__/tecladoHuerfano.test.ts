@@ -36,6 +36,8 @@ describe('abreTeclado', () => {
     expect(abreTeclado({ tagName: 'INPUT', type: 'checkbox' })).toBe(false);
     expect(abreTeclado({ tagName: 'INPUT', type: 'text', readOnly: true })).toBe(false);
     expect(abreTeclado({ tagName: 'BUTTON' })).toBe(false);
+    // El receptor de la pistola en Bodega recibe texto sin abrir teclado.
+    expect(abreTeclado({ tagName: 'INPUT', type: 'text', inputMode: 'none' })).toBe(false);
     expect(abreTeclado(null)).toBe(false);
   });
 });

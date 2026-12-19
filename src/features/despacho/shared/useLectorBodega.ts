@@ -13,6 +13,9 @@
 //      escribir, y se deja pasar como siempre.
 //   3. Enter en un campo de la tarjeta (`data-campo`) pasa al siguiente, y en el último toca el
 //      botón de guardar (`data-accion="guardar"`) — el mismo botón, con las mismas validaciones.
+//   4. En la handheld, si ningún campo tiene el cursor (tienda terminada, tarjeta recién guardada),
+//      un campo invisible lo toma, para las pistolas que PEGAN el código en el campo con cursor
+//      en vez de teclearlo. Ver `receptorLector.ts`.
 //
 // Escucha en fase de captura sobre `window` para ver el Enter del lector ANTES que los `onKeyDown`
 // de React (el del buscador saltaba por su cuenta) y poder quedárselo.
@@ -25,6 +28,8 @@
 
 import { useEffect, useRef } from 'react';
 import { Rafaga, LECTOR, siguienteCampo, puedeSerLecturaLenta, pareceEtiqueta, type Cierre } from './lectorBodega';
+import { ATRIBUTO_RECEPTOR, ESPERA_FOCO_MS, esHandheld, receptorDebeTomarFoco, type FocoVisto } from './receptorLector';
+import { abreTeclado } from '@/lib/tecladoHuerfano';
 
 interface Marca {
   el: HTMLInputElement | HTMLTextAreaElement | null;
@@ -57,7 +62,70 @@ export interface DiagnosticoLectura {
 
 /** ¿Una lectura que empezó con el foco acá es de Bodega? Sin foco en un campo, siempre. */
 function campoDeEscaneo(el: Marca['el']): boolean {
-  return !el || el.hasAttribute('data-campo') || el.hasAttribute('data-buscador-bodega');
+  return !el || el.hasAttribute('data-campo') || el.hasAttribute('data-buscador-bodega') || el.hasAttribute(ATRIBUTO_RECEPTOR);
+}
+
+function focoVisto(): FocoVisto | null {
+  const a = document.activeElement as HTMLElement | null;
+  if (!a || a === document.body || a === document.documentElement) return null;
+  return {
+    esReceptor: a.hasAttribute(ATRIBUTO_RECEPTOR),
+    escribe: a.tagName === 'SELECT' || abreTeclado(a as HTMLInputElement),
+    enDialogo: !!a.closest('[role="dialog"],[role="alertdialog"],[aria-modal="true"],dialog'),
+  };
+}
+
+/**
+ * Monta el campo invisible que recibe la pistola cuando no hay un campo con cursor. Devuelve cómo
+ * desmontarlo. Fuera de la handheld no hace nada. Por qué: `receptorLector.ts`.
+ */
+function montarReceptor(): () => void {
+  const handheld = esHandheld(navigator.userAgent, !!window.matchMedia?.('(pointer: coarse)').matches);
+  if (!handheld) return () => {};
+  const el = document.createElement('input');
+  el.type = 'text';
+  el.setAttribute(ATRIBUTO_RECEPTOR, '');
+  el.setAttribute('inputmode', 'none');
+  el.setAttribute('autocomplete', 'off');
+  el.setAttribute('aria-label', 'Lector de códigos');
+  el.tabIndex = -1;
+  // 16 px para que no haga zoom al enfocarlo. Fijo arriba: enfocarlo no desplaza la página.
+  el.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none;font-size:16px;border:0;padding:0';
+  document.body.appendChild(el);
+
+  let espera: ReturnType<typeof setTimeout> | null = null;
+  let limpiar: ReturnType<typeof setTimeout> | null = null;
+  const mirar = () => {
+    espera = null;
+    if (!el.isConnected) return;
+    if (receptorDebeTomarFoco({ handheld, visible: document.visibilityState !== 'hidden', foco: focoVisto() })) {
+      el.focus({ preventScroll: true });
+    }
+  };
+  const programar = () => { if (!espera) espera = setTimeout(mirar, ESPERA_FOCO_MS); };
+  // Lo que quedó escrito y no fue lectura (el lector ya deja vacía la que sí): que no se acumule.
+  const alEscribir = () => {
+    if (limpiar) clearTimeout(limpiar);
+    limpiar = setTimeout(() => { limpiar = null; el.value = ''; }, 1000);
+  };
+  el.addEventListener('input', alEscribir);
+  document.addEventListener('focusin', programar, true);
+  document.addEventListener('focusout', programar, true);
+  document.addEventListener('visibilitychange', programar);
+  // Un campo que desaparece con el cursor adentro (se guardó la tarjeta, se terminó la tienda) deja
+  // el foco en <body> sin ningún evento: se revisa también cada tanto.
+  const ronda = setInterval(programar, 1000);
+  mirar();
+  return () => {
+    if (espera) clearTimeout(espera);
+    if (limpiar) clearTimeout(limpiar);
+    clearInterval(ronda);
+    el.removeEventListener('input', alEscribir);
+    document.removeEventListener('focusin', programar, true);
+    document.removeEventListener('focusout', programar, true);
+    document.removeEventListener('visibilitychange', programar);
+    el.remove();
+  };
 }
 
 /** Escribe `valor` en un input controlado por React y le avisa, como si lo hubiera tecleado. */
@@ -332,7 +400,9 @@ export function useLectorBodega({ activo, reconoce, alEscanear, alDiagnosticar }
     window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('beforeinput', onBeforeInput, true);
     window.addEventListener('keyup', onKeyUp, true);
+    const desmontarReceptor = montarReceptor();
     return () => {
+      desmontarReceptor();
       cancelarSilencio();
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('beforeinput', onBeforeInput, true);
