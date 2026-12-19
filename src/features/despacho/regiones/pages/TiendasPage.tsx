@@ -5,6 +5,7 @@ import { unidadesSinRepetir, avisoRepetidas, esMismaUnidad } from '@/features/de
 import { slotsUnicos, agregarSlots } from '@/features/despacho/shared/slotsUnicos';
 import BarraSumarBultos, { CasillaMarcar } from '@/features/despacho/shared/BarraSumarBultos';
 import { JuntarCon } from '@/features/despacho/shared/JuntarCon';
+import { AyudaBodega } from '@/features/despacho/shared/AyudaBodega';
 import { conProducto } from '@/features/despacho/shared/productosBodega';
 import { useRef, useEffect, useLayoutEffect, useState, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
@@ -2724,7 +2725,7 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
                 {pesadas.length > 0 && (
                   <>
                     <RotuloSeccion derecha={`${kgPesados.toLocaleString('es-CL', { maximumFractionDigits: 1 })} kg`}>
-                      {`Pesados ${pesadas.length}`}
+                      <>{`Pesados ${pesadas.length}`} <AyudaBodega tema="pesados" /></>
                     </RotuloSeccion>
                     <div className="rounded-card border border-border overflow-hidden divide-y divide-border">
                       {pesadas.map(row => renderUnidad(row))}
@@ -2891,7 +2892,7 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
                     <span className="text-rotulo font-bold text-text-sub">Odoo</span>
                     <SectionCount done={nacProg.done} total={nacProg.total} />
                   </span>}>
-                {addDropActive ? '↓ Suelta aquí' : editarHoy ? 'Toca × para retirar de hoy' : 'Hoy'}
+                {addDropActive ? '↓ Suelta aquí' : editarHoy ? 'Toca × para retirar de hoy' : <span className="inline-flex items-center gap-1.5">Hoy <AyudaBodega tema="lista" /></span>}
               </RotuloLista>
               <div className={GRILLA_MOSAICO}>
                 {/* En grupos: primero lo que pide una mano (por cerrar), al final lo cerrado. Ver `gruposHoy`. */}
