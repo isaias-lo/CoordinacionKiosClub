@@ -7,6 +7,7 @@ import { textoParaCodigoDeBarras } from './buscarPallet';
 import { bandaDeApertura } from './bandaApertura';
 import { CLASE_CUERPO_ETIQUETA } from './impresionEtiqueta';
 import type { AperturaEtiqueta } from './aperturaEnEtiqueta';
+import type { UrgenciaEtiqueta } from './urgenciaEnEtiqueta';
 import type { CajaEtiqueta } from './cajaEnLaEtiqueta';
 
 // ─── LabelConfig ─────────────────────────────────────────────────────────────
@@ -203,7 +204,7 @@ export function BarcodeCard({
   totalPickers, tipo = 'P', compact = false, labelConfig, slotId, canonicalId,
   audited, subLabel, footerExtra, storeName: storeNameProp,
   adelanto, adelantoFecha, batch, finishedAt, copia,
-  tipoTienda, zonaTienda, aperturaDia, apertura, caja,
+  tipoTienda, zonaTienda, aperturaDia, apertura, urgencia, caja,
 }: {
   value: string; palletNum: number; total: number;
   storeCod: string; pickerLabel: string; responsibleKey: string; allCategories: string[];
@@ -219,6 +220,9 @@ export function BarcodeCard({
   /** [APERTURA] Si los movimientos del pallet son de apertura, y cuáles, como los dice el origen:
    *  «Aseo 2». Con él hay banda aunque no haya día. Ver `aperturaEnEtiqueta.ts`. */
   apertura?: AperturaEtiqueta | null;
+  /** [URGENCIA] Si el pallet lleva movimientos «Urgencia …» y de qué secciones. Con él va la banda a
+   *  franjas. Ver `urgenciaEnEtiqueta.ts`. */
+  urgencia?: UrgenciaEtiqueta | null;
   adelanto?: boolean;             // marca visual de tienda agregada como adelanto
   adelantoFecha?: string | null;  // fecha de despacho a mostrar en la etiqueta
   batch?: string;                 // "Transferir Agrupación" de Odoo (ej. BATCH/39934)
@@ -301,7 +305,7 @@ export function BarcodeCard({
         maxWidth: s.outerMaxW, margin: s.outerMargin,
         // Con banda, el borde pasa a la tinta y engrosa: en una pila de cien etiquetas el borde se
         // ve antes que cualquier texto.
-        border: banda
+        border: banda || urgencia
           ? `${compact ? 2 : Math.max(cfg.borderWidth, 3)}px solid ${TINTA}`
           : `${compact ? 2 : cfg.borderWidth}px solid #E5E7EB`,
         borderRadius: compact ? 12 : cfg.cornerRadius,
@@ -309,6 +313,35 @@ export function BarcodeCard({
         containerType: 'inline-size',  // habilita unidades cqw (el código se ajusta al ancho de la tarjeta)
       }}
     >
+      {/* Banda URGENCIA (19/12/2026): a FRANJAS y no lisa, para que en blanco y negro no se confunda
+          con la de apertura. «URGENCIA» y al lado la sección como la dice el origen. Ver
+          `urgenciaEnEtiqueta.ts`. */}
+      {urgencia && (
+        <div style={{
+          display: 'flex', alignItems: 'center', gap: compact ? 5 : 8,
+          padding: compact ? '4px 6px' : '8px 10px',
+          background: `repeating-linear-gradient(-45deg, ${TINTA} 0 ${compact ? 6 : 9}px, #fff ${compact ? 6 : 9}px ${compact ? 12 : 18}px)`,
+        }}>
+          <span style={{
+            background: TINTA, color: '#fff',
+            fontFamily: "'Barlow Condensed', sans-serif",
+            fontSize: compact ? BANDA_DIA : BANDA_TITULO, fontWeight: 800, lineHeight: 1,
+            letterSpacing: compact ? '2px' : '4px',
+            padding: compact ? '3px 7px' : '6px 12px', borderRadius: 4, whiteSpace: 'nowrap',
+          }}>URGENCIA</span>
+          {urgencia.secciones && (
+            <span style={{
+              background: '#fff', color: TINTA, border: `2px solid ${TINTA}`,
+              fontFamily: "'Barlow Condensed', sans-serif",
+              fontSize: compact ? Math.round(BANDA_DIA * 0.8) : Math.round(BANDA_TITULO * 0.73),
+              fontWeight: 800, lineHeight: 1, letterSpacing: '1px',
+              padding: compact ? '3px 6px' : '6px 10px', borderRadius: 4,
+              whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0,
+            }}>{urgencia.secciones}</span>
+          )}
+        </div>
+      )}
+
       {/* Banda APERTURA: ancho completo, arriba de todo. Ver `bandaApertura.ts`. */}
       {banda && (
         <div style={{

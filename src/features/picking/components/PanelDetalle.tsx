@@ -8,6 +8,8 @@ import React from 'react';
 import { Printer, RotateCcw, AlertTriangle } from 'lucide-react';
 import { BarcodeCard } from '@/features/despacho/shared/BarcodeCard';
 import { aperturaDelPallet } from '@/features/despacho/shared/aperturaEnEtiqueta';
+import { urgenciaDelPallet } from '@/features/despacho/shared/urgenciaEnEtiqueta';
+import { tandasDelBatch } from '../planilla/nombrePorTanda';
 import { cajaDeLaEtiqueta } from '@/features/despacho/shared/cajaEnLaEtiqueta';
 import type { PickerGroup, PickingOperation, PalletSlot, PickerType, PrintRecord } from '../picking-types';
 import type { ClaveUnidad } from '../tiposUnidad';
@@ -15,7 +17,7 @@ import { pesoTotalValido, avisoCantidad, cajasDelTipo, type TipoCaja, type PesoT
 import { mensajeReimpresion } from '../reimpresion';
 import { STATE_INFO, buildCanonicalId, sanitizeForBarcode, todayISO } from '../picking-utils';
 import { fmtHoraChile } from '@/lib/fechaChile';
-import { categoriasDelPallet } from '../picking-secciones';
+import { categoriasDelPallet, seccionDeSlot } from '../picking-secciones';
 import { Ayudita } from '../marco/Ayudita';
 import { SelectorPersona } from './SelectorPersona';
 import { NombresPorTanda, type TandaDelEncargado } from './NombresPorTanda';
@@ -307,6 +309,7 @@ export function PanelDetalle(p: PanelDetalleProps) {
                         adelanto={!!p.adelanto} adelantoFecha={p.adelanto?.fecha_despacho ?? null}
                         aperturaDia={p.adelanto?.dia_movimientos ?? null}
                         apertura={aperturaDelPallet(group.operations, slot?.refs)}
+                        urgencia={urgenciaDelPallet(group.operations, { refs: slot?.refs, tandas: tandasDelBatch(slot?.batch), seccion: slot ? seccionDeSlot(slot) : null })}
                         caja={cajaDeLaEtiqueta(slotTipo, slot?.subtipo)}
                         compact
                       />
