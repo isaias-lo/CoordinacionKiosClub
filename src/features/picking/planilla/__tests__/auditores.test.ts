@@ -68,8 +68,9 @@ describe('auditoresPorCelda', () => {
   it('el caso real del 19/11: Josué auditó lo que pickeó Christian Flores', () => {
     const m = auditoresPorCelda([crudo({})], NOMBRES, dias());
     expect(m.get(claveCelda('53VAL', 'Comida'))).toEqual([
+      // `tipo` desde el 19/12/2026: decide en qué fila de la tienda va (ver tipoMovimiento.ts).
       { nombre: 'Josué Suazo', cuenta: 'Movimiento interno', hora: '13:38',
-        asignadoEn: null, validadoEn: '2026-11-19 16:38:03' },
+        asignadoEn: null, validadoEn: '2026-11-19 16:38:03', tipo: 'Abastecimiento' },
     ]);
   });
 
@@ -214,5 +215,20 @@ describe('auditoresPorCelda: sin validar y sin líneas no es un auditor', () => 
   it('una sin validar con líneas sí: la están haciendo', () => {
     const m = auditoresPorCelda([crudo({ estado: 'assigned', registros: 89, validadoEn: null })], NOMBRES, dias());
     expect(m.get(claveCelda('53VAL', 'Comida'))).toHaveLength(1);
+  });
+});
+
+describe('auditoresPorCelda: el tipo de lo auditado (19/12/2026)', () => {
+  it('la auditoría de una urgencia dice Urgencia', () => {
+    const m = auditoresPorCelda([crudo({ origin: 'AUDITORIA Urgencia Comida - 53VAL 19/11/2026' })], NOMBRES, dias());
+    expect(m.get(claveCelda('53VAL', 'Comida'))?.[0].tipo).toBe('Urgencia');
+  });
+
+  it('la misma persona auditando la urgencia y el abastecimiento de la celda son dos, no una', () => {
+    const m = auditoresPorCelda([
+      crudo({ origin: 'AUDITORIA Urgencia Comida - 53VAL 19/11/2026', ref: '99REC/DT/1' }),
+      crudo({ origin: 'AUDITORIA Abastecimiento Comida 53VAL 19/11/2026', ref: '99REC/DT/2' }),
+    ], NOMBRES, dias());
+    expect(m.get(claveCelda('53VAL', 'Comida'))?.map(a => a.tipo)).toEqual(['Urgencia', 'Abastecimiento']);
   });
 });

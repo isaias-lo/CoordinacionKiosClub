@@ -17,6 +17,7 @@
 
 import type { OrigenBackorder } from './backorders';
 import type { EleccionDelNombre } from './nombreDePicking';
+import type { TipoMovimiento } from './tipoMovimiento';
 import type { ZonaPlanilla } from './zonaPlanilla';
 
 /**
@@ -90,6 +91,9 @@ export interface MovimientoPlanilla {
   aperturaTexto?: string;
   /** La cuenta tuvo otra tanda en esta tienda ese día: el nombre va por tanda (`nombrePorTanda.ts`). */
   variasTandas?: boolean;
+  /** Urgencia, Abastecimiento o Apertura, por su origen. Sin él es un abastecimiento (una línea a
+   *  mano). Decide en qué fila de la tienda se dibuja: ver `tipoMovimiento.ts`. */
+  tipo?: TipoMovimiento;
 }
 
 export interface CeldaPlanilla {
@@ -124,6 +128,8 @@ export interface CeldaPlanilla {
   variasTandas?: boolean;
   /** «Comida 4» en una apertura: empareja el movimiento con su auditoría (`filasDeCelda`). */
   aperturaTexto?: string;
+  /** Ver `MovimientoPlanilla.tipo`. */
+  tipo?: TipoMovimiento;
 }
 
 export interface FilaPlanilla {
@@ -225,7 +231,7 @@ export function armarPlanilla(
                      origen: m.origen, pickerOdoo: m.pickerOdoo, backorderDe: m.backorderDe,
                      cuenta: m.cuenta, apoyo: m.apoyo, elegido: m.elegido,
                      tanda: m.tanda, variasTandas: m.variasTandas, aperturaTexto: m.aperturaTexto,
-                     asignadoEn: m.asignadoEn, validadoEn: m.validadoEn }));
+                     tipo: m.tipo, asignadoEn: m.asignadoEn, validadoEn: m.validadoEn }));
     }
     return { cod: t.cod, zona: t.zona, celdas, sinCarga: suyos.length === 0 };
   });

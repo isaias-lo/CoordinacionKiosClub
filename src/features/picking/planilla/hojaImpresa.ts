@@ -16,6 +16,8 @@ import { claveCelda, type AuditorCelda } from './auditores';
 import { marcaBackorder } from './backorders';
 import { duracionMinutos, formatearDuracion, horaChile } from './horasPlanilla';
 import { COLOR_ZONA } from './zonaPlanilla';
+import { auditoresDelBloque, bloquesPorTipo, textoDeTipo, tiendasConUrgencia, tipoDe,
+         type TipoMovimiento } from './tipoMovimiento';
 
 /** Escapa lo que va al HTML de impresión: los nombres y los códigos vienen de Odoo. */
 function esc(s: string | number): string {
@@ -62,6 +64,10 @@ const CSS_IMPRESION = `
   /* La zona en palabras, al lado del código (ver celdasDeTienda). Sin partir: «Ruta Norte» en
      dos líneas se lee como dos datos. */
   td.zona { font-size: 9px; white-space: nowrap; }
+  /* El tipo de la fila (19/12/2026): URGENCIA en negrita, que es la que hay que ver en blanco y
+     negro; Abastecimiento y Apertura, normales. Ver tipoMovimiento.ts. */
+  td.tipo { font-size: 9px; white-space: nowrap; overflow: hidden; }
+  td.tipo.urg { font-weight: 800; letter-spacing: .04em; }
   /* Filas intercaladas, una blanca y una gris suave, para seguir cada tienda con la vista a lo
      largo de las 14 columnas. Pedido y aprobado por el coordinador sobre el mockup el 02/12/2026.
      La franja va por CLASE en la fila y no con :nth-child: así no se corre si algún día entra a la
@@ -132,17 +138,20 @@ function cabecera(fecha: string, titulo: string, resumen: string, recorte = ''):
 
 /** La nota de la hoja de la Planilla. La franja y el gris oscuro de «sin carga» se explican acá:
  *  quien recibe la hoja no vio el mockup. */
-export const NOTA_PLANILLA = `Una fila por tienda, intercaladas en blanco y gris suave para seguir
-  cada una con la vista. Cuando una sección tiene dos movimientos van apilados en la misma celda.
+export const NOTA_PLANILLA = `Una fila por tienda y por tipo, intercaladas en blanco y gris suave para seguir
+  cada una con la vista; las dos filas de una misma tienda llevan el mismo fondo. <strong>Tipo</strong>:
+  URGENCIA si en Odoo el origen dice «Urgencia …», Apertura en una apertura, Abastecimiento en lo
+  demás. Cuando una sección tiene dos movimientos del mismo tipo van apilados en la misma celda.
   El color de la tienda es su zona, el mismo del calendario impreso; la columna Zona la dice en
   palabras, para cuando la hoja sale en blanco y negro. Las celdas en gris oscuro no
   llevan carga. <strong>↳4</strong> = esa línea es el resto de un movimiento que ya se validó con
   4 registros; Odoo lo creó solo al validar, no es trabajo sin empezar.`;
 
 /** La nota del Detalle: la de siempre. La franja no llegó a esta hoja. */
-const NOTA_DETALLE = `Una fila por tienda. Cuando una sección tiene
-  dos movimientos van apilados en la misma celda. El color de la tienda es su zona, el mismo del
-  calendario impreso. Las celdas en gris no llevan carga.
+const NOTA_DETALLE = `Una fila por movimiento. <strong>Tipo</strong>: URGENCIA si en Odoo el
+  origen dice «Urgencia …», Apertura en una apertura, Abastecimiento en lo demás. Cuando una
+  sección tiene dos movimientos van apilados en la misma celda. El color de la tienda es su zona,
+  el mismo del calendario impreso. Las celdas en gris no llevan carga.
   <strong>↳4</strong> = esa línea es el resto de un movimiento que ya se validó con 4 registros;
   Odoo lo creó solo al validar, no es trabajo sin empezar.`;
 
@@ -165,6 +174,11 @@ function notaAlPie(nota: string, ancho?: number): string {
  * rótulos de la leyenda de la pantalla (`COLOR_ZONA`): Ruta Norte, Ruta Sur, Costa, Mall RM y
  * Stripcenter.
  */
+/** La celda del tipo, al lado de la zona. Vacía cuando la tienda no tiene carga en esa hoja. */
+function celdaTipo(tipo: TipoMovimiento | null): string {
+  return `<td class="tipo${tipo === 'Urgencia' ? ' urg' : ''}">${esc(textoDeTipo(tipo))}</td>`;
+}
+
 function celdasDeTienda(f: FilaPlanilla, i: number): string {
   const c = COLOR_ZONA[f.zona];
   return `<td class="idx" style="text-align:center;font-size:7.5px;color:#6B7280">${i + 1}</td>`
@@ -194,8 +208,8 @@ export function conCargaDeSeco(filas: readonly FilaPlanilla[]): number {
  * La cuenta, para que se pueda rehacer si cambia algo (carta apaisada, margen de 10 mm):
  *
  *     ancho útil .......................................... 980 px
- *     fijas: # 26 + Tienda 50 + Zona 64 + 3 secciones × 40 .. 260 px
- *     quedan para las 6 columnas de nombre ................ 720 px → 120 px cada una
+ *     fijas: # 26 + Tienda 50 + Zona 64 + Tipo 80 + 3 × 40 .. 340 px
+ *     quedan para las 6 columnas de nombre ................ 640 px → ~107 px cada una
  *     lo más largo que cae ahí, con el nombre entero:
  *       «↳118 Ariana Nikol Velazco», 25 caracteres ........ ~115 px
  *
@@ -214,6 +228,9 @@ export function conCargaDeSeco(filas: readonly FilaPlanilla[]): number {
  *                   está cargada**, así que el sistema usa una fuente más ancha que la medida.
  *   Tienda   50 px  «41ANA» en monoespaciada ocupa ~38 px.
  *   Zona     64 px  «Stripcenter», lo más largo que cae ahí, a 9 px: ~55 px + 8 de relleno.
+ *   Tipo     80 px  «Abastecimiento», 14 letras a 9 px en la fuente del sistema: ~70 px + 8 de
+ *                   relleno (19/12/2026). Con él cada columna de nombre bajó de 120 a ~107 px: un
+ *                   nombre largo pasa a dos líneas, el peor caso ya aceptado arriba.
  *   Sección  40 px  No lo manda el número sino el ENCABEZADO: «COMIDA» son 6 letras a 7,5 px en
  *                   negrita mayúscula, ~32 px + 8 de relleno. Estuvo en 30 y el rótulo se salía
  *                   por encima de la línea de la columna vecina.
@@ -239,15 +256,19 @@ export function conCargaDeSeco(filas: readonly FilaPlanilla[]): number {
 export function htmlPlanilla(p: Planilla, fecha: string,
                       auditores: ReadonlyMap<string, AuditorCelda[]>, recorte = ''): string {
   const th = ['<th style="width:26px">#</th>', '<th style="width:50px">Tienda</th>',
-              '<th style="width:64px">Zona</th>'];
+              '<th style="width:64px">Zona</th>', '<th style="width:80px">Tipo</th>'];
   for (const s of SECCIONES_SECO) {
     th.push(`<th class="der" style="width:40px">${esc(s)}</th>`);
     th.push('<th>Usuario</th>');
     th.push('<th class="aud">Auditor</th>');
   }
 
-  const trs = p.filas.map((f, i) => {
-    const tds = [celdasDeTienda(f, i)];
+  // Una fila por tienda Y tipo (19/12/2026): la tienda con urgencia y abastecimiento el mismo día
+  // sale dos veces, seguidas y con el mismo fondo. Ver `tipoMovimiento.ts`.
+  const bloques = bloquesPorTipo(p.filas, SECCIONES_SECO);
+  const trs = bloques.map((b, i) => {
+    const f = b.fila;
+    const tds = [celdasDeTienda(f, i), celdaTipo(b.tipo)];
     for (const s of SECCIONES_SECO) {
       const celda = f.celdas[s];
       const clase = celda.length === 0 ? 'nada' : '';
@@ -259,14 +280,15 @@ export function htmlPlanilla(p: Planilla, fecha: string,
       // sin carga lleva el mismo gris que su «Usuario»: no hay nada que auditar ahí y pedir una
       // firma sobre una celda vacía confunde. El auditor va entero y a 9 px, como el usuario:
       // a 8 px estaba porque iba abreviado en una columna de 93.
-      const quienes = auditores.get(claveCelda(f.cod, s)) ?? [];
+      const quienes = auditoresDelBloque(auditores.get(claveCelda(f.cod, s)) ?? [], b);
       tds.push(`<td class="aud ${clase}" style="font-size:9px">${
         quienes.map(a => esc(a.nombre)).join('<br>')}</td>`);
     }
-    return `<tr${i % 2 ? ' class="par"' : ''}>` + tds.join('') + '</tr>';
+    // La franja va por TIENDA: las dos filas de una tienda repetida llevan el mismo fondo.
+    return `<tr${b.indiceTienda % 2 ? ' class="par"' : ''}>` + tds.join('') + '</tr>';
   });
 
-  const tot = ['<td></td>', '<td style="font-size:8px;font-weight:800">TOTAL</td>', '<td></td>'];
+  const tot = ['<td></td>', '<td style="font-size:8px;font-weight:800">TOTAL</td>', '<td></td>', '<td></td>'];
   for (const s of SECCIONES_SECO) {
     tot.push(`<td class="der">${p.totales[s]}</td>`);
     tot.push('<td></td>');
@@ -275,10 +297,16 @@ export function htmlPlanilla(p: Planilla, fecha: string,
 
   return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
     <title>Planilla ${esc(fecha)}</title><style>${PAGINA_HORIZONTAL}${CSS_IMPRESION}</style></head><body>
-    ${cabecera(fecha, 'Abastecimiento Seco', `${p.filas.length} tiendas · ${conCargaDeSeco(p.filas)} con carga`, recorte)}
+    ${cabecera(fecha, 'Abastecimiento Seco', `${p.filas.length} tiendas · ${conCargaDeSeco(p.filas)} con carga${conUrgencia(bloques)}`, recorte)}
     <table><thead><tr>${th.join('')}</tr></thead><tbody>${trs.join('')}
       <tr style="background:#E8EDF3">${tot.join('')}</tr></tbody></table>
     ${notaAlPie(NOTA_PLANILLA)}</body></html>`;
+}
+
+/** « · 3 con URGENCIA» para el encabezado, o nada si ese día no hubo. */
+function conUrgencia(bloques: Parameters<typeof tiendasConUrgencia>[0]): string {
+  const n = tiendasConUrgencia(bloques);
+  return n > 0 ? ` · ${n} con URGENCIA` : '';
 }
 
 /** Las filas de la hoja de Chocolates: las tiendas que tienen carga de chocolates. */
@@ -309,13 +337,19 @@ export function anchoColumnaNombre(textos: readonly string[]): number {
   return Math.min(220, Math.max(110, Math.ceil(letras * 5.5 + 12)));
 }
 
-/** Lo que no cambia en el ancho de la hoja de Chocolates: # 26 + Tienda 50 + Zona 64 + Registros 62
- *  + Peso 76. Registros lleva 62 y no 40 como una sección de Seco porque lo manda su rótulo,
- *  «REGISTROS». Zona, igual que en la de Seco (ver `htmlPlanilla`). */
-const ANCHO_FIJO_CHOCOLATES = 26 + 50 + 64 + 62 + 76;
+/** Lo que no cambia en el ancho de la hoja de Chocolates: # 26 + Tienda 50 + Zona 64 + Tipo 80 +
+ *  Registros 62 + Peso 76. Registros lleva 62 y no 40 como una sección de Seco porque lo manda su
+ *  rótulo, «REGISTROS». Zona y Tipo, igual que en la de Seco (ver `htmlPlanilla`). */
+const ANCHO_FIJO_CHOCOLATES = 26 + 50 + 64 + 80 + 62 + 76;
+
+/** Lo que entra a lo ancho en carta vertical con 10 mm de margen. Con la columna Tipo (19/12/2026) las
+ *  dos columnas de nombre ya no pueden llegar al techo de 220 de `anchoColumnaNombre`: pasarían el
+ *  margen. Se recortan a lo que queda, y un nombre fuera de lo común pasa a dos líneas. */
+const ANCHO_UTIL_VERTICAL = 740;
 
 /** La nota de la hoja de Chocolates. */
-export const NOTA_CHOCOLATES = `Una fila por tienda con chocolates. El color de la tienda es su
+export const NOTA_CHOCOLATES = `Una fila por tienda con chocolates y por tipo: <strong>Tipo</strong>
+  dice URGENCIA si en Odoo el origen dice «Urgencia …». El color de la tienda es su
   zona, el mismo del calendario impreso; la columna Zona la dice en palabras, para cuando la hoja
   sale en blanco y negro. El <strong>peso</strong> se anota a mano, en kilos.
   Auditor en blanco: la tienda no estaba auditada al imprimir. <strong>↳4</strong> = esa línea es
@@ -333,39 +367,42 @@ export const NOTA_CHOCOLATES = `Una fila por tienda con chocolates. El color de 
 export function htmlChocolates(p: Planilla, fecha: string,
                                auditores: ReadonlyMap<string, AuditorCelda[]>, recorte = ''): string {
   const filas = filasConChocolates(p.filas);
+  // Una fila por tienda y tipo, igual que la de Seco. Ver `tipoMovimiento.ts`.
+  const bloques = bloquesPorTipo(filas, ['Chocolates']);
   const auditoresDe = (f: FilaPlanilla) => auditores.get(claveCelda(f.cod, 'Chocolates')) ?? [];
-  const ancho = anchoColumnaNombre(filas.flatMap(f => [
+  const ancho = Math.min(anchoColumnaNombre(filas.flatMap(f => [
     ...f.celdas.Chocolates.map(lineaDeNombre),
     ...auditoresDe(f).map(a => a.nombre),
-  ]));
+  ])), Math.floor((ANCHO_UTIL_VERTICAL - ANCHO_FIJO_CHOCOLATES) / 2));
   const anchoTabla = ANCHO_FIJO_CHOCOLATES + 2 * ancho;
 
-  const trs = filas.map((f, i) => {
+  const trs = bloques.map((b, i) => {
+    const f = b.fila;
     const celda = f.celdas.Chocolates;
-    return `<tr${i % 2 ? ' class="par"' : ''}>`
-      + celdasDeTienda(f, i)
+    return `<tr${b.indiceTienda % 2 ? ' class="par"' : ''}>`
+      + celdasDeTienda(f, i) + celdaTipo(b.tipo)
       + `<td class="der">${celda.map(x => esc(x.registros)).join('<br>')}</td>`
       + `<td class="nom">${celda.map(x => esc(lineaDeNombre(x))).join('<br>')}</td>`
-      + `<td class="aud">${auditoresDe(f).map(a => esc(a.nombre)).join('<br>')}</td>`
+      + `<td class="aud">${auditoresDelBloque(auditoresDe(f), b).map(a => esc(a.nombre)).join('<br>')}</td>`
       + '<td class="peso"></td></tr>';
   });
   // Un día sin chocolates —o un filtro que los deja afuera— imprime la hoja igual, diciendo por
   // qué está vacía: una tabla sin filas parece un error de impresión.
   const vacia = filas.length === 0
-    ? '<tr><td colspan="7" style="text-align:center;color:#6B7280">Sin tiendas con chocolates</td></tr>'
+    ? '<tr><td colspan="8" style="text-align:center;color:#6B7280">Sin tiendas con chocolates</td></tr>'
     : '';
 
   const n = filas.length;
   return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
     <title>Chocolates ${esc(fecha)}</title><style>${PAGINA_VERTICAL}${CSS_IMPRESION}</style></head><body>
-    ${cabecera(fecha, 'Chocolates', `${n} tienda${n === 1 ? '' : 's'} · ${p.totales.Chocolates} registros`, recorte)}
+    ${cabecera(fecha, 'Chocolates', `${n} tienda${n === 1 ? '' : 's'} · ${p.totales.Chocolates} registros${conUrgencia(bloques)}`, recorte)}
     <table class="choc" style="width:${anchoTabla}px"><thead><tr>
       <th style="width:26px">#</th><th style="width:50px">Tienda</th><th style="width:64px">Zona</th>
-      <th class="der" style="width:62px">Registros</th>
+      <th style="width:80px">Tipo</th><th class="der" style="width:62px">Registros</th>
       <th style="width:${ancho}px">Picker</th><th class="aud" style="width:${ancho}px">Auditor</th>
       <th class="peso der" style="width:76px">Peso (kg)</th></tr></thead>
       <tbody>${vacia}${trs.join('')}
-      <tr style="background:#E8EDF3"><td></td><td style="font-size:8px;font-weight:800">TOTAL</td><td></td>
+      <tr style="background:#E8EDF3"><td></td><td style="font-size:8px;font-weight:800">TOTAL</td><td></td><td></td>
         <td class="der">${p.totales.Chocolates}</td><td></td><td class="aud"></td><td class="peso"></td></tr></tbody></table>
     ${notaAlPie(NOTA_CHOCOLATES, anchoTabla)}</body></html>`;
 }
@@ -374,6 +411,7 @@ export function htmlChocolates(p: Planilla, fecha: string,
 export function htmlDetalle(movs: MovimientoPlanilla[], fecha: string, recorte = ''): string {
   const trs = [...movs].sort(porAsignacion).map(m => `<tr>
       <td class="cod">${esc(m.cod)}</td>
+      ${celdaTipo(tipoDe(m))}
       <td>${esc(m.seccion)}</td>
       <td>${m.backorderDe ? esc(marcaBackorder(m.backorderDe)) + ' ' : ''}${esc(m.picker ? m.picker + (m.apoyo ? ' (Apoyo)' : '') : m.backorderDe ? '' : '—')}</td>
       <td class="der">${m.registros}</td>
@@ -384,7 +422,7 @@ export function htmlDetalle(movs: MovimientoPlanilla[], fecha: string, recorte =
   return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
     <title>Detalle ${esc(fecha)}</title><style>${PAGINA_HORIZONTAL}${CSS_IMPRESION}</style></head><body>
     ${cabecera(fecha, 'Abastecimiento Seco · detalle', `${movs.length} movimientos`, recorte)}
-    <table><thead><tr><th>Tienda</th><th>Sección</th><th>Usuario</th><th class="der">Registros</th>
+    <table><thead><tr><th>Tienda</th><th>Tipo</th><th>Sección</th><th>Usuario</th><th class="der">Registros</th>
       <th>Inicio</th><th>Validado</th><th class="der">Duración</th></tr></thead>
       <tbody>${trs.join('')}</tbody></table>
     ${notaAlPie(NOTA_DETALLE)}</body></html>`;

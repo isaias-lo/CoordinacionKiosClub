@@ -38,6 +38,7 @@ import { auditoresPorCelda, claveCelda, seAuditoSolo, type AuditorCelda }
   from '../planilla/auditores';
 import { auditadas, auditadoDeOtrosDias, auditoriasPorCelda, conAuditadoCorregido, diaCorto, diaSiDistinto, filasDeCelda,
          type AuditadoDeOtroDia, type AuditoriaFila } from '../planilla/filasDeCelda';
+import { auditoresDelBloque, bloquesPorTipo, textoDeTipo } from '../planilla/tipoMovimiento';
 import { COLOR_ZONA, ZONAS, zonaPlanilla, type ZonaPlanilla } from '../planilla/zonaPlanilla';
 import { contarPorZona, describirFiltro, filtrarMovimientos, filtrarPlanilla, sinFiltro,
          type FiltroPlanilla } from '../planilla/filtrarPlanilla';
@@ -1259,16 +1260,22 @@ function TablaPlanilla({ planilla, auditorias, diaDe, onCorregir, onCorregirAudi
   // mockup, 16/12/2026): cada uno va en la fila de SU tienda y en la columna de SU sección. Hasta
   // acá iban juntos en una franja bajo la tienda, a la izquierda, y la de una tienda quedaba pegada
   // arriba de la siguiente. Ver `planilla/columnaExtra.ts`.
+  // Una fila por tienda Y tipo (19/12/2026, mockup aprobado): la tienda con urgencia y abastecimiento
+  // el mismo día sale en dos bloques, cada uno con su estado, sus movimientos y sus auditorías. Los
+  // agregados son de la TIENDA y no de un tipo: van en su primer bloque. Ver `tipoMovimiento.ts`.
+  // Los nombres `...PorTienda` de abajo quedaron de antes: ahora son por bloque.
+  const bloques = useMemo(() => bloquesPorTipo(planilla.filas), [planilla]);
   const extrasPorTienda = useMemo(
-    () => planilla.filas.map(f => extrasPorColumna(extras.get(f.cod) ?? [])),
-    [planilla, extras]);
+    () => bloques.map(b => extrasPorColumna(b.primero ? (extras.get(b.fila.cod) ?? []) : [])),
+    [bloques, extras]);
   const totalesExtras = useMemo(() => totalesDeExtras(extrasPorTienda), [extrasPorTienda]);
   // Cada sección de cada tienda, en filas: un movimiento con SU auditoría al lado. Mockup aprobado
   // el 11/12/2026 (sección 8). Hasta acá eran dos listas sueltas por celda, y en una apertura de
   // ocho movimientos no se sabía qué auditoría era de cuál. Ver `filasDeCelda.ts`.
   const filasPorTienda = useMemo(
-    () => planilla.filas.map(f => SECCIONES.map(s => filasDeCelda(f.celdas[s], auditorias.get(claveCelda(f.cod, s)) ?? []))),
-    [planilla, auditorias]);
+    () => bloques.map(b => SECCIONES.map(s => filasDeCelda(b.fila.celdas[s],
+      auditoresDelBloque(auditorias.get(claveCelda(b.fila.cod, s)) ?? [], b)))),
+    [bloques, auditorias]);
   const auditadasPorSeccion = useMemo(
     () => SECCIONES.map((_, j) => filasPorTienda.reduce((t, xs) => {
       const a = auditadas(xs[j]);
@@ -1300,6 +1307,7 @@ function TablaPlanilla({ planilla, auditorias, diaDe, onCorregir, onCorregirAudi
             <th style={{ ...H_TH, ...FIJA_EST, zIndex: 3, textAlign: 'center', padding: '7px 4px' }} rowSpan={2}
                 title="✓ lista · ● en curso · ○ sin empezar">Est.</th>
             <th style={{ ...H_TH, ...FIJA_TIENDA, zIndex: 3 }} rowSpan={2}>Tienda</th>
+            <th style={{ ...H_TH, ...FIJA_TIPO, zIndex: 3 }} rowSpan={2}>Tipo</th>
             {SECCIONES.map(s => (
               <th key={s} colSpan={2} style={{ ...H_TH, textAlign: 'center', borderLeft: SEPARADOR }}>
                 {s === 'Chocolates' ? 'Choc.' : s}
@@ -1316,7 +1324,8 @@ function TablaPlanilla({ planilla, auditorias, diaDe, onCorregir, onCorregirAudi
           </tr>
         </thead>
         <tbody>
-          {planilla.filas.map((f, i) => {
+          {bloques.map((b, i) => {
+            const f = b.fila;
             const c = COLOR_ZONA[f.zona];
             const porSeccion = filasPorTienda[i];
             const deExtras = extrasPorTienda[i];
@@ -1328,14 +1337,14 @@ function TablaPlanilla({ planilla, auditorias, diaDe, onCorregir, onCorregirAudi
             const alto = altoColumnas + (sinSeccion.length ? 1 : 0);
             const nExtras = SECCIONES.reduce((t, s) => t + deExtras.porSeccion[s].length, sinSeccion.length);
             // Filas intercaladas por TIENDA, como la hoja impresa: todas las sub-filas de una
-            // tienda llevan el mismo fondo.
-            const clase = i % 2 ? 'fila par' : 'fila';
+            // tienda llevan el mismo fondo, también las de sus dos bloques cuando se repite.
+            const clase = b.indiceTienda % 2 ? 'fila par' : 'fila';
             const deLaTienda = porSeccion.reduce((t, xs) => {
               const a = auditadas(xs);
               return { auditadas: t.auditadas + a.auditadas, movimientos: t.movimientos + a.movimientos };
             }, { auditadas: 0, movimientos: 0 });
             return (
-              <Fragment key={f.cod}>
+              <Fragment key={`${f.cod}|${b.tipo ?? ''}`}>
               {Array.from({ length: altoColumnas }, (_, k) => (
                 <tr key={k} className={clase}>
                   {k === 0 && (
@@ -1359,6 +1368,11 @@ function TablaPlanilla({ planilla, auditorias, diaDe, onCorregir, onCorregirAudi
                             )}
                           </div>
                         )}
+                      </td>
+                      <td rowSpan={alto} className="fija" style={{ ...H_TD, ...FIJA_TIPO, verticalAlign: 'middle' }}>
+                        {b.tipo === 'Urgencia'
+                          ? <span style={CHIP_URGENCIA}>URGENCIA</span>
+                          : <span style={{ fontSize: 12, color: '#475569' }}>{textoDeTipo(b.tipo)}</span>}
                       </td>
                     </>
                   )}
@@ -1427,6 +1441,7 @@ function TablaPlanilla({ planilla, auditorias, diaDe, onCorregir, onCorregirAudi
             <td className="fija" style={{ ...H_TD_NUM, ...FIJA_EST, ...FONDO_TOTAL }} />
             <td className="fija" style={{ ...H_TD, ...FIJA_TIENDA, ...FONDO_TOTAL, fontWeight: 800,
                                           paddingTop: 7, paddingBottom: 7 }}>Total</td>
+            <td className="fija" style={{ ...H_TD, ...FIJA_TIPO, ...FONDO_TOTAL }} />
             {/* Dos celdas por sección, como el encabezado: los registros bajo «Pickeó», y bajo
                 «Auditó» cuántos movimientos tienen su auditoría validada. */}
             {SECCIONES.map((s, j) => (
@@ -1456,6 +1471,7 @@ function TablaPlanilla({ planilla, auditorias, diaDe, onCorregir, onCorregirAudi
                   </div>
                 )}
               </td>
+              <td className="fija extra" style={{ ...H_TD, ...FIJA_TIPO }} />
               {SECCIONES.map(s => (
                 <td key={s} colSpan={2} className="extra" style={{ ...H_TD, ...NUM_EXTRA, borderLeft: SEPARADOR }}>
                   {totalesExtras.porSeccion[s] || <span style={{ color: '#94A3B8' }}>—</span>}
@@ -2068,7 +2084,15 @@ const H_TD_NUM    = { ...H_TD, padding: '4px 4px', textAlign: 'center', color: '
 // El estado y la tienda quedan a la vista al correr la hoja a la derecha, como una columna
 // inmovilizada. Su fondo va por la clase `fija` (marco.css), para que el rayado y el resalte sigan.
 const FIJA_EST    = { position: 'sticky', left: 0, zIndex: 1, width: ANCHO_EST, minWidth: ANCHO_EST } as const;
-const FIJA_TIENDA = { position: 'sticky', left: ANCHO_EST, zIndex: 1 } as const;
+// La tienda lleva ancho fijo desde que la columna Tipo (19/12/2026) quedó fija a su lado: sin él, la
+// tienda se acomodaba a su contenido y no se sabía dónde empezar a fijar el tipo. 128 alcanza para el
+// código y «+ 12 agregados» a 10,5 px.
+const ANCHO_TIENDA = 128;
+const FIJA_TIENDA = { position: 'sticky', left: ANCHO_EST, zIndex: 1, width: ANCHO_TIENDA, minWidth: ANCHO_TIENDA } as const;
+const FIJA_TIPO   = { position: 'sticky', left: ANCHO_EST + ANCHO_TIENDA, zIndex: 1 } as const;
+/** URGENCIA en la columna Tipo: negra, como en la hoja impresa y la banda de la etiqueta. */
+const CHIP_URGENCIA = { display: 'inline-block', background: '#111827', color: '#FFFFFF', fontSize: 11,
+                        fontWeight: 800, letterSpacing: '.08em', padding: '3px 8px', borderRadius: 4 } as const;
 const FONDO_TOTAL = { background: '#F1F5F9', borderTop: SEPARADOR } as const;
 const H_TH_FRANJA = { padding: '5px 10px', fontSize: 10, fontWeight: 800, textTransform: 'uppercase',
                       letterSpacing: '.07em', color: '#475569', background: '#F1F5F9', border: LINEA } as const;

@@ -28,6 +28,7 @@
 // viernes 11/12. `auditadoDeOtrosDias` la junta para una franja al final de la hoja de hoy.
 
 import { categoriaDeOrigin, esAuditoria } from '@/features/despacho/shared/aperturaOdoo';
+import { tipoDeMovimiento } from './tipoMovimiento';
 import { movimientoDeApertura } from '@/features/despacho/shared/aperturaEnEtiqueta';
 import { resolveStoreCode } from '@/features/picking/picking-utils';
 import { fechaChileDe, fmtHoraChile, odooDateToISO } from '@/lib/fechaChile';
@@ -81,6 +82,7 @@ function auditoriaDe(m: MovimientoOdoo, nombres: Readonly<Record<string, string>
       asignadoEn: m.asignadoEn ?? null, validadoEn: m.validadoEn ?? null,
       numero: apertura?.numero ?? null, movimiento: apertura?.texto ?? cat,
       seccion: cat as SeccionPlanilla,
+      tipo: tipoDeMovimiento(m.origin),
     },
   };
 }
