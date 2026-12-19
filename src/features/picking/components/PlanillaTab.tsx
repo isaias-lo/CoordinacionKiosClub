@@ -20,7 +20,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Printer, Download, Loader2, RotateCcw, Search, X, ClipboardCheck, ChevronDown } from 'lucide-react';
+import { Printer, Download, Loader2, RotateCcw, Search, X, ClipboardCheck, ChevronDown, FileText } from 'lucide-react';
 import { AUTO_REFRESH_MS } from '../picking-types';
 import { fechaISOLocal } from '@/features/despacho/shared/fechaLocal';
 import { refreshCalendario } from '@/features/despacho/utils/useCalendario';
@@ -57,6 +57,7 @@ import type { Aviso, Escritura } from '../planilla/registroOlas';
 import { claveDeTarjeta, conNombresDePicking, etiquetasPorTarjeta, lineaDelNombre, otrasTiendasPorPersona,
          paraContarTandas, tandasPorTarjeta, type FilaNombreDePicking } from '../planilla/nombreDePicking';
 import { CuadroQuienLoHizo, type PedidoQuien } from './CuadroQuienLoHizo';
+import { ReporteDelDia } from './ReporteDelDia';
 import { usePersonasDisponibles } from '../ajustes/PersonasContext';
 import type { Elegible } from '../ajustes/personasPicking';
 import { CuadroAuditoria, type RespuestaAuditoria } from './CuadroAuditoria';
@@ -110,6 +111,7 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
   const [fichas, setFichas]   = useState<Record<string, FichaTienda>>({});
   const [error, setError]     = useState<string | null>(null);
   const [actualizado, setActualizado] = useState<Date | null>(null);
+  const [verReporte, setVerReporte] = useState(false);
   const [cargando, setCargando]       = useState(false);
   const [guardados, setGuardados]     = useState<FilaGuardada[]>([]);
   // El nombre que se eligió en cada tarjeta de Picking ese día (tienda + cuenta). Manda sobre el
@@ -973,7 +975,7 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
             style={{ ...BTN_SEC, borderColor: '#8A4A06', color: '#8A4A06' }}>Volver a hoy</button>
         </div>
       )}
-      <BarraAvance a={avance} />
+      <BarraAvance a={avance} onReporte={() => setVerReporte(true)} />
       <BarraEstados porEstado={porEstado} estados={estados} onAlternar={alternarEstado} auditorias={deAuditorias} />
 
       {/* Mientras hay filtro, lo que se ve NO es el día: eso tiene que estar dicho en pantalla
@@ -1065,6 +1067,16 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
           movimiento ya validado (↳), no trabajo sin empezar.</>
         )}
       </div>
+
+      {/* El reporte del día para la jefatura (mockup aprobado el 19/12/2026): cuenta el día
+          completo, sin el filtro de la pantalla, como la barra de la que sale. */}
+      {montado && verReporte && createPortal(
+        <ReporteDelDia fecha={fecha} actualizado={actualizado}
+          movimientos={movimientos.filter(m => m.estado === 'done' || m.estado === 'assigned')}
+          extras={extras} estados={porEstado} auditorias={deAuditorias}
+          onCerrar={() => setVerReporte(false)} />,
+        document.body,
+      )}
 
       {montado && registro && createPortal(
         <CuadroOlas
@@ -1171,7 +1183,7 @@ const TEXTO_OPCION = { fontSize: 12, color: '#475569', lineHeight: 1.4, fontWeig
  * día», que es la diferencia entre seguir y parar a repartir. Y el desglose por sección dice
  * DÓNDE falta, que es lo único accionable del contador.
  */
-function BarraAvance({ a }: { a: AvanceAsignacion }) {
+function BarraAvance({ a, onReporte }: { a: AvanceAsignacion; onReporte?: () => void }) {
   // Sin movimientos no hay nada que contar, y la tabla ya explica por qué está vacía.
   if (a.total === 0) return null;
 
@@ -1229,6 +1241,17 @@ function BarraAvance({ a }: { a: AvanceAsignacion }) {
             </span>
           ))}
         </span>
+      )}
+
+      {/* El reporte completo del día, para mandarlo a la jefatura (19/12/2026). Al final de la barra:
+          sale de lo mismo que ella cuenta. */}
+      {onReporte && (
+        <button type="button" onClick={onReporte}
+          style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 6, border: 0,
+                   background: '#1F2937', color: '#fff', borderRadius: 8, padding: '6px 11px',
+                   fontSize: 12.5, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+          <FileText size={14} aria-hidden="true" /> Reporte del día
+        </button>
       )}
     </div>
   );
