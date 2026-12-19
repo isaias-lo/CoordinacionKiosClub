@@ -2,12 +2,16 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/components/AuthProvider';
-import { fmtHoraChile } from '@/lib/fechaChile';
+import { fmtFechaHoraChile, fmtHoraChile } from '@/lib/fechaChile';
 import { nombreContenido } from '@/features/despacho/shared/contenidoCarga';
 import {
   CLAVE_PARTICIPANTES, nombreCorto,
   type FilaRanking, type MotivoRegistro, type Periodo, type RegistroBono,
 } from './utils/rankingBono';
+import { idDePlanilla } from './utils/rankingBonoSheet';
+
+/** Clave de la planilla en `config_despacho` (la misma que `lib/rankingBonoSheet.ts`). */
+const CLAVE_SHEET_BONO = 'bono_sheet_id';
 
 // Ranking de bono de los asistentes de bodega. Las reglas de qué cuenta están en
 // `utils/rankingBono.ts`; esta pantalla solo muestra lo que calcula `/api/actividad/ranking`.
@@ -22,6 +26,7 @@ interface Respuesta {
   historico: { mes: string; filas: FilaRanking[] }[];
   registros: RegistroBono[];
   totalRegistros: number;
+  planilla: { id: string | null; ultima: string | null; correoServicio: string | null };
   error?: string;
 }
 
@@ -72,6 +77,27 @@ export function RankingBono() {
   const [error, setError] = useState<string | null>(null);
   const [editando, setEditando] = useState(false);
   const [exportando, setExportando] = useState(false);
+  const [editandoPlanilla, setEditandoPlanilla] = useState(false);
+  const [copia, setCopia] = useState<{ estado: 'copiando' | 'ok' | 'error'; texto?: string; url?: string } | null>(null);
+
+  const copiarASheets = async () => {
+    setCopia({ estado: 'copiando' });
+    try {
+      const res = await fetch('/api/actividad/ranking/sheets', { method: 'POST' });
+      const json = await res.json() as { ok: boolean; error?: string; url?: string; motivo?: string; correo?: string };
+      if (!json.ok) {
+        const texto = json.motivo === 'sin-permiso' && json.correo
+          ? `La app no puede escribir la planilla: compártela como Editor con ${json.correo}.`
+          : json.error ?? `Error ${res.status}`;
+        setCopia({ estado: 'error', texto });
+        return;
+      }
+      setCopia({ estado: 'ok', url: json.url });
+      setDatos(d => d ? { ...d, planilla: { ...d.planilla, ultima: new Date().toISOString() } } : d);
+    } catch (e) {
+      setCopia({ estado: 'error', texto: e instanceof Error ? e.message : String(e) });
+    }
+  };
 
   const query = useCallback((extra: Record<string, string> = {}) => {
     const qs = new URLSearchParams({ periodo, ...extra });
@@ -183,7 +209,15 @@ export function RankingBono() {
               {datos.rango.desde === datos.rango.hasta ? diaCorto(datos.rango.desde) : `${diaCorto(datos.rango.desde)} – ${diaCorto(datos.rango.hasta)}`}
             </span>
           )}
-          <div className="ml-auto flex gap-2">
+          <div className="ml-auto flex gap-2 flex-wrap">
+            {datos?.planilla.id ? (
+              <button type="button" onClick={() => void copiarASheets()} disabled={copia?.estado === 'copiando'}
+                className="bg-est-ok text-white border-none rounded-md px-3 py-2 text-sm font-bold min-h-[40px] cursor-pointer disabled:opacity-60">
+                {copia?.estado === 'copiando' ? 'Copiando a Sheets…' : 'Copiar a Sheets'}
+              </button>
+            ) : esAdmin && datos && (
+              <button type="button" className={BOTON} onClick={() => setEditandoPlanilla(true)}>Conectar Google Sheets</button>
+            )}
             <button type="button" className={BOTON} onClick={() => void exportar()} disabled={!datos || exportando}>
               {exportando ? 'Exportando…' : 'Exportar Excel'}
             </button>
@@ -193,15 +227,40 @@ export function RankingBono() {
           </div>
         </div>
 
+        {datos?.planilla.id && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-3 -mt-2">
+            <a href={`https://docs.google.com/spreadsheets/d/${datos.planilla.id}/edit`} target="_blank" rel="noreferrer"
+              className="font-semibold text-info">Abrir planilla</a>
+            <span>
+              {datos.planilla.ultima ? `Última copia: ${fmtFechaHoraChile(datos.planilla.ultima)}` : 'Todavía no se ha copiado'}
+              {' · se copia sola cada noche'}
+            </span>
+            {esAdmin && (
+              <button type="button" onClick={() => setEditandoPlanilla(true)}
+                className="bg-transparent border-none p-0 text-xs text-text-3 underline cursor-pointer">cambiar planilla</button>
+            )}
+          </div>
+        )}
+        {copia?.estado === 'ok' && (
+          <div role="status" className="px-3 py-2 rounded-md text-sm bg-[rgba(22,163,74,0.10)] border border-[rgba(22,163,74,0.25)] text-est-ok">
+            Copiado a la planilla. {copia.url && <a href={copia.url} target="_blank" rel="noreferrer" className="font-semibold underline text-est-ok">Abrirla</a>}
+          </div>
+        )}
+        {copia?.estado === 'error' && (
+          <div role="alert" className="px-3 py-2 rounded-md text-sm bg-[rgba(211,47,47,0.08)] border border-[rgba(211,47,47,0.25)] text-red">
+            No se pudo copiar a Sheets: {copia.texto}
+          </div>
+        )}
+
         {error && (
-          <div role="alert" className="px-3 py-2 rounded-md text-[13px] bg-[rgba(211,47,47,0.08)] border border-[rgba(211,47,47,0.25)] text-red">
+          <div role="alert" className="px-3 py-2 rounded-md text-sm bg-[rgba(211,47,47,0.08)] border border-[rgba(211,47,47,0.25)] text-red">
             No se pudo cargar el ranking: {error}
           </div>
         )}
         {datos && !datos.participantes && (
           <div className="px-3 py-2 rounded-md text-[13px] bg-[rgba(217,119,6,0.10)] border border-[rgba(217,119,6,0.25)] text-[#B45309]">
-            Todavía no se eligieron los participantes del bono: se muestra a todos los que registraron algo.
-            {esAdmin ? ' Elígelos en «Participantes».' : ' Un administrador puede elegirlos.'}
+            Todavía no se eligió quién cuenta para el bono: se muestra a todos los que registraron algo.
+            {esAdmin ? ' Elígelo en «Participantes».' : ' Un administrador puede elegirlo.'}
           </div>
         )}
 
@@ -415,6 +474,15 @@ export function RankingBono() {
         )}
       </div>
 
+      {editandoPlanilla && datos && (
+        <Planilla
+          actual={datos.planilla.id}
+          correo={datos.planilla.correoServicio}
+          onCerrar={() => setEditandoPlanilla(false)}
+          onGuardado={() => { setEditandoPlanilla(false); void cargar(); }}
+        />
+      )}
+
       {editando && datos && (
         <Participantes
           candidatos={datos.candidatos}
@@ -427,13 +495,30 @@ export function RankingBono() {
   );
 }
 
+/** Interruptor accesible: un botón con role="switch". */
+function Interruptor({ encendido, onCambiar, etiqueta }: { encendido: boolean; onCambiar: () => void; etiqueta: string }) {
+  return (
+    <button type="button" role="switch" aria-checked={encendido} aria-label={etiqueta} onClick={onCambiar}
+      className={`relative w-11 h-6 rounded-full border-none cursor-pointer flex-shrink-0 transition-colors ${encendido ? 'bg-est-ok' : 'bg-border'}`}>
+      <span aria-hidden="true" className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${encendido ? 'left-[22px]' : 'left-0.5'}`} />
+    </button>
+  );
+}
+
+/**
+ * Quién cuenta para el bono. Cada persona que alguna vez pesó tiene su interruptor: encendido
+ * cuenta, apagado no (Isaias y su jefa pesan a veces y lo suyo no debe contar). Lo que registra
+ * alguien apagado sigue en «Registros» con «Participa del bono: No», pero no entra a los
+ * resúmenes ni al ranking.
+ */
 function Participantes({ candidatos, actuales, onCerrar, onGuardado }: {
   candidatos: { id: string; nombre: string; unidades: number }[];
   actuales: string[] | null;
   onCerrar: () => void;
   onGuardado: () => void;
 }) {
-  const [sel, setSel] = useState<Set<string>>(new Set(actuales ?? []));
+  // Sin lista guardada cuentan todos: así se ve, y así se guarda si no se toca nada.
+  const [sel, setSel] = useState<Set<string>>(new Set(actuales ?? candidatos.map(c => c.id)));
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -442,6 +527,8 @@ function Participantes({ candidatos, actuales, onCerrar, onGuardado }: {
     return () => window.removeEventListener('keydown', esc);
   }, [onCerrar]);
   const alternar = (id: string) => setSel(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const activos = candidatos.filter(c => sel.has(c.id));
+  const inactivos = candidatos.filter(c => !sel.has(c.id));
 
   const guardar = async () => {
     setGuardando(true);
@@ -461,32 +548,116 @@ function Participantes({ candidatos, actuales, onCerrar, onGuardado }: {
     }
   };
 
+  const fila = (c: { id: string; nombre: string; unidades: number }) => (
+    <li key={c.id} className="flex items-center gap-3 px-2 py-2 min-h-[48px] border-b border-bg-2 last:border-b-0">
+      <div className="flex-1 min-w-0">
+        <div className="text-apoyo font-semibold text-text truncate">{c.nombre}</div>
+        <div className="text-xs text-text-3 tabular-nums">{c.unidades.toLocaleString('es-CL')} unidades pesadas desde el 29 sep</div>
+      </div>
+      <span className={`text-xs font-bold w-[74px] text-right ${sel.has(c.id) ? 'text-est-ok' : 'text-text-3'}`}>
+        {sel.has(c.id) ? 'Cuenta' : 'No cuenta'}
+      </span>
+      <Interruptor encendido={sel.has(c.id)} onCambiar={() => alternar(c.id)} etiqueta={`${c.nombre} cuenta para el bono`} />
+    </li>
+  );
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <button type="button" aria-label="Cerrar" onClick={onCerrar} className="absolute inset-0 bg-black/40 border-none cursor-default" />
       <div role="dialog" aria-modal="true" aria-labelledby="titulo-participantes"
-        className="relative bg-white rounded-xl w-full max-w-[440px] max-h-[85vh] flex flex-col">
+        className="relative bg-white rounded-xl w-full max-w-[480px] max-h-[85vh] flex flex-col">
         <div className="px-5 pt-4 pb-2">
-          <h2 id="titulo-participantes" className="m-0 text-[17px] font-bold text-text">Participantes del bono</h2>
-          <p className="m-0 mt-1 text-[13px] text-text-3">Solo ellos aparecen en el ranking. Sin ninguno elegido, se muestra a todos.</p>
+          <h2 id="titulo-participantes" className="m-0 text-titulo font-bold text-text">Quién cuenta para el bono</h2>
+          <p className="m-0 mt-1 text-sm text-text-3">
+            Apaga a quien pesa pero no participa (por ejemplo, jefaturas). Lo suyo sigue en Registros, pero no entra al ranking ni a los resúmenes de la planilla.
+          </p>
         </div>
-        <ul className="list-none m-0 px-3 py-1 overflow-auto flex-1">
-          {candidatos.map(c => (
-            <li key={c.id}>
-              <label className="flex items-center gap-3 px-2 py-2.5 rounded-md hover:bg-bg cursor-pointer min-h-[44px]">
-                <input type="checkbox" checked={sel.has(c.id)} onChange={() => alternar(c.id)} className="w-4 h-4 accent-[#1E40AF] cursor-pointer" />
-                <span className="flex-1 text-[14px] text-text">{c.nombre}</span>
-                <span className="text-[12px] text-text-3 tabular-nums">{c.unidades.toLocaleString('es-CL')} unidades</span>
-              </label>
-            </li>
-          ))}
-        </ul>
+        <div className="overflow-auto flex-1 px-3">
+          <h3 className="m-0 mt-2 mb-1 px-2 text-xs uppercase tracking-widest text-est-ok font-bold">Cuentan ({activos.length})</h3>
+          <ul className="list-none m-0 p-0">{activos.map(fila)}</ul>
+          {inactivos.length > 0 && (
+            <>
+              <h3 className="m-0 mt-4 mb-1 px-2 text-xs uppercase tracking-widest text-text-3 font-bold">No cuentan ({inactivos.length})</h3>
+              <ul className="list-none m-0 p-0">{inactivos.map(fila)}</ul>
+            </>
+          )}
+        </div>
         {error && <p role="alert" className="m-0 px-5 py-2 text-[13px] text-red">{error}</p>}
         <div className="px-5 py-3 border-t border-bg-2 flex justify-end gap-2">
           <button type="button" className={BOTON} onClick={onCerrar}>Cancelar</button>
           <button type="button" onClick={() => void guardar()} disabled={guardando}
-            className="bg-[#1E40AF] text-white border-none rounded-md px-4 py-2 text-[13px] font-bold min-h-[40px] cursor-pointer disabled:opacity-60">
-            {guardando ? 'Guardando…' : `Guardar (${sel.size})`}
+            className="bg-navy text-white border-none rounded-md px-4 py-2 text-sm font-bold min-h-[40px] cursor-pointer disabled:opacity-60">
+            {guardando ? 'Guardando…' : 'Guardar'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * La planilla de Google donde se copia todo. Una persona la crea (la cuenta de servicio no puede
+ * crear archivos propios) y la comparte como Editor con la cuenta de la app; acá se pega el link.
+ */
+function Planilla({ actual, correo, onCerrar, onGuardado }: {
+  actual: string | null; correo: string | null; onCerrar: () => void; onGuardado: () => void;
+}) {
+  const [texto, setTexto] = useState(actual ? `https://docs.google.com/spreadsheets/d/${actual}/edit` : '');
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const id = idDePlanilla(texto);
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onCerrar(); };
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [onCerrar]);
+
+  const guardar = async () => {
+    if (!id) return;
+    setGuardando(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/parametros-sistema', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clave: CLAVE_SHEET_BONO, valor: id }),
+      });
+      if (res.status === 403) throw new Error('Solo un administrador puede elegir la planilla.');
+      if (!res.ok) throw new Error(`Error ${res.status}`);
+      onGuardado();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setGuardando(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <button type="button" aria-label="Cerrar" onClick={onCerrar} className="absolute inset-0 bg-black/40 border-none cursor-default" />
+      <div role="dialog" aria-modal="true" aria-labelledby="titulo-planilla" className="relative bg-white rounded-xl w-full max-w-[520px] flex flex-col">
+        <div className="px-5 pt-4 pb-3 flex flex-col gap-3">
+          <h2 id="titulo-planilla" className="m-0 text-titulo font-bold text-text">Planilla de Google Sheets</h2>
+          <ol className="m-0 pl-5 text-sm text-text-2 flex flex-col gap-1.5">
+            <li>Crea una planilla vacía en Google Sheets (o usa una que ya tengas).</li>
+            <li>
+              Compártela como <b>Editor</b> con{' '}
+              {correo ? <code className="bg-bg-2 px-1 rounded text-xs break-all select-all">{correo}</code> : <i>la cuenta de servicio de la app (no está configurada en este entorno)</i>}.
+            </li>
+            <li>Pega aquí el link de la planilla.</li>
+          </ol>
+          <label className="flex flex-col gap-1 text-sm text-text-3">
+            Link de la planilla
+            <input type="url" value={texto} onChange={e => setTexto(e.target.value)} placeholder="https://docs.google.com/spreadsheets/d/…"
+              className="border border-border rounded-md px-3 py-2 text-apoyo text-text outline-none focus:border-info min-h-[40px]" />
+          </label>
+          {texto && !id && <p className="m-0 text-xs text-red">Ese link no parece de una planilla de Google.</p>}
+          <p className="m-0 text-xs text-text-3">La app crea sus pestañas y las reescribe en cada copia. Las pestañas que agregues tú no se tocan.</p>
+        </div>
+        {error && <p role="alert" className="m-0 px-5 pb-2 text-sm text-red">{error}</p>}
+        <div className="px-5 py-3 border-t border-bg-2 flex justify-end gap-2">
+          <button type="button" className={BOTON} onClick={onCerrar}>Cancelar</button>
+          <button type="button" onClick={() => void guardar()} disabled={!id || guardando}
+            className="bg-navy text-white border-none rounded-md px-4 py-2 text-sm font-bold min-h-[40px] cursor-pointer disabled:opacity-60">
+            {guardando ? 'Guardando…' : 'Guardar'}
           </button>
         </div>
       </div>

@@ -131,6 +131,8 @@ export interface RegistroBono {
   motivo: MotivoRegistro | null;
   /** En un `repetido`: quién se llevó la unidad. */
   primero: string | null;
+  /** La unidad de Picking (`detalle.slotId`). */
+  slotId: number | null;
 }
 
 /**
@@ -155,7 +157,7 @@ export function analizarBono(filas: FilaBono[]): { unidades: UnidadBono[]; regis
       id: f.id, createdAt: f.created_at, dia: fechaChileDe(f.created_at),
       actorId: f.actor_id, actorName, accion: f.accion, label, sourceLabel: str(d.sourceLabel),
       clase: null, contenido: str(d.contenido), peso, tiendaCod: f.tienda_cod, tiendaNombre: f.tienda_nombre,
-      fuente: f.fuente, motivo: null, primero: null,
+      fuente: f.fuente, motivo: null, primero: null, slotId: slot,
     };
     if (f.accion !== 'registrar_item') { registros.push(base); continue; }
 
