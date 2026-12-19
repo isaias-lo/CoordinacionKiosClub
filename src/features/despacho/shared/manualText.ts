@@ -31,13 +31,17 @@ export function partsOf(p: number, b: number, c: number, ch: number, a = 0, w = 
 }
 
 /** La línea de cierre: "TOTAL: 5P - 2B - 3 TIENDAS". Los chocolates se suman como bultos,
- *  igual que en el Enrutador. Separada para que la pantalla la muestre sin recalcular el formato. */
+ *  igual que en el Enrutador. Separada para que la pantalla la muestre sin recalcular el formato.
+ *
+ *  Con otro `rotulo` es el subtotal de un bloque de «Tiendas por tipo» («🚨 URGENCIA: 38P - 56B -
+ *  16 TIENDAS»): el mismo formato que el TOTAL, para que los subtotales se sumen a ojo. */
 export function lineaTotal(
   tot: { p: number; b: number; c: number; ch: number },
   nTiendas: number,
   agregados: { a: number; w: number } = { a: 0, w: 0 },
+  rotulo = 'TOTAL',
 ): string {
-  return `TOTAL: ${partsOf(tot.p, tot.b + tot.ch, tot.c, 0, agregados.a, agregados.w)} - ${nTiendas} TIENDA${nTiendas === 1 ? '' : 'S'}`;
+  return `${rotulo}: ${partsOf(tot.p, tot.b + tot.ch, tot.c, 0, agregados.a, agregados.w)} - ${nTiendas} TIENDA${nTiendas === 1 ? '' : 'S'}`;
 }
 
 /** Construye el texto "COD: 2P - 1B" + TOTAL de lo cargado en la pantalla (función pura). */

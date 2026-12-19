@@ -10,6 +10,16 @@
 // auditorías, y los pallets que salen de Picking—, con «Copiar para WhatsApp» e «Imprimir o PDF».
 // En el texto va solo el total de tiendas con pendientes; la lista, en pantalla y en el PDF.
 //
+// v2, aprobada el mismo 19/12: el texto para WhatsApp en tres partes —el resumen en una cita arriba,
+// un bloque por tipo (Urgencia, Abastecimiento, Apertura) con sus tiendas, movimientos y unidades, y
+// el resto abajo—, y la pestaña «Tiendas por tipo» del cuadro, que copia el mismo texto que Bodega ›
+// Manual / Calendario (`despacho/shared/tiendasPorTipo.ts`). Hasta 3 tiendas con pendientes se
+// nombran en el resumen; más que eso, cuántas.
+//
+// El mockup traía una línea «⏳ 1 esperando stock» (el resto `confirmed` de 48BRU Hogar). No va: a
+// este reporte llegan solo los movimientos `done` y `assigned`, el mismo recorte de la hoja y de la
+// barra (ver `PlanillaTab`), así que un resto sin stock no está en ninguno de los tres.
+//
 // ── LAS MISMAS REGLAS QUE LA PANTALLA ─────────────────────────────────────────────────────────
 //
 // «Por asignar» es un movimiento sin nombre de picker, la regla de `avanceAsignacion`, y el número
@@ -21,6 +31,7 @@ import { avanceAsignacion } from './avanceAsignacion';
 import { ORDEN_TIPOS, tipoDe, type TipoMovimiento } from './tipoMovimiento';
 import type { EstadoTienda } from './estadoTienda';
 import type { ExtraPlanilla, ExtrasDelDia } from './extrasPlanilla';
+import { tipoPrincipal, tiposDesdeMovimientos } from '@/features/despacho/shared/tiendasPorTipo';
 
 /** Cuántos de cada estado, y cuántas líneas (registros de Odoo) suman. */
 export interface Conteo {
@@ -48,10 +59,16 @@ export type TipoExtraReporte = 'Agregados' | 'Extra' | 'Solicitudes';
 export interface ReporteDia {
   /** «sábado 19/12». */
   dia: string;
+  /** «sáb 19/12», el del encabezado del texto para WhatsApp. */
+  diaCorto: string;
   /** «11:31»: de cuándo son los datos. */
   hora: string;
   movimientos: Conteo & { asignados: number; pct: number; tiendasPorAsignar: number };
-  porTipo: Array<{ tipo: TipoMovimiento; conteo: Conteo; tiendas: string[] }>;
+  /**
+   * `unidades`: las de Picking de las tiendas de ese tipo; una tienda con dos tipos cuenta en el
+   * primero según la hoja (`tipoPrincipal`). `null` si no se pudieron leer los pallets.
+   */
+  porTipo: Array<{ tipo: TipoMovimiento; conteo: Conteo; tiendas: string[]; unidades: number | null }>;
   extras: Array<{ tipo: TipoExtraReporte; conteo: Conteo }>;
   /** Cuántos de los agregados son de Cheaf. */
   cheaf: number;
@@ -74,6 +91,8 @@ export interface DatosReporte {
   estados: Readonly<Record<EstadoTienda, number>>;
   auditorias: { validadas: number; enCurso: number };
   pallets: PalletsDelDia | null;
+  /** Cuántas unidades de Picking tiene cada tienda (las mismas que cuenta `pallets`). */
+  unidadesPorTienda?: Readonly<Record<string, number>> | null;
 }
 
 const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
@@ -84,6 +103,16 @@ export function diaDelReporte(fechaISO: string): string {
   if (!m) return String(fechaISO ?? '');
   const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
   return `${DIAS[d.getUTCDay()]} ${m[3]}/${m[2]}`;
+}
+
+const DIAS_CORTOS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+
+/** «sáb 19/12» de `2026-12-19`, para el encabezado de los textos de WhatsApp. */
+export function diaCorto(fechaISO: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(fechaISO ?? '').trim());
+  if (!m) return String(fechaISO ?? '');
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return `${DIAS_CORTOS[d.getUTCDay()]} ${m[3]}/${m[2]}`;
 }
 
 /** «11:31» en hora de Chile. */
@@ -157,14 +186,24 @@ export function armarReporte(d: DatosReporte): ReporteDia {
     if (x.tipo === 'Agregado' && /cheaf/i.test(`${x.etiqueta} ${x.origin}`)) cheaf++;
   }
 
+  // Las unidades de cada tipo: las de sus tiendas, cada tienda en su tipo principal.
+  const tiposTienda = tiposDesdeMovimientos(d.movimientos);
+  const unidadesTipo = new Map<TipoMovimiento, number>();
+  for (const [cod, u] of Object.entries(d.unidadesPorTienda ?? {})) {
+    const t = tipoPrincipal(tiposTienda[cod]);
+    if (t) unidadesTipo.set(t, (unidadesTipo.get(t) ?? 0) + u);
+  }
+
   const e = d.estados;
   return {
     dia: diaDelReporte(d.fecha),
+    diaCorto: diaCorto(d.fecha),
     hora: d.hora,
     movimientos: { ...total, asignados: avance.asignados, pct: avance.pct, tiendasPorAsignar: avance.tiendas },
     porTipo: ORDEN_TIPOS.map(tipo => {
       const t = porTipo.get(tipo)!;
-      return { tipo, conteo: t.conteo, tiendas: [...t.tiendas].sort() };
+      return { tipo, conteo: t.conteo, tiendas: [...t.tiendas].sort(),
+               unidades: d.unidadesPorTienda ? (unidadesTipo.get(tipo) ?? 0) : null };
     }),
     extras: [...extras].map(([tipo, conteo]) => ({ tipo, conteo })),
     cheaf,
@@ -202,35 +241,67 @@ export function partesPallets(p: PalletsDelDia): string[] {
   return partes;
 }
 
-/** El texto para pegar en WhatsApp o en un correo. Los asteriscos son la negrita de WhatsApp. */
+const ROTULO_TIPO: Record<TipoMovimiento, string> = {
+  Urgencia: '🚨 URGENCIA', Abastecimiento: 'ABASTECIMIENTO', Apertura: 'APERTURA',
+};
+
+/** La línea de pendientes de un tipo, «⏳ 2 en curso · 21 por asignar», o `null` si no falta nada. */
+function faltaDe(c: Conteo): string | null {
+  const partes = [c.enCurso && `${c.enCurso} en curso`, c.porAsignar && `${c.porAsignar} por asignar`].filter(Boolean);
+  return partes.length ? `⏳ ${partes.join(' · ')}` : null;
+}
+
+/**
+ * El texto para pegar en WhatsApp o en un correo. Los asteriscos son la negrita de WhatsApp y
+ * «> » la cita: arriba va el resumen, que es lo que se alcanza a leer sin abrir el mensaje.
+ */
 export function textoReporte(r: ReporteDia): string {
   const m = r.movimientos;
   const ag = r.extras.find(x => x.tipo === 'Agregados')!.conteo;
   const ex = r.extras.find(x => x.tipo === 'Extra')!.conteo;
   const so = r.extras.find(x => x.tipo === 'Solicitudes')!.conteo;
-  const conPend = r.porSeccion.filter(s => s.conteo.porAsignar > 0);
-  const l: string[] = [
-    `*Picking · ${r.dia} · ${r.hora}*`, '',
-    `*Movimientos: ${m.total}*`,
-    `Hechos: ${m.hechos}`,
-    `En curso: ${m.enCurso}`,
-    `Por asignar: ${m.porAsignar}${m.tiendasPorAsignar ? ` (${m.tiendasPorAsignar} ${m.tiendasPorAsignar === 1 ? 'tienda' : 'tiendas'})` : ''}`,
-    `Asignado: ${m.pct}%`, '',
-    '*Por tipo (hechos de total)*',
-    ...r.porTipo.map(t => `${t.tipo}: ${hechosDe(t.conteo)}${t.tipo === 'Apertura' && t.tiendas.length ? ` (${tiendasCorto(t.tiendas)})` : ''}`),
-    `Agregados (con Cheaf): ${hechosDe(ag)}${r.cheaf ? ` · Cheaf: ${r.cheaf}` : ''}`,
-    `Extra: ${hechosDe(ex)} · Solicitudes: ${hechosDe(so)}`, '',
-    '*Por asignar, por sección*',
-    conPend.length ? conPend.map(s => `${s.seccion} ${s.conteo.porAsignar}`).join(' · ') : 'Nada por asignar', '',
-    '*Tiendas*',
-    `${n(r.tiendas.listas, 'lista', 'listas')} · ${r.tiendas.enCurso} en curso · ${r.tiendas.sinEmpezar} sin empezar`, '',
-    '*Auditorías*',
-    `${n(r.auditorias.validadas, 'validada', 'validadas')} · ${r.auditorias.enCurso} en curso`,
-  ];
-  if (r.pallets) {
-    l.push('', `*Pallets desde Picking: ${r.pallets.total}*`, partesPallets(r.pallets).join(' · '),
-      `Ya pesados en Bodega: ${r.pallets.pesados}`);
+
+  const resumen: string[] = [];
+  if (m.total === 0) {
+    resumen.push('*Sin movimientos del día*');
+  } else {
+    resumen.push(`*${n(m.total, 'movimiento', 'movimientos')} · ${m.pct}% asignado*`);
+    resumen.push(`Hechos ${m.hechos} · En curso ${m.enCurso}`);
+    if (m.porAsignar === 0) {
+      resumen.push('Nada por asignar ✅');
+    } else {
+      const cods = r.pendientes.map(p => p.cod);
+      resumen.push(cods.length <= 3
+        ? `Por asignar ${m.porAsignar}: ${cods.join(', ')}`
+        : `Por asignar ${m.porAsignar}, en ${cods.length} tiendas`);
+      const secs = r.porSeccion.filter(s => s.conteo.porAsignar > 0);
+      if (secs.length) resumen.push(secs.map(s => `${s.seccion} ${s.conteo.porAsignar}`).join(' · '));
+    }
   }
+  if (r.pallets) {
+    resumen.push(`*${n(r.pallets.total, 'unidad', 'unidades')}* · ${r.pallets.pesados} ${r.pallets.pesados === 1 ? 'pesada' : 'pesadas'}`);
+  }
+  if (r.tiendas.total) {
+    resumen.push(`*${r.tiendas.listas} de ${n(r.tiendas.total, 'tienda', 'tiendas')}* ${r.tiendas.listas === 1 ? 'lista' : 'listas'}`);
+  }
+
+  const l: string[] = [`*REPORTE PICKING · ${r.diaCorto} · ${r.hora}*`, '', ...resumen.map(x => `> ${x}`), ''];
+  for (const t of r.porTipo) {
+    const c = t.conteo;
+    if (!c.total) continue;
+    const quienes = t.tipo === 'Apertura' ? tiendasCorto(t.tiendas) : n(t.tiendas.length, 'tienda', 'tiendas');
+    const unidades = t.unidades === null ? '' : ` · ${n(t.unidades, 'unidad', 'unidades')}`;
+    l.push(`*${ROTULO_TIPO[t.tipo]} · ${quienes}*`,
+      `${c.hechos} de ${c.total} ${c.total === 1 ? 'hecho' : 'hechos'}${c.hechos === c.total ? ' ✅' : ''}${unidades}`);
+    const falta = faltaDe(c);
+    if (falta) l.push(falta);
+    l.push('');
+  }
+  l.push('*AGREGADOS Y SOLICITUDES*',
+    `Agregados ${hechosDe(ag)} (Cheaf ${r.cheaf})`,
+    `Solicitudes ${hechosDe(so)} · Extra ${hechosDe(ex)}`, '',
+    '*AUDITORÍAS*',
+    `${n(r.auditorias.validadas, 'validada', 'validadas')} · ${r.auditorias.enCurso} en curso`);
   return l.join('\n');
 }
 

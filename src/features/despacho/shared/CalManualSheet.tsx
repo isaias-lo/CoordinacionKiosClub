@@ -5,15 +5,19 @@ import { X, Copy, Check, Calendar, ClipboardList, TriangleAlert } from 'lucide-r
 import CalendarioColumnas from '@/features/control-interno/CalendarioColumnas';
 import { fetchCounts, type SesionRow } from '@/lib/despachoSesion';
 import { todayStr } from '@/features/despacho/rutas/utils/helpers';
-import { getTiendaSantiagoByCod } from '@/features/despacho/santiago/data/tiendasSantiago';
+import { diaCorto, horaDelReporte } from '@/features/picking/planilla/reporteDia';
 import { partsOf, buildManualText, lineaTotal, filasParaManual, type ManualLine, type ManualGrupo } from './manualText';
 import {
-  resumenPesaje, lineasPesaje, avisosAltoPorTienda, agregadosPorTienda, textoManualParaCopiar,
+  resumenPesaje, lineasPesaje, avisosAltoPorTienda, agregadosPorTienda,
   ALTO_AVISO_CM, type SlotPesaje,
 } from './manualPesaje';
+import { lineasDeSesion } from './lineasManual';
+import {
+  agruparPorTipo, llevaBloques, lineaSubtotal, marcaOtrosTipos, textoTiendasPorTipo, tiposDesdePickings,
+  type TiposPorTienda,
+} from './tiendasPorTipo';
 import { MAX_ALTO_CM } from './palletLimits';
 import { supabase } from '@/lib/supabase';
-import { combinarFilas } from '@/features/despacho/rutas/utils/conteosPorFuente';
 
 export { partsOf, buildManualText };
 export type { ManualLine };
@@ -24,14 +28,8 @@ const GRUPOS: { id: ManualGrupo; label: string }[] = [
   { id: 'fal',   label: 'REGIONES' },
 ];
 
-// Fila de despacho_sesion (data global del día) → línea del Manual, con su grupo.
-function rowToLine(r: SesionRow): ManualLine {
-  const cod = r.tienda_cod;
-  const g: ManualGrupo = r.fuente === 'regiones'
-    ? 'fal'
-    : (getTiendaSantiagoByCod(cod)?.region === 'VR' ? 'costa' : 'rm');
-  return { cod, g, p: r.pallets, b: r.bultos, c: r.contenedores, ch: r.chocolates ?? 0 };
-}
+// La fila de despacho_sesion → línea del Manual, y la combinación por tienda, viven en
+// `lineasManual.ts`: el Reporte del día de la Planilla arma con ellas las mismas líneas.
 
 interface Props {
   open: boolean;
@@ -81,31 +79,31 @@ export function CalManualSheet({ open, onClose, title, lines }: Props) {
     return () => { cancelled = true; };
   }, [open]);
 
-  // Data global + overlay de la pantalla actual. Una tienda puede tener una fila por espejo
-  // ('santiago' y 'regiones'): indexar solo por código hacía que una pisara a la otra y faltaran
-  // pallets/bultos. Igual que el Enrutador, se combinan por tienda (máximo por campo). La pantalla
-  // actual reemplaza SOLO la fila de su propio espejo, y el grupo sale de la fila combinada.
-  const manualSource = useMemo(() => {
-    const porTienda = new Map<string, Map<string, SesionRow>>();
-    const poner = (r: SesionRow) => {
-      const m = porTienda.get(r.tienda_cod) ?? new Map<string, SesionRow>();
-      m.set(String(r.fuente ?? ''), r);
-      porTienda.set(r.tienda_cod, m);
-    };
-    for (const r of globalRows) poner(r);
-    for (const ll of lines) {
-      poner({
-        fecha: '', fuente: ll.g === 'fal' ? 'regiones' : 'santiago', tienda_cod: ll.cod,
-        pallets: ll.p, bultos: ll.b, contenedores: ll.c, chocolates: ll.ch,
-      });
-    }
-    const out: ManualLine[] = [];
-    for (const m of porTienda.values()) {
-      const fila = combinarFilas(m.values());
-      if (fila) out.push(rowToLine(fila));
-    }
-    return out;
-  }, [globalRows, lines]);
+  // El tipo de cada tienda (Urgencia / Abastecimiento / Apertura) para separar la lista: la misma
+  // lectura de Odoo del semáforo (`picking_today_operations`, cacheada 30 s en el servidor). Si
+  // Odoo no responde o está apagado, la lista sale como siempre, sin bloques.
+  const [tipos, setTipos] = useState<TiposPorTienda>({});
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    fetch('/api/odoo', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'picking_today_operations', query: '', includeDoneToday: true }),
+    })
+      .then(r => (r.ok ? r.json() : null))
+      .then((j: { pickings?: Parameters<typeof tiposDesdePickings>[0] } | null) => {
+        if (!cancelled && j?.pickings) setTipos(tiposDesdePickings(j.pickings));
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [open]);
+
+  // Data global + overlay de la pantalla actual, combinadas por tienda (máximo por campo; la
+  // pantalla reemplaza SOLO la fila de su propio espejo). Ver `lineasDeSesion`.
+  const manualSource = useMemo(() => lineasDeSesion(globalRows, lines.map(ll => ({
+    fecha: '', fuente: ll.g === 'fal' ? 'regiones' : 'santiago', tienda_cod: ll.cod,
+    pallets: ll.p, bultos: ll.b, contenedores: ll.c, chocolates: ll.ch,
+  }))), [globalRows, lines]);
 
   const filteredLines = useMemo(
     () => manualSource.filter(l => !l.g || activeGroups.has(l.g)),
@@ -133,14 +131,21 @@ export function CalManualSheet({ open, onClose, title, lines }: Props) {
   // Los agregados salen de los slots: `despacho_sesion` no tiene columnas para ellos.
   const agregados    = agregadosPorTienda(slots, codsVisibles);
 
-  // Lo copiado dice lo mismo que la pantalla: tiendas CON sus avisos de alto, TOTAL y el pesaje por
-  // tipo. Sale de la misma función que arma estas líneas, así que no pueden diferir.
-  const textoCopiar = textoManualParaCopiar(withItems, tot, avisos, resumen, agregados);
+  // Lo copiado dice lo mismo que la pantalla: las tiendas —en bloques por tipo si hay urgencias o
+  // aperturas— con sus avisos de alto, el TOTAL y el pesaje por tipo. Es el MISMO texto que copia
+  // el Reporte del día de la Planilla («Copiar tiendas por tipo»): ver `tiendasPorTipo.ts`.
+  const grupos  = agruparPorTipo(withItems, tipos);
+  const bloques = llevaBloques(grupos);
 
   const copy = async () => {
-    if (!textoCopiar) return;
+    // La hora del encabezado es la de copiar: el mensaje dice de cuándo es.
+    const texto = textoTiendasPorTipo({
+      lineas: withItems, avisos, agregados, resumen, tipos,
+      dia: diaCorto(todayStr()), hora: horaDelReporte(new Date()),
+    });
+    if (!texto) return;
     try {
-      await navigator.clipboard.writeText(textoCopiar);
+      await navigator.clipboard.writeText(texto);
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch { /* clipboard no disponible */ }
@@ -214,7 +219,7 @@ export function CalManualSheet({ open, onClose, title, lines }: Props) {
               </span>
               <button
                 onClick={copy}
-                disabled={!textoCopiar}
+                disabled={withItems.length === 0}
                 className="flex items-center gap-1.5 px-3 py-1.5 bg-navy text-white rounded-card border-none font-bold text-[13px] cursor-pointer disabled:opacity-40"
               >
                 {copied ? <Check size={15} /> : <Copy size={15} />}
@@ -224,29 +229,41 @@ export function CalManualSheet({ open, onClose, title, lines }: Props) {
             <div className="flex-1 text-[13px] font-mono whitespace-pre-wrap bg-bg-2 rounded-[12px] p-3 text-text min-h-[120px]">
               {withItems.length === 0 ? 'Sin items cargados.' : (
                 <>
-                  {withItems.map(l => {
-                    const av = avisos[l.cod];
-                    const n  = av ? av.cerca + av.excede : 0;
-                    return (
-                      <div key={l.cod} className="flex items-center gap-2 flex-wrap">
-                        <span>{l.cod}: {partsOf(l.p, l.b, l.c, l.ch, agregados[l.cod]?.a ?? 0, agregados[l.cod]?.w ?? 0)}</span>
-                        {av && (
-                          <span
-                            title={av.excede
-                              ? `${av.excede} pallet${av.excede === 1 ? '' : 's'} sobre los ${MAX_ALTO_CM} cm de límite${av.cerca ? ` y ${av.cerca} cerca` : ''}`
-                              : `${av.cerca} pallet${av.cerca === 1 ? '' : 's'} entre ${ALTO_AVISO_CM} y ${MAX_ALTO_CM} cm — van a llegar altos`}
-                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-bold font-sans"
-                            style={av.excede
-                              ? { background: 'rgba(211,47,47,0.10)', color: '#D32F2F', border: '1px solid rgba(211,47,47,0.30)' }
-                              : { background: 'rgba(217,119,6,0.10)', color: '#B45309', border: '1px solid rgba(217,119,6,0.30)' }}
-                          >
-                            <TriangleAlert size={11} aria-hidden="true" />
-                            {n} alto{n === 1 ? '' : 's'}
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })}
+                  {(bloques ? grupos : [{ tipo: null, lineas: withItems }]).map((g, i) => (
+                    <div key={g.tipo ?? 'otras'} className={bloques && i > 0 ? 'mt-3' : undefined}>
+                      {bloques && <div className="font-bold">{lineaSubtotal(g, agregados)}</div>}
+                      {g.lineas.map(l => {
+                        const av = avisos[l.cod];
+                        const n  = av ? av.cerca + av.excede : 0;
+                        const marca = marcaOtrosTipos(tipos[l.cod]);
+                        return (
+                          <div key={l.cod} className="flex items-center gap-2 flex-wrap">
+                            <span>{l.cod}: {partsOf(l.p, l.b, l.c, l.ch, agregados[l.cod]?.a ?? 0, agregados[l.cod]?.w ?? 0)}</span>
+                            {marca && (
+                              <span title="También tiene movimientos de otro tipo hoy"
+                                className="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-bold font-sans bg-white text-text-2 border border-black/[0.12]">
+                                {marca}
+                              </span>
+                            )}
+                            {av && (
+                              <span
+                                title={av.excede
+                                  ? `${av.excede} pallet${av.excede === 1 ? '' : 's'} sobre los ${MAX_ALTO_CM} cm de límite${av.cerca ? ` y ${av.cerca} cerca` : ''}`
+                                  : `${av.cerca} pallet${av.cerca === 1 ? '' : 's'} entre ${ALTO_AVISO_CM} y ${MAX_ALTO_CM} cm — van a llegar altos`}
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-bold font-sans"
+                                style={av.excede
+                                  ? { background: 'rgba(211,47,47,0.10)', color: '#D32F2F', border: '1px solid rgba(211,47,47,0.30)' }
+                                  : { background: 'rgba(217,119,6,0.10)', color: '#B45309', border: '1px solid rgba(217,119,6,0.30)' }}
+                              >
+                                <TriangleAlert size={11} aria-hidden="true" />
+                                {n} alto{n === 1 ? '' : 's'}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ))}
                   <div className="mt-3 font-bold">{lineaTotal(tot, withItems.length, { a: resumen.a, w: resumen.w })}</div>
                   {lineasPeso.map((l, i) => (
                     // Una línea por tipo (Pallets, Bultos, Chocolates…), cada una con su fracción y %.

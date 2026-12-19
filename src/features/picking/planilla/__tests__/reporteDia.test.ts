@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { MovimientoPlanilla } from '../armarPlanilla';
 import type { ExtraPlanilla } from '../extrasPlanilla';
 import {
-  armarReporte, contarPalletsDelDia, diaDelReporte, horaDelReporte, htmlReporte, textoReporte,
+  armarReporte, contarPalletsDelDia, diaCorto, diaDelReporte, horaDelReporte, htmlReporte, textoReporte,
 } from '../reporteDia';
 
 function mov(p: Partial<MovimientoPlanilla> & { cod: string }): MovimientoPlanilla {
@@ -69,27 +69,59 @@ describe('contarPalletsDelDia', () => {
 });
 
 describe('textoReporte', () => {
-  it('el texto que se pega, entero', () => {
+  it('el texto que se pega, entero: el resumen en cita, un bloque por tipo y el resto abajo', () => {
     expect(textoReporte(r)).toBe([
-      '*Picking · sábado 19/12 · 11:31*', '',
-      '*Movimientos: 6*', 'Hechos: 2', 'En curso: 1', 'Por asignar: 3 (2 tiendas)', 'Asignado: 50%', '',
-      '*Por tipo (hechos de total)*', 'Urgencia: 2 de 3', 'Abastecimiento: 0 de 1', 'Apertura: 0 de 2 (67ACH)',
-      'Agregados (con Cheaf): 1 de 1 · Cheaf: 1', 'Extra: 0 · Solicitudes: 0 de 1', '',
-      '*Por asignar, por sección*', 'Comida 1 · Aseo 1 · Hogar 1', '',
-      '*Tiendas*', '1 lista · 2 en curso · 0 sin empezar', '',
-      '*Auditorías*', '0 validadas · 1 en curso', '',
-      '*Pallets desde Picking: 4*', 'Pallets 1 · Bultos 1 · Chocolates 2', 'Ya pesados en Bodega: 2',
+      '*REPORTE PICKING · sáb 19/12 · 11:31*', '',
+      '> *6 movimientos · 50% asignado*',
+      '> Hechos 2 · En curso 1',
+      '> Por asignar 3: 02SCL, 67ACH',
+      '> Comida 1 · Aseo 1 · Hogar 1',
+      '> *4 unidades* · 2 pesadas',
+      '> *1 de 3 tiendas* lista', '',
+      '*🚨 URGENCIA · 2 tiendas*', '2 de 3 hechos', '⏳ 1 en curso', '',
+      '*ABASTECIMIENTO · 1 tienda*', '0 de 1 hecho', '⏳ 1 por asignar', '',
+      '*APERTURA · 67ACH*', '0 de 2 hechos', '⏳ 2 por asignar', '',
+      '*AGREGADOS Y SOLICITUDES*', 'Agregados 1 de 1 (Cheaf 1)', 'Solicitudes 0 de 1 · Extra 0', '',
+      '*AUDITORÍAS*', '0 validadas · 1 en curso',
     ].join('\n'));
   });
-  it('sin pallets leídos, el resto sale igual', () => {
-    expect(textoReporte({ ...r, pallets: null })).not.toContain('Pallets desde Picking');
+  it('con más de 3 tiendas por asignar dice cuántas, no cuáles', () => {
+    const muchas = armarReporte({ fecha: '2026-12-19', hora: '11:31',
+      movimientos: ['01TPS', '02SCL', '05LP', '13PIE'].map(cod => mov({ cod, tipo: 'Urgencia', picker: '' })),
+      extras: { porTienda: new Map(), fueraDelDia: [] }, estados: { lista: 0, 'en-curso': 0, 'sin-empezar': 4 },
+      auditorias: { validadas: 0, enCurso: 0 }, pallets: null });
+    expect(textoReporte(muchas)).toContain('> Por asignar 4, en 4 tiendas\n> Comida 4');
   });
-  it('sin nada por asignar lo dice', () => {
+  it('las unidades de cada tipo: cada tienda en el primero de los suyos, y las sin tipo fuera', () => {
+    const conUnidades = armarReporte({ fecha: '2026-12-19', hora: '11:31', movimientos,
+      extras: { porTienda: new Map(), fueraDelDia: [] }, estados: { lista: 1, 'en-curso': 2, 'sin-empezar': 0 },
+      auditorias: { validadas: 0, enCurso: 0 }, pallets: null,
+      unidadesPorTienda: { '01TPS': 8, '02SCL': 9, '67ACH': 13, '99XXX': 2 } });
+    // 02SCL tiene urgencia y abastecimiento: cuenta en Urgencia. 99XXX no tiene movimientos del día.
+    expect(conUnidades.porTipo.map(t => [t.tipo, t.unidades])).toEqual([['Urgencia', 17], ['Abastecimiento', 0], ['Apertura', 13]]);
+    expect(textoReporte(conUnidades)).toContain('*🚨 URGENCIA · 2 tiendas*\n2 de 3 hechos · 17 unidades');
+    expect(r.porTipo.every(t => t.unidades === null)).toBe(true);
+  });
+  it('sin pallets leídos, el resto sale igual', () => {
+    const t = textoReporte({ ...r, pallets: null });
+    expect(t).not.toContain('unidades*');
+    expect(t).toContain('> *1 de 3 tiendas* lista');
+  });
+  it('sin nada por asignar lo dice, y el tipo completo lleva su ✅', () => {
     const sin = armarReporte({ fecha: '2026-12-19', hora: '18:00', movimientos: [mov({ cod: '01TPS', estado: 'done' })],
       extras: { porTienda: new Map(), fueraDelDia: [] }, estados: { lista: 1, 'en-curso': 0, 'sin-empezar': 0 },
       auditorias: { validadas: 1, enCurso: 0 }, pallets: null });
-    expect(textoReporte(sin)).toContain('*Por asignar, por sección*\nNada por asignar');
-    expect(textoReporte(sin)).toContain('Por asignar: 0\nAsignado: 100%');
+    const t = textoReporte(sin);
+    expect(t).toContain('> *1 movimiento · 100% asignado*\n> Hechos 1 · En curso 0\n> Nada por asignar ✅');
+    expect(t).toContain('*ABASTECIMIENTO · 1 tienda*\n1 de 1 hecho ✅\n\n');
+    expect(t).toContain('*AUDITORÍAS*\n1 validada · 0 en curso');
+  });
+  it('un tipo sin movimientos no ocupa bloque', () => {
+    const t = textoReporte(armarReporte({ fecha: '2026-12-18', hora: '18:00', movimientos: [mov({ cod: '01TPS', estado: 'done' })],
+      extras: { porTienda: new Map(), fueraDelDia: [] }, estados: { lista: 1, 'en-curso': 0, 'sin-empezar': 0 },
+      auditorias: { validadas: 0, enCurso: 0 }, pallets: null }));
+    expect(t).not.toContain('URGENCIA');
+    expect(t).not.toContain('APERTURA');
   });
 });
 
@@ -107,6 +139,9 @@ describe('htmlReporte', () => {
 describe('día y hora', () => {
   it('«sábado 19/12» y la hora de Chile', () => {
     expect(diaDelReporte('2026-12-19')).toBe('sábado 19/12');
+    expect(diaCorto('2026-12-19')).toBe('sáb 19/12');
+    expect(diaCorto('2026-12-21')).toBe('lun 21/12');
+    expect(diaCorto('mal')).toBe('mal');
     expect(horaDelReporte(new Date('2026-12-19T14:31:00Z'))).toBe('11:31');
   });
 });
