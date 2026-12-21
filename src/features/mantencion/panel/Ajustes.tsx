@@ -7,14 +7,40 @@ import { AjustesSchema, CAMPOS_AJUSTE, nombreCategoria } from '../utils/ajustes'
 import type { ConfigMant } from '../utils/tablero';
 import { Aviso, BotonSecundario, Tarjeta, estiloCampo } from '../ui';
 import { fmtFechaHoraChile } from '@/lib/fechaChile';
+import { Equipo } from './Equipo';
 
-/** Umbrales y pesos del tablero, y la lista de categorías sugeridas. Cada cambio queda en la bitácora. */
+const SECCIONES = [
+  { id: 'equipo', texto: 'Equipo' },
+  { id: 'alertas', texto: 'Alertas' },
+  { id: 'categorias', texto: 'Categorías' },
+  { id: 'hoja', texto: 'Hoja de Google' },
+] as const;
+type Seccion = (typeof SECCIONES)[number]['id'];
+
+/**
+ * Ajustes en cuatro partes (tablero 16, aprobado el 21/12/2026). Equipo va primero: sin tiendas
+ * asignadas, un supervisor no puede pedir nada (ver `utils/equipo.ts`). Cada cambio de umbrales y
+ * categorías queda en la bitácora, como antes.
+ */
 export function Ajustes({ datos, alGuardar }: { datos: DatosAjustes; alGuardar: () => Promise<void> }) {
+  const [seccion, setSeccion] = useState<Seccion>('equipo');
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <Umbrales datos={datos} alGuardar={alGuardar} />
-      <Categorias datos={datos} alGuardar={alGuardar} />
-      <HojaGoogle />
+    <div className="space-y-4">
+      <div role="group" aria-label="Partes de Ajustes" className="flex flex-wrap gap-1.5">
+        {SECCIONES.map(s => (
+          <button key={s.id} type="button" aria-pressed={seccion === s.id} onClick={() => setSeccion(s.id)}
+            className="min-h-[38px] rounded-full px-4 text-sm font-semibold"
+            style={seccion === s.id
+              ? { background: 'var(--color-text)', color: 'var(--color-bg)' }
+              : { background: 'var(--color-bg-2)', color: 'var(--color-text-sub)' }}>
+            {s.texto}
+          </button>
+        ))}
+      </div>
+      {seccion === 'equipo' && <Equipo />}
+      {seccion === 'alertas' && <Umbrales datos={datos} alGuardar={alGuardar} />}
+      {seccion === 'categorias' && <Categorias datos={datos} alGuardar={alGuardar} />}
+      {seccion === 'hoja' && <HojaGoogle />}
     </div>
   );
 }
