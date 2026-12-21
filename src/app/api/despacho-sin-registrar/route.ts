@@ -72,7 +72,11 @@ export async function GET(request: NextRequest) {
 
     // 1. Lo pesado del período.
     const slots = await todas<SlotPesado>((a, b) => sb.from('picking_pallets')
-      .select('id, date, store_cod, tipo, seq, contenido, peso_kg, alto, largo, ancho, peso_v, estado, refs, batch, created_at')
+      // Lo demás (medidas, referencias, batch) solo hace falta para armar las filas a escribir. El
+      // aviso se pide cada 5 minutos desde cada Bodega y mira varios días de pallets.
+      .select(conFilas
+        ? 'id, date, store_cod, tipo, seq, contenido, peso_kg, alto, largo, ancho, peso_v, estado, refs, batch, created_at'
+        : 'id, date, store_cod, tipo, seq, peso_kg, created_at')
       .gte('date', desde).lte('date', hasta)
       .eq('is_active', true).is('combined_into', null).gt('peso_kg', 0)
       .in('tipo', [...TIPOS_QUE_SE_REGISTRAN])

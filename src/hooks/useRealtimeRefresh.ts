@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
+import { pestanaALaVista } from '@/lib/ritmoDePoll';
 
 /**
  * Subscribes to INSERT / UPDATE / DELETE on one or more Supabase tables
@@ -11,7 +12,7 @@ import { supabase } from '@/lib/supabase';
  *                    e.g. "picking_pallets:date=eq.2026-06-08,despacho_rm"
  * @param onRefresh   Callback invoked on any data change. Keep it stable (useCallback).
  * @param enabled     Pass false to pause the subscription.
- * @param pollMs      Polling fallback interval in ms (default 15 000). Disconnected: every pollMs. Connected: every max(4×pollMs, 60 s) while visible.
+ * @param pollMs      Polling fallback interval in ms (default 15 000). Only while the tab is visible; on return it catches up. Disconnected: every pollMs. Connected: every max(4×pollMs, 60 s).
  * @param debounceMs  Debounce realtime events in ms (default 0 = no debounce).
  */
 export function useRealtimeRefresh(
@@ -70,17 +71,26 @@ export function useRealtimeRefresh(
     let ultimo = Date.now();
     const pollId = setInterval(() => {
       const ahora = Date.now();
-      const visible = typeof document === 'undefined' || document.visibilityState === 'visible';
-      if (!connectedRef.current || (visible && ahora - ultimo >= lentoMs)) {
+      // Oculta no consulta ni con el canal caído: al volver se pone al día (abajo).
+      if (!pestanaALaVista()) return;
+      if (!connectedRef.current || ahora - ultimo >= lentoMs) {
         ultimo = ahora;
         cbRef.current();
       }
     }, pollMs);
+    const alVolver = () => {
+      const ahora = Date.now();
+      if (!pestanaALaVista() || ahora - ultimo < pollMs) return;
+      ultimo = ahora;
+      cbRef.current();
+    };
+    document.addEventListener('visibilitychange', alVolver);
 
     return () => {
       connectedRef.current = false;
       supabase.removeChannel(ch);
       clearInterval(pollId);
+      document.removeEventListener('visibilitychange', alVolver);
       if (timerRef.current) clearTimeout(timerRef.current);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps

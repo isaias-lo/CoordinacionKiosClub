@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { supabase } from '../../../lib/supabase';
 import { fechaChile } from '@/lib/fechaChile';
+import { pestanaALaVista } from '@/lib/ritmoDePoll';
 
 export type StoreProgress = {
   total: number;
@@ -48,8 +49,11 @@ export function useOdooProgress(): Map<string, StoreProgress> {
   // depender de que alguien tenga Picking abierto. La llamada a Odoo la limita
   // el TTL del endpoint (máx 1/min en total), así que esto NO sobrecarga.
   useEffect(() => {
-    const id = setInterval(() => { void load(); }, 60_000);
-    return () => clearInterval(id);
+    // Oculta no consulta: al volver a mirarla se pone al día.
+    const siSeVe = () => { if (pestanaALaVista()) void load(); };
+    const id = setInterval(siSeVe, 60_000);
+    document.addEventListener('visibilitychange', siSeVe);
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', siSeVe); };
   }, [load]);
 
   useEffect(() => {

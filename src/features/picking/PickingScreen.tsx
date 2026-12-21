@@ -109,6 +109,8 @@ import { ocultarSinAsignar } from './sinAsignar';
 import { usaSelectorDeTiendas, seleccionVencida } from './selectorTiendas';
 import { unirBatches } from '@/features/despacho/shared/hojaDespacho';
 import { limitesDiaChile } from '@/lib/fechaChile';
+import { mismosPallets, sumarNovedades, unPocoAntes } from '@/lib/filasQueCambiaron';
+import { pestanaALaVista, tocaCompleta } from '@/lib/ritmoDePoll';
 import { ProveedorPersonas } from './ajustes/PersonasContext';
 
 
@@ -443,7 +445,9 @@ export function PickingScreen() {
       const leer = (campos: string) => supabase
         .from('picking_session_state')
         .select(campos)
-        .eq('date', todayISO());
+        .eq('date', todayISO())
+        // El progreso de Odoo vive en la misma tabla y acá no se usa: es la mitad de las filas.
+        .neq('tipo', 'odoo-progress');
       const BASICO = 'state_key, picker_label, tipo, updated_at';
       let { data, error } = await leer(sinTrazaRef.current ? BASICO : `${BASICO}, origen, cambiado_por`);
       if (error && !sinTrazaRef.current && faltaTrazaDelNombre(error.message)) {
@@ -457,7 +461,7 @@ export function PickingScreen() {
   useEffect(() => { void loadSessionState(); }, [loadSessionState]);
   // Debounce 1 s: upsertSessionState fires on every keystroke (500 ms debounced writes),
   // so the subscriber would reload on every character typed by any supervisor.
-  useRealtimeRefresh('picking_session_state', loadSessionState, true, 15000, 1000);
+  useRealtimeRefresh('picking_session_state:tipo=neq.odoo-progress', loadSessionState, true, 15000, 1000);
 
   // La fila del nombre de cada tarjeta: de ahí sale «Cambiado en la Planilla a las 12:41» (paso 3c).
   const filaNombrePorClave = useMemo(() => {
@@ -721,14 +725,26 @@ export function PickingScreen() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile?.id]);
 
+  // Se baja el día entero una vez y después solo lo nuevo: estas tablas no se borran nunca, y una
+  // reimpresión mueve `printed_at` a la hora actual. Bajarlas enteras cada minuto en cada equipo era
+  // de lo que más tráfico gastaba (21/12/2026: 180 KB por vuelta). Ver `sumarNovedades`.
+  const ultimaImpresionRef = useRef<{ dia: string; hasta: string } | null>(null);
   const loadPrintRecords = useCallback(async () => {
     try {
-      const { data } = await supabase
+      const dia = todayISO();
+      const desde = ultimaImpresionRef.current?.dia === dia ? ultimaImpresionRef.current.hasta : null;
+      let consulta = supabase
         .from('picking_prints')
         .select('state_key, printed_at, picker_label, pallets, tipo, printed_by_name, print_count, batch')
-        .eq('date', todayISO())
-        .order('printed_at', { ascending: true });
-      if (data) setPrintRecords(data as PrintRecord[]);
+        .eq('date', dia);
+      if (desde) consulta = consulta.gte('printed_at', unPocoAntes(desde));
+      const { data } = await consulta.order('printed_at', { ascending: true });
+      if (!data) return;
+      const filas = data as PrintRecord[];
+      setPrintRecords(prev => (desde ? sumarNovedades(prev, filas, f => f.state_key, f => f.printed_at) : filas));
+      const ultima = filas[filas.length - 1]?.printed_at;
+      if (ultima) ultimaImpresionRef.current = { dia, hasta: ultima };
+      else if (!desde) ultimaImpresionRef.current = null;
     } catch { /* silent */ }
   }, []);
 
@@ -757,14 +773,23 @@ export function PickingScreen() {
   // ── Auditoría de altas/bajas de pallets (crear / eliminar) ──────────────────
   const [pickingEventos, setPickingEventos] = useState<PickingEvento[]>([]);
 
+  const ultimoEventoRef = useRef<{ dia: string; hasta: string } | null>(null);
   const loadEventos = useCallback(async () => {
     try {
-      const { data } = await supabase
+      const dia = todayISO();
+      const desde = ultimoEventoRef.current?.dia === dia ? ultimoEventoRef.current.hasta : null;
+      let consulta = supabase
         .from('picking_eventos')
         .select('id, date, event_type, pallet_id, state_key, store_cod, tipo, picker_label, actor_name, created_at')
-        .eq('date', todayISO())
-        .order('created_at', { ascending: true });
-      if (data) setPickingEventos(data as PickingEvento[]);
+        .eq('date', dia);
+      if (desde) consulta = consulta.gte('created_at', unPocoAntes(desde));
+      const { data } = await consulta.order('created_at', { ascending: true });
+      if (!data) return;
+      const filas = data as PickingEvento[];
+      setPickingEventos(prev => (desde ? sumarNovedades(prev, filas, f => f.id, f => f.created_at) : filas));
+      const ultimo = filas[filas.length - 1]?.created_at;
+      if (ultimo) ultimoEventoRef.current = { dia, hasta: ultimo };
+      else if (!desde) ultimoEventoRef.current = null;
     } catch { /* silent */ }
   }, []);
 
@@ -781,6 +806,7 @@ export function PickingScreen() {
   // ── Pallet slots: DB-backed, real-time ──────────────────────────────────────
   // Uses the browser Supabase client directly to avoid the Next.js API round-trip on
   // every realtime-triggered reload. RLS on picking_pallets allows all authenticated users.
+  const slotsDeBodegaRef = useRef<Map<number, number | null>>(new Map());
   const loadPalletSlots = useCallback(async () => {
     try {
       const { data } = await supabase
@@ -795,11 +821,14 @@ export function PickingScreen() {
         // Sus números sí se guardan: están tomados y Picking no puede repetirlos.
         const slots: PalletSlot[] = [];
         const deBodega: Record<string, number[]> = {};
+        const idsDeBodega = new Map<number, number | null>();
         for (const s of data as PalletSlot[]) {
           if (!esSlotDeBodega(s)) { slots.push(s); continue; }
+          idsDeBodega.set(s.id, s.peso_kg ?? null);
           if (s.seq != null) (deBodega[claveNumeracion(s.store_cod, s.tipo)] ??= []).push(s.seq);
         }
         setSeqsBodega(deBodega);
+        slotsDeBodegaRef.current = idsDeBodega;
         // Una recarga mientras algo viaja no puede deshacerlo en pantalla: la unidad que se está
         // quitando no vuelve (si volvía, el siguiente «−» se llevaba OTRA), y la provisoria que
         // todavía no tiene respuesta sigue contando (si se iba, invitaba a apretar «+» de nuevo).
@@ -859,8 +888,28 @@ export function PickingScreen() {
   // Polling fallback: si algún evento de INSERT fue perdido por el WebSocket
   // (corte breve, throttle de Supabase), el ciclo de 60 s lo recupera.
   useEffect(() => {
-    const id = setInterval(() => { void loadPalletSlots(); }, 60_000);
-    return () => clearInterval(id);
+    // Primero se pregunta barato (id y peso, ~8 KB) y se baja todo (~150 KB) solo si algo no calza
+    // con lo que hay en pantalla. Cada cinco vueltas, completo igual: un cambio de número o de
+    // referencia que se perdió no se ve en esa pregunta.
+    let vuelta = 0;
+    const revisar = async () => {
+      if (!pestanaALaVista()) return;
+      vuelta += 1;
+      if (tocaCompleta(vuelta, 5)) { await loadPalletSlots(); return; }
+      const { data, error } = await supabase
+        .from('picking_pallets')
+        .select('id, peso_kg')
+        .eq('date', todayISO())
+        .eq('is_active', true);
+      if (error || !data) return;
+      const local = new Map(slotsDeBodegaRef.current);
+      for (const s of palletSlotsRef.current) if (s.id > 0) local.set(s.id, s.peso_kg ?? null);
+      if (!mismosPallets(local, data)) await loadPalletSlots();
+    };
+    const siSeVe = () => { void revisar().catch(() => {}); };
+    const id = setInterval(siSeVe, 60_000);
+    document.addEventListener('visibilitychange', siSeVe);
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', siSeVe); };
   }, [loadPalletSlots]);
   // Incremental realtime: apply INSERT/UPDATE/DELETE deltas directly to local state
   // instead of doing a full DB reload on every event. Eliminates the query storm where
@@ -1145,7 +1194,8 @@ export function PickingScreen() {
 
   // Cargar canonical names una vez que el token esté disponible (profile cargado)
   useEffect(() => { if (profile) void loadCanonicalNames(); }, [loadCanonicalNames, profile]);
-  useRealtimeRefresh('picker_canonical_names', loadCanonicalNames);
+  // Cambian pocas veces al mes: cada 5 minutos alcanza.
+  useRealtimeRefresh('picker_canonical_names', loadCanonicalNames, true, 75_000);
 
   // Cargar nombres de tiendas desde Supabase — mismo patrón que CalendarioColumnas.
   // Sobreescribe TIENDAS_INICIAL con los datos editados en /admin/tiendas.
