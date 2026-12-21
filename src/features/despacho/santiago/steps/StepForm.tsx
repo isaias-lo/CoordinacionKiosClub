@@ -25,6 +25,7 @@ import { juntadoTrasSumar, juntadoTrasUnir, juntadoDeTienda, letraPieza, horaCor
 import { SelectorTipoCarga } from '@/features/despacho/shared/SelectorTipoCarga';
 import { tipoBloqueadoDeSlot } from '@/features/despacho/shared/tipoDeSlot';
 import { numeroParaUnidadNueva, numerarPorClase, contarPorClase, ordenDeItem, renumerarOrden, etiquetaCard, claseSantiago, bultosSantiago, rotuloDeUnidad } from '@/features/despacho/shared/numeroCard';
+import { conteosSantiago } from '@/features/despacho/shared/conteosDeBodega';
 import { leerPeso, limpiarTecleo, avisoDePeso, pesoFueraDeRango } from '@/features/despacho/shared/pesoIngresado';
 import { remapSlots, etiquetaSuma } from '@/features/despacho/shared/deshacerSuma';
 import { recrearSlotConNumero } from '@/features/despacho/shared/recrearSlot';
@@ -431,7 +432,7 @@ type StepFormProps = {
 
 export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: StepFormProps = {}) {
   const router = useRouter();
-  const { state, dispatch, flushPending, canalSano, catchUp } = useSantiago();
+  const { state, dispatch, flushPending, canalSano, catchUp, hidratado } = useSantiago();
   const { showToast } = useApp();
   // El cruce contra Odoo, solo para administración. `veElCruce` decide quién lo ve, y ese mismo
   // booleano apaga la consulta: quien no ve el bloque no paga el pedido. Ver `cruceTienda.ts`.
@@ -833,20 +834,18 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
   /* Despacho ↔ Santiago bidirectional sync */
   const [despachoCounts, setDespachoCounts] = useState<Record<string, { p: number; b: number; c: number }>>({});
 
-  // Write santiagoCounts whenever items change → Despacho reads this
+  // Publica los conteos en `despacho_sesion` (el Enrutador los lee por Realtime) y en el caché
+  // `santiagoCounts`, cada vez que cambian los ítems — ya hidratado (ver `shared/conteosDeBodega.ts`).
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const counts: Record<string, { p: number; b: number; c: number; ch: number }> = {};
-    // [P5] Tiendas que ESTE cliente tiene en pantalla: acota el borrado de `despacho_sesion` a su
-    // propio universo, para no borrar las cargadas por otra persona (ver pushCounts).
-    const conocidas = Object.keys(items);
-    Object.entries(items).forEach(([cod, list]) => {
-      const p  = list.filter(i => i.tipo === 'Pallet').length;
-      const b  = bultosSantiago(list);   // los agregados viajan como bulto — ver numeroCard
-      const c  = list.filter(i => i.tipo === 'Contenedor').length;
-      const ch = list.filter(i => i.tipo === 'Chocolate').length;
-      if (p > 0 || b > 0 || c > 0 || ch > 0) counts[cod] = { p, b, c, ch };
-    });
+    // Hasta que no se baja el estado del día, `items` es el arranque de localStorage, que puede
+    // tener horas: publicarlo hacía caer a 0 o 1 los pallets de las tiendas en el Enrutador cada
+    // vez que alguien abría Bodega (19/12/2026). Ver `shared/conteosDeBodega.ts`.
+    // [P5] `conocidas` = tiendas que ESTE cliente tiene en pantalla: acota el borrado de
+    // `despacho_sesion` a su propio universo (ver pushCounts). Los agregados viajan como bulto.
+    const publicar = conteosSantiago({ hidratado, items, bultos: bultosSantiago });
+    if (!publicar) return;
+    const { counts, conocidas } = publicar;
     // EL DÍA DE LA SESIÓN, no el de hoy. Esta pantalla cargó el estado de ese día y muestra sus
     // tiendas: lo que haya acá le pertenece. Una pestaña abierta desde el viernes escribía la
     // carga del viernes con la fecha de hoy — 19 pallets y 6 bultos fantasma en el Manual del
@@ -856,7 +855,7 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
     // un `const todayKey = fechaChile()` que la tapaba y volvía a calcular la fecha en cada push.
     localStorage.setItem('santiagoCounts', JSON.stringify({ date: todayKey, counts }));
     pushCounts('santiago', counts, conocidas, todayKey).catch(() => {});
-  }, [items]);
+  }, [items, hidratado]);
 
   // Read despachoCounts → sync from Despacho
   useEffect(() => {

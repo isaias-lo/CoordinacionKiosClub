@@ -256,6 +256,10 @@ interface AppContextValue {
    *  memoria; si el compañero guardó mientras este equipo estaba en background, el peso llegaba
    *  rápido por picking_pallets pero el ítem "guardado" podía demorar minutos. */
   catchUp: () => void;
+  /** `true` cuando ya se bajó el estado del día desde el servidor (o la bajada falló). Antes de eso
+   *  el estado es el arranque de localStorage, que puede tener horas: no hay que publicar conteos
+   *  con él. Ver `features/despacho/shared/conteosDeBodega.ts`. */
+  hidratado: boolean;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -318,6 +322,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const debounceRef     = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isPushingRef    = useRef(false); // true while the async Supabase upsert is in-flight
   const isInitializedRef = useRef(false);
+  // Lo mismo que `isInitializedRef`, pero como estado: los efectos que publican conteos tienen que
+  // volver a correr cuando cambia. Ver `hidratado` en AppContextValue.
+  const [hidratado, setHidratado] = useState(false);
   const clearedAtRef    = useRef<number>(0); // timestamp of last intentional CLEAR_ALL push
   const lastPushCompletedAtRef = useRef<number>(0); // timestamp when last Supabase push completed
   const lastPushTimestampRef   = useRef<number>(0); // pushedAt value included in last push payload
@@ -344,6 +351,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // Load + subscribe + poll (Realtime fires instantly; poll is the guaranteed fallback)
   useEffect(() => {
     isInitializedRef.current = false;
+    setHidratado(false);
     if (!userId) return;
 
     const handleRemote = (remoteState: unknown, updatedAt?: number) => {
@@ -468,8 +476,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       .then((m) => {
         isInitializedRef.current = true;
         if (m?.state) handleRemote(m.state, m.updatedAt ?? undefined);
+        setHidratado(true);
       })
-      .catch(() => { isInitializedRef.current = true; });
+      .catch(() => { isInitializedRef.current = true; setHidratado(true); });
 
     // Realtime subscription (instant when WebSocket works). Track connection health so the
     // polling fallback below only runs when Realtime is actually down — otherwise we'd
@@ -630,7 +639,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const catchUp = useCallback(() => catchUpRef.current(), []);
 
   return (
-    <AppContext.Provider value={{ state, dispatch, showToast, getStats, flushPending, canalSano, catchUp }}>
+    <AppContext.Provider value={{ state, dispatch, showToast, getStats, flushPending, canalSano, catchUp, hidratado }}>
       {children}
     </AppContext.Provider>
   );

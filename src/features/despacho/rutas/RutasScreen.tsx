@@ -671,66 +671,13 @@ export default function RutasScreen() {
         }
       } catch (_) {}
 
-      // Live: continuous sync from Santiago bodega item registration
-      try {
-        const rawCounts = localStorage.getItem('santiagoCounts');
-        if (rawCounts) {
-          const sc: { date?: string; counts?: Record<string, { p: number; b: number; c?: number; ch?: number }> } = JSON.parse(rawCounts);
-          const todayKey = fechaChile();
-          const counts = (sc.date && sc.date === todayKey)
-            ? (sc.counts ?? null)
-            : (!sc.date ? null : null); // reject legacy or wrong-date data
-          if (counts) {
-            setCalT(prev => {
-              const merged = { ...prev };
-              let changed = false;
-              Object.entries(counts).forEach(([cod, data]) => {
-                const c = norm(cod);
-                const newC  = data.c  ?? 0;
-                const newCh = data.ch ?? 0;
-                if (merged[c]) {
-                  if (merged[c].p !== data.p || merged[c].b !== data.b || merged[c].c !== newC || merged[c].ch !== newCh) {
-                    merged[c] = { ...merged[c], p: data.p, b: data.b, c: newC, ch: newCh, on: data.p > 0 || data.b > 0 || newC > 0 || newCh > 0 };
-                    changed = true;
-                  }
-                }
-              });
-              return changed ? merged : prev;
-            });
-          }
-        }
-      } catch (_) {}
-
-      // Live: continuous sync from Regiones bodega item registration
-      try {
-        const rawRegiones = localStorage.getItem('regionesCounts');
-        if (rawRegiones) {
-          const rc: { date?: string; counts?: Record<string, { p: number; b: number; c?: number; ch?: number }> } = JSON.parse(rawRegiones);
-          const todayKey = fechaChile();
-          const counts = (rc.date && rc.date === todayKey) ? (rc.counts ?? null) : null;
-          if (counts) {
-            setCalT(prev => {
-              const merged = { ...prev };
-              let changed = false;
-              Object.entries(counts).forEach(([cod, data]) => {
-                const c = norm(cod);
-                const newC  = data.c  ?? 0;
-                const newCh = data.ch ?? 0;
-                if (merged[c]) {
-                  if (merged[c].p !== data.p || merged[c].b !== data.b || merged[c].c !== newC || merged[c].ch !== newCh) {
-                    merged[c] = { ...merged[c], p: data.p, b: data.b, c: newC, ch: newCh, on: data.p > 0 || data.b > 0 || newC > 0 || newCh > 0 };
-                    changed = true;
-                  }
-                } else if (data.p > 0 || data.b > 0 || newC > 0 || newCh > 0) {
-                  merged[c] = { on: true, p: data.p, b: data.b, c: newC, ch: newCh, g: 'fal' };
-                  changed = true;
-                }
-              });
-              return changed ? merged : prev;
-            });
-          }
-        }
-      } catch (_) {}
+      // [19/12/2026] Acá se leían también `santiagoCounts` y `regionesCounts` cada 2 s, los cachés
+      // que Bodega deja en localStorage de ESTE equipo. Se sacó porque pisaba lo bueno: traían la
+      // fila de UN solo espejo, sin pasar por `combinarFilas` (una tienda de Región con 4P en
+      // Nacional volvía a 1P por su fila de RM/Costa), y quedaban con el número de la última vez
+      // que se abrió Bodega en este equipo, aunque fuera de la mañana. Los conteos llegan por
+      // `despacho_sesion` (fetch inicial + Realtime, más abajo), que ya combina los dos espejos;
+      // Bodega de este mismo equipo también escribe ahí. Ver `shared/conteosDeBodega.ts`.
     };
 
     syncFromSantiago();
