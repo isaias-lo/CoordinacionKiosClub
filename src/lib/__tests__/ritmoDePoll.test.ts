@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { debeConsultar, TICK_MS, TICKS_CON_CANAL_SANO } from '../ritmoDePoll';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { debeConsultar, pestanaALaVista, tocaCompleta, TICK_MS, TICKS_CON_CANAL_SANO } from '../ritmoDePoll';
 
 describe('con el canal caído, el respaldo de siempre', () => {
   it.each([1, 2, 3, 4, 5, 17])('tick %i consulta', (t) => {
@@ -49,5 +49,23 @@ describe('casos de borde', () => {
 
   it('el ritmo se puede ajustar', () => {
     expect([1, 2].map(t => debeConsultar(true, t, 2))).toEqual([false, true]);
+  });
+});
+
+describe('consulta completa de vez en cuando', () => {
+  it('una de cada diez', () => {
+    expect(Array.from({ length: 20 }, (_, i) => i + 1).filter(n => tocaCompleta(n))).toEqual([10, 20]);
+  });
+});
+
+describe('pestanaALaVista', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+  it('oculta no, visible sí, sin documento (servidor) sí', () => {
+    vi.stubGlobal('document', { visibilityState: 'hidden' });
+    expect(pestanaALaVista()).toBe(false);
+    vi.stubGlobal('document', { visibilityState: 'visible' });
+    expect(pestanaALaVista()).toBe(true);
+    vi.stubGlobal('document', undefined);
+    expect(pestanaALaVista()).toBe(true);
   });
 });

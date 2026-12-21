@@ -62,13 +62,26 @@ export interface SessionStateMeta { state: unknown; updatedAt: number | null }
  * ordenar los sync por reloj del SERVIDOR (C3/RC-6). La usan las vistas de Bodega; el resto de las
  * fuentes siguen usando `fetchSessionState` sin cambios.
  */
-export async function fetchSessionStateMeta(fuente: Fuente, fecha: string = todayISO()): Promise<SessionStateMeta | null> {
-  const { data, error } = await supabase
+export async function fetchSessionStateMeta(
+  fuente: Fuente,
+  fecha: string = todayISO(),
+  /**
+   * `updated_at` (ms, reloj del servidor) de lo último que ya se incorporó. Con él la consulta trae
+   * la fila SOLO si es más nueva; si no, devuelve `null` sin bajar el estado. El respaldo pregunta
+   * cada minuto desde cada equipo y el estado pesa 25-65 KB: casi siempre bajaba lo que ya tenía.
+   * Uno más viejo no hace falta: `remotoEsMasViejo` lo descarta igual.
+   */
+  masNuevoQue = 0,
+): Promise<SessionStateMeta | null> {
+  let consulta = supabase
     .from('shared_session_state')
     .select('state, updated_at')
     .eq('fecha', fecha)
-    .eq('fuente', fuente)
-    .maybeSingle();
+    .eq('fuente', fuente);
+  // +1 ms: la base guarda microsegundos y acá se conocen milisegundos; sin esto, la misma fila
+  // siempre parecería más nueva.
+  if (masNuevoQue > 0) consulta = consulta.gte('updated_at', new Date(masNuevoQue + 1).toISOString());
+  const { data, error } = await consulta.maybeSingle();
 
   if (error) { console.error('[sync:fetch]', fuente, error.message); return null; }
   if (!data) return null;

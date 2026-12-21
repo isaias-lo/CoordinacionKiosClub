@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { AlertCircle } from 'lucide-react';
 import { fechaChile } from '@/lib/fechaChile';
+import { pestanaALaVista } from '@/lib/ritmoDePoll';
 import { inicioDeVentana } from './diasConPendientes';
 import { diaEnPalabras } from './diaDeTrabajo';
 import { confirmar } from './confirmar';
@@ -43,8 +44,16 @@ export function usePesadoSinRegistrar(bodega: BodegaRegistro) {
   }, [bodega]);
   useEffect(() => {
     void cargar();
-    const t = setInterval(() => void cargar(), REFRESCO_MS);
-    return () => clearInterval(t);
+    // Con la pantalla oculta no se consulta; al volver, solo si ya tocaba.
+    let ultima = Date.now();
+    const siToca = () => {
+      if (!pestanaALaVista() || Date.now() - ultima < REFRESCO_MS) return;
+      ultima = Date.now();
+      void cargar();
+    };
+    const t = setInterval(siToca, 60_000);
+    document.addEventListener('visibilitychange', siToca);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', siToca); };
   }, [cargar]);
   return { dias, recargar: cargar };
 }

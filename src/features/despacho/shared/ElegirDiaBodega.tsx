@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { CalendarClock, ChevronDown, Check } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { fechaChile } from '@/lib/fechaChile';
+import { pestanaALaVista } from '@/lib/ritmoDePoll';
 import { urlConDia, diaEnPalabras } from './diaDeTrabajo';
 import {
   pendientesPorDia, opcionesDeDia, avisoPendientes, textoConteo, inicioDeVentana,
@@ -51,8 +52,16 @@ export function useDiasConPendientes(esDeEstaBodega: (cod: string) => boolean): 
 
   useEffect(() => {
     cargar();
-    const t = setInterval(cargar, REFRESCO_MS);
-    return () => clearInterval(t);
+    // Con la pantalla oculta no se consulta; al volver, solo si ya tocaba.
+    let ultima = Date.now();
+    const siToca = () => {
+      if (!pestanaALaVista() || Date.now() - ultima < REFRESCO_MS) return;
+      ultima = Date.now();
+      void cargar();
+    };
+    const t = setInterval(siToca, 60_000);
+    document.addEventListener('visibilitychange', siToca);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', siToca); };
   }, [cargar]);
 
   return dias;

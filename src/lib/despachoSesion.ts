@@ -1,6 +1,7 @@
 import { supabase } from './supabase';
 import { logActividad } from './actividad';
 import { fechaChile } from '@/lib/fechaChile';
+import { filasQueCambiaron } from './filasQueCambiaron';
 
 export type CountMap = Record<string, { p: number; b: number; c: number; ch: number }>;
 
@@ -29,12 +30,43 @@ function todayISO(): string {
  * borra nada (solo se hace upsert): más vale una fila fantasma que perder carga ajena.
  */
 export async function pushCounts(
-  fuente: 'regiones' | 'santiago' | 'congelados-regiones' | 'congelados-santiago',
+  fuente: FuenteSesion,
   counts: CountMap,
   conocidas?: string[],
   /** Día al que pertenece la carga. Por defecto hoy. Congelados necesita poder registrar un día
    *  anterior: se arma el viernes y se rutea el fin de semana (ver CongeladosPage). */
   fechaCarga?: string,
+): Promise<void> {
+  // De a una y en orden: ahora cada publicación primero lee, y dos superpuestas podrían terminar
+  // con la más vieja escribiendo al final.
+  const turno = cola.then(() => publicarConteos(fuente, counts, conocidas, fechaCarga));
+  // Con tope: una petición colgada por mala señal no puede dejar a las siguientes sin salir.
+  cola = Promise.race([turno.catch(() => {}), new Promise<void>(r => setTimeout(r, TOPE_TURNO_MS))]);
+  return turno;
+}
+
+type FuenteSesion = 'regiones' | 'santiago' | 'congelados-regiones' | 'congelados-santiago';
+const TOPE_TURNO_MS = 10_000;
+let cola: Promise<void> = Promise.resolve();
+
+/**
+ * Lo que la tabla tiene hoy de esta fuente, o `null` si no se pudo leer (ahí se escribe todo, como
+ * antes). Leer primero sale mucho más barato que reescribir: esta lectura pesa 2-4 KB, y cada fila
+ * reescrita con lo mismo se la manda Realtime a cada Enrutador abierto. Ver `filasQueCambiaron.ts`.
+ */
+async function filasGuardadas(fuente: FuenteSesion, fecha: string): Promise<Partial<SesionRow>[] | null> {
+  try {
+    const { data, error } = await supabase
+      .from('despacho_sesion')
+      .select('tienda_cod,pallets,bultos,contenedores,chocolates')
+      .eq('fecha', fecha)
+      .eq('fuente', fuente);
+    return error ? null : (data ?? []) as Partial<SesionRow>[];
+  } catch { return null; }
+}
+
+async function publicarConteos(
+  fuente: FuenteSesion, counts: CountMap, conocidas?: string[], fechaCarga?: string,
 ): Promise<void> {
   const entries = Object.entries(counts);
   // Sin tiendas cargadas → no tocar nada. Evita borrar la data del día durante el arranque,
@@ -56,9 +88,15 @@ export async function pushCounts(
     updated_at:   new Date().toISOString(),
   }));
 
-  await supabase.from('despacho_sesion').upsert(rows, {
-    onConflict: 'fecha,fuente,tienda_cod',
-  });
+  const guardadas = await filasGuardadas(fuente, fecha);
+  const cambiaron = guardadas
+    ? filasQueCambiaron(rows, guardadas, 'tienda_cod', ['pallets', 'bultos', 'contenedores', 'chocolates'])
+    : rows;
+  if (cambiaron.length) {
+    await supabase.from('despacho_sesion').upsert(cambiaron, {
+      onConflict: 'fecha,fuente,tienda_cod',
+    });
+  }
 
   // Mantener despacho_sesion en sync con la pantalla: borrar las filas de HOY de esta fuente
   // cuyas tiendas ya NO tienen carga (se quitaron o vaciaron). Sin esto, una tienda cargada y
@@ -66,7 +104,9 @@ export async function pushCounts(
   // El borrado se limita a las tiendas que ESTE cliente conoce (ver `conocidas` arriba).
   if (!conocidas?.length) return;
   const conCarga = new Set(entries.map(([cod]) => cod));
-  const vaciadas = [...new Set(conocidas)].filter(cod => cod && !conCarga.has(cod));
+  const enLaTabla = guardadas && new Set(guardadas.map(f => f.tienda_cod));
+  const vaciadas = [...new Set(conocidas)]
+    .filter(cod => cod && !conCarga.has(cod) && (!enLaTabla || enLaTabla.has(cod)));
   if (!vaciadas.length) return;
 
   // [Instrumentación, 15/10] Acá está la sospecha de «aparecen y desaparecen palets y bultos» en

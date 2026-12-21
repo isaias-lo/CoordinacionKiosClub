@@ -4,6 +4,7 @@ import { supabaseServer } from '@/lib/supabaseServer';
 import { computeOdooProgress } from '@/features/picking/picking-utils';
 import { computeStoreStatus } from '@/features/despacho/shared/storeStatus';
 import { fechaChile } from '@/lib/fechaChile';
+import { filasQueCambiaron } from '@/lib/filasQueCambiaron';
 
 function todayISO(): string {
   // Un solo "hoy" para toda la app: el día del CD (America/Santiago). Ver lib/fechaChile.ts.
@@ -11,7 +12,10 @@ function todayISO(): string {
 }
 
 const TIPO     = 'odoo-progress';
-const META_KEY = '__odoo_refresh__';   // fila de control: guarda el timestamp del último refresco a Odoo
+// Fila de control: guarda el timestamp del último refresco a Odoo. Vive en `shared_session_state` y
+// no junto al progreso: ahí cada marca —una por minuto— se la mandaba Realtime a todas las Bodegas y
+// Pickings abiertos, y cada uno recargaba. En esta tabla nadie está suscrito a esta fuente.
+const META_FUENTE = 'odoo_refresco';
 const TTL_MS   = 60_000;               // refresco batch automático: como máximo 1 por minuto (compartido entre todos)
 
 /**
@@ -71,16 +75,16 @@ export async function GET(request: NextRequest) {
   // ANTES de llamar a Odoo para que peticiones concurrentes no disparen en
   // paralelo. Así, aunque haya N asistentes mirando bodegas, es máx 1 llamada/min.
   if (date === todayISO()) {
-    const metaRow = rows.find(r => r.state_key === META_KEY);
-    let lastTs = 0;
-    try { lastTs = (JSON.parse(metaRow?.picker_label ?? '{}') as { ts?: number }).ts ?? 0; } catch { /* noop */ }
+    const { data: meta } = await sb.from('shared_session_state')
+      .select('state').eq('fecha', date).eq('fuente', META_FUENTE).maybeSingle();
+    const lastTs = Number((meta?.state as { ts?: number } | null)?.ts) || 0;
 
     // Refresco automático: solo si la caché está vieja (> TTL)
     if (Date.now() - lastTs > TTL_MS) {
       // Reclamar la ventana (optimista) antes de la llamada lenta
-      await sb.from('picking_session_state').upsert(
-        { state_key: META_KEY, date, tipo: TIPO, picker_label: JSON.stringify({ ts: Date.now() }), updated_at: new Date().toISOString() },
-        { onConflict: 'state_key,date' },
+      await sb.from('shared_session_state').upsert(
+        { fecha: date, fuente: META_FUENTE, state: { ts: Date.now() }, updated_at: new Date().toISOString() },
+        { onConflict: 'fecha,fuente' },
       );
 
       const fresh = await fetchOdooProgress(request);
@@ -92,8 +96,11 @@ export async function GET(request: NextRequest) {
           picker_label: JSON.stringify({ total: v.total, done: v.done, congTotal: v.congTotal, congDone: v.congDone }),
           updated_at:   new Date().toISOString(),
         }));
-        if (upRows.length) {
-          await sb.from('picking_session_state').upsert(upRows, { onConflict: 'state_key,date' });
+        // Solo las tiendas que avanzaron: reescribir las 60 cada minuto era el 60% de las
+        // escrituras que reparte el tiempo real de toda la app. Ver `filasQueCambiaron.ts`.
+        const cambiaron = filasQueCambiaron(upRows, rows, 'state_key', ['picker_label']);
+        if (cambiaron.length) {
+          await sb.from('picking_session_state').upsert(cambiaron, { onConflict: 'state_key,date' });
         }
         // Reflejar lo fresco en la respuesta (merge sobre lo leído)
         const map = new Map(rows.map(r => [r.state_key, r as typeof rows[number]]));
@@ -105,7 +112,7 @@ export async function GET(request: NextRequest) {
 
   const result: Record<string, { total: number; done: number; congTotal: number; congDone: number; status: string }> = {};
   for (const row of rows) {
-    if (row.state_key.startsWith('__')) continue;   // saltar filas de control (META)
+    if (row.state_key.startsWith('__')) continue;   // saltar filas de control (la de antes del 21/12/2026)
     try {
       const parsed = JSON.parse(row.picker_label) as { total: number; done: number; congTotal?: number; congDone?: number };
       // status se calcula sobre el total completo (seco + congelados) — NO cambia el semáforo actual.

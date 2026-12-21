@@ -42,3 +42,22 @@ export function debeConsultar(canalSano: boolean, tick: number, cada = TICKS_CON
   if (cada <= 0) return true;
   return tick > 0 && tick % cada === 0;
 }
+
+/**
+ * Una de cada diez consultas del respaldo baja el estado entero aunque no haya nada nuevo: es la red
+ * por si este equipo cree tener algo que no tiene.
+ */
+export const CONSULTAS_POR_COMPLETA = 10;
+
+export function tocaCompleta(consulta: number, cada = CONSULTAS_POR_COMPLETA): boolean {
+  return cada <= 0 || consulta % cada === 0;
+}
+
+/**
+ * ¿Alguien puede estar mirando? Con la pestaña oculta el respaldo no consulta: al volver, cada
+ * pantalla ya se pone al día (`useVisibilityRefetch`). Un computador con la app abierta de noche
+ * hacía unas 1.500 consultas por hora.
+ */
+export function pestanaALaVista(): boolean {
+  return typeof document === 'undefined' || document.visibilityState !== 'hidden';
+}

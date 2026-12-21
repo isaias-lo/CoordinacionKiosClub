@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useContext, useReducer, ReactNode, useEffect, useRef, useCallback, useState } from 'react';
-import { debeConsultar, TICK_MS } from '@/lib/ritmoDePoll';
+import { debeConsultar, pestanaALaVista, tocaCompleta, TICK_MS } from '@/lib/ritmoDePoll';
 import { esperaDePush } from '@/lib/esperaDePush';
 import type {
   SantiagoState, SantiagoItem, TiendaSantiago, RegimenCarga,
@@ -15,6 +15,7 @@ import { tieneLapida, lapidasComoLista, absorberLapidas, anotarItemSinUnidad } f
 import { agregarSinDuplicar } from '../../shared/itemPorUnidad';
 import { stableItemKey } from '../../shared/formRowsReconcile';
 import { elegirVersion, sellarCambios } from '../../shared/versionDeItem';
+import { crearLoQueTieneElServidor, esperaDeRescate, mismasTiendas, huellaSantiago } from '../../shared/loQueTieneElServidor';
 import { serializarBaseSantiago } from '../../shared/syncBase';
 import { fechaChile, fechaChileDe } from '@/lib/fechaChile';
 import { estaRegistrado, marcarRegistro, fusionarRegistros, migrarRegistroViejo, traeRegistrosNuevos, decidir, fusionarDecisiones, aplicarDecisiones, type RegistroPorFecha, type DecisionPorFecha } from '@/features/despacho/shared/registroPorFecha';
@@ -283,7 +284,26 @@ export function SantiagoProvider({ children }: { children: ReactNode }) {
   const clearedAtRef         = useRef<number>(0); // timestamp of last intentional RESET push
   const lastPushTimestampRef = useRef<number>(0); // pushedAt value included in last push payload
   const lastServerStampRef   = useRef<number>(0); // [C3/RC-6] updated_at (reloj SERVIDOR) del último push/adopción
-  const catchUpRef        = useRef<() => void>(() => {}); // [P9] re-fetch + apply remoto (catch-up)
+  const catchUpRef        = useRef<(completa?: boolean) => void>(() => {}); // [P9] re-fetch + apply remoto (catch-up)
+  // Qué tiene el servidor, para no volver a subir lo que ya está. Ver `loQueTieneElServidor.ts`.
+  const servidorRef = useRef(crearLoQueTieneElServidor());
+  // Si tras fusionar tengo algo que la base no, hay que volver a subirlo aunque ya lo haya subido
+  // antes. Ver «El rescate» en `loQueTieneElServidor.ts`.
+  const rescatesRef = useRef<number[]>([]);
+  const rescateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const rescatarSiFalta = (tengo: unknown, llego: unknown) => {
+    if (mismasTiendas(tengo, llego)) return;
+    const { espera, previos } = esperaDeRescate(rescatesRef.current, Date.now());
+    rescatesRef.current = previos;
+    if (espera === 0) { lastPushedFullRef.current = ''; return; }   // lo sube el efecto de siempre
+    if (rescateTimerRef.current) return;
+    rescateTimerRef.current = setTimeout(() => {
+      rescateTimerRef.current = null;
+      lastPushedFullRef.current = '';
+      flushRef.current();
+    }, espera);
+  };
+  useEffect(() => () => { if (rescateTimerRef.current) clearTimeout(rescateTimerRef.current); }, []);
   // Un push que falla NO se da por hecho. `pushSessionState` devolvía `null` ante un error y nunca
   // rechazaba, así que el `.catch` que debía deshacer la marca de «ya empujado» no corría jamás:
   // si se cortaba el Wi-Fi en el último cambio (o en el de REGISTRAR), el equipo lo daba por
@@ -333,6 +353,15 @@ export function SantiagoProvider({ children }: { children: ReactNode }) {
       const remote = normalize(remoteState as SyncableState);
       // [P5] Base canónica: antes acá se serializaban 3 claves y en el push 5, así que `isDirty`
       // daba SIEMPRE true y el corta-ecos no cortaba nunca → cada equipo re-empujaba lo adoptado.
+      const huellaRemota = huellaSantiago(remoteState as Parameters<typeof huellaSantiago>[0]);
+      servidorRef.current.llego(huellaRemota);
+      // Es exactamente lo que ya tengo (casi siempre, mi propio eco): no hay nada que fusionar.
+      const local = { ...stateRef.current, borrados: lapidasComoLista() };
+      if (huellaSantiago(local) === huellaRemota) {
+        lastPushedRef.current = serializarBaseSantiago(stateRef.current);
+        if (updatedAt != null && updatedAt > lastServerStampRef.current) lastServerStampRef.current = updatedAt;
+        return;
+      }
       const remoteStr = serializarBaseSantiago(remote);
       if (remoteStr === lastPushedRef.current) {
         // Mismos ítems, pero el otro equipo puede haber REGISTRADO el día. Eso sí se adopta: ver
@@ -340,6 +369,7 @@ export function SantiagoProvider({ children }: { children: ReactNode }) {
         if (traeRegistrosNuevos(stateRef.current.registros, remote.registros, stateRef.current.decisiones)) {
           dispatch({ type: 'LOAD_STATE', payload: { step: stateRef.current.step, regimen: stateRef.current.regimen, items: stateRef.current.items, registros: remote.registros, decisiones: remote.decisiones } });
         }
+        if (updatedAt != null && updatedAt > lastServerStampRef.current) lastServerStampRef.current = updatedAt;
         return; // already in sync
       }
       // Voy a incorporar este remoto → avanzo el reloj de servidor de referencia.
@@ -365,6 +395,7 @@ export function SantiagoProvider({ children }: { children: ReactNode }) {
           },
           // [Lápidas] Lo que se borró (acá o en otro equipo) no vuelve. Ver `shared/lapidasBorrado.ts`.
           tieneLapida, elegirVersion);
+        rescatarSiFalta(merged, remote.items);
         // Con los registros del remoto: en esta rama se descartaban, y un día registrado en otro
         // equipo mientras este tenía cambios sin empujar se perdía al empujar.
         dispatch({ type: 'LOAD_STATE', payload: { step: stateRef.current.step, regimen: stateRef.current.regimen, items: merged, registros: remote.registros, decisiones: remote.decisiones } });
@@ -380,13 +411,15 @@ export function SantiagoProvider({ children }: { children: ReactNode }) {
         const items = remote.items
           ? mergeItemsByTienda(remote.items, localItems, localItems, stableItemKey, undefined, tieneLapida, elegirVersion)
           : remote.items;
+        rescatarSiFalta(items, remote.items);
         dispatch({ type: 'LOAD_STATE', payload: { ...remote, items } });
       }
     };
 
     // [P9] Catch-up: re-consulta el estado y lo aplica (usado al volver a la pestaña/app y tras un push)
-    catchUpRef.current = () => {
-      fetchSessionStateMeta('santiago', todayKey).then((m) => { if (m?.state) handleRemote(m.state, m.updatedAt ?? undefined); }).catch(() => {});
+    // Solo baja el estado si es más nuevo que lo incorporado, salvo que se pida completo.
+    catchUpRef.current = (completa = false) => {
+      fetchSessionStateMeta('santiago', todayKey, completa ? 0 : lastServerStampRef.current).then((m) => { if (m?.state) handleRemote(m.state, m.updatedAt ?? undefined); }).catch(() => {});
     };
 
     // Initial fetch
@@ -401,6 +434,7 @@ export function SantiagoProvider({ children }: { children: ReactNode }) {
         const remoteSessionDate = (m.state as { sessionDate?: string }).sessionDate;
         if (!remoteSessionDate || remoteSessionDate !== todayKey) return;
         absorberLapidas((m.state as { borrados?: unknown }).borrados);
+        servidorRef.current.llego(huellaSantiago(m.state as SyncableState));
         const s = normalize(m.state as SyncableState);
         lastPushedRef.current = serializarBaseSantiago(s);
         if (m.updatedAt != null) lastServerStampRef.current = m.updatedAt; // [C3/RC-6] base del reloj de servidor
@@ -426,7 +460,7 @@ export function SantiagoProvider({ children }: { children: ReactNode }) {
       setCanalSano(connected); // solo espejo para UI — el closure de arriba sigue siendo la fuente que usa el polling
       // On (re)connect, fetch once to catch any change missed while the socket was down.
       if (reconnected) {
-        fetchSessionStateMeta('santiago', todayKey).then((m) => { if (m?.state) handleRemote(m.state, m.updatedAt ?? undefined); }).catch(() => {});
+        fetchSessionStateMeta('santiago', todayKey, lastServerStampRef.current).then((m) => { if (m?.state) handleRemote(m.state, m.updatedAt ?? undefined); }).catch(() => {});
       }
     }, todayKey);
 
@@ -436,11 +470,13 @@ export function SantiagoProvider({ children }: { children: ReactNode }) {
     // La caída muda (reinicio del servidor de tiempo real, rebalanceo, throttle) dejaba al equipo
     // ciego para siempre, y ciego se ve igual que "no pasó nada en bodega". Ver lib/ritmoDePoll.
     let tickPoll = 0;
+    let consultas = 0;
     const pollId = setInterval(async () => {
       tickPoll += 1;
-      if (!debeConsultar(realtimeConnected, tickPoll)) return;
+      if (!pestanaALaVista() || !debeConsultar(realtimeConnected, tickPoll)) return;
+      consultas += 1;
       try {
-        const m = await fetchSessionStateMeta('santiago', todayKey);
+        const m = await fetchSessionStateMeta('santiago', todayKey, tocaCompleta(consultas) ? 0 : lastServerStampRef.current);
         if (m?.state) handleRemote(m.state, m.updatedAt ?? undefined);
       } catch {}
     }, TICK_MS);
@@ -463,6 +499,18 @@ export function SantiagoProvider({ children }: { children: ReactNode }) {
     // [P5] El chequeo de cambios mira el payload COMPLETO; la base del merge/corta-ecos va aparte.
     const current = JSON.stringify(payload);
     if (current === lastPushedFullRef.current) { vencimientoPushRef.current = 0; return; }
+    // Esto ya está en el servidor: lo trajo otro equipo y acá solo se adoptó. Volver a subirlo era
+    // el eco que multiplicaba cada cambio por la cantidad de equipos abiertos.
+    const huella = huellaSantiago(payload);
+    if (servidorRef.current.tiene(huella)) {
+      vencimientoPushRef.current = 0;
+      lastPushedRef.current     = serializarBaseSantiago(payload);
+      lastPushedFullRef.current = current;
+      // Las decisiones adoptadas del otro equipo no son un cambio propio que empujar al tiro.
+      ultimasDecisionesRef.current = JSON.stringify(state.decisiones ?? {});
+      try { localStorage.setItem(SANTIAGO_KEY, JSON.stringify({ ...state, _savedAt: Date.now() })); } catch {}
+      return;
+    }
 
     const doPush = () => {
       debounceRef.current = null;
@@ -477,12 +525,14 @@ export function SantiagoProvider({ children }: { children: ReactNode }) {
       isPushingRef.current = true;
       const pushedAt = Date.now();
       lastPushTimestampRef.current = pushedAt;
+      const subida = servidorRef.current.sale();
       pushSessionStateResult('santiago', { ...payload, pushedAt, sessionDate: todayKey }, userId ?? undefined, todayKey)
         .then(({ ok, updatedAt: serverTs }) => {
+          servidorRef.current.termino(subida, ok, huella);
           if (!ok) { pushFallido(current, prevLastPushed, prevLastFull); return; }
           if (serverTs != null) lastServerStampRef.current = Math.max(lastServerStampRef.current, serverTs); // [C3/RC-6] reloj de servidor de mi push
         })
-        .catch(() => pushFallido(current, prevLastPushed, prevLastFull))
+        .catch(() => { servidorRef.current.termino(subida, false, huella); pushFallido(current, prevLastPushed, prevLastFull); })
         .finally(() => {
           isPushingRef.current = false;
           // [P9] Si llegó un remoto mientras empujábamos, ponerse al día ahora (no se descarta).
@@ -544,7 +594,8 @@ export function SantiagoProvider({ children }: { children: ReactNode }) {
       ...extra,
     };
     const current = JSON.stringify(payload);
-    if (current === lastPushedFullRef.current) return;
+    const huella = huellaSantiago(payload);
+    if (current === lastPushedFullRef.current || servidorRef.current.tiene(huella)) return;
     if (debounceRef.current) { clearTimeout(debounceRef.current); debounceRef.current = null; }
     vencimientoPushRef.current = 0;
     const prevPushed = lastPushedRef.current;
@@ -553,12 +604,14 @@ export function SantiagoProvider({ children }: { children: ReactNode }) {
     lastPushedFullRef.current = current;
     const pushedAt = Date.now();
     lastPushTimestampRef.current = pushedAt;
+    const subida = servidorRef.current.sale();
     pushSessionStateResult('santiago', { ...payload, pushedAt, sessionDate: todayKey }, userId ?? undefined, todayKey)
       .then(({ ok, updatedAt: serverTs }) => {
+        servidorRef.current.termino(subida, ok, huella);
         if (!ok) { pushFallido(current, prevPushed, prevFull); return; }
         if (serverTs != null) lastServerStampRef.current = Math.max(lastServerStampRef.current, serverTs); // [C3/RC-6]
       })
-      .catch(() => pushFallido(current, prevPushed, prevFull));
+      .catch(() => { servidorRef.current.termino(subida, false, huella); pushFallido(current, prevPushed, prevFull); });
     try { localStorage.setItem(SANTIAGO_KEY, JSON.stringify({ ...stateRef.current, _savedAt: Date.now() })); } catch {}
   }, [userId]);
 
@@ -567,7 +620,7 @@ export function SantiagoProvider({ children }: { children: ReactNode }) {
   // Al ocultarse, la subida sale con keepalive: si se está cerrando la app, igual llega. Ver `subidaAlCerrar.ts`.
   useVisibilityRefetch(() => catchUpRef.current(), () => { pedirKeepalive(); flushPending(); });
 
-  const catchUp = useCallback(() => catchUpRef.current(), []);
+  const catchUp = useCallback(() => catchUpRef.current(true), []);
 
   return (
     <SantiagoContext.Provider value={{ state, dispatch, flushPending, canalSano, catchUp, hidratado }}>
