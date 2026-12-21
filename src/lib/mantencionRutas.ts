@@ -16,14 +16,19 @@ import type { RutaMant, TecnicoMant } from '@/features/mantencion/tipos';
  * (lo escribe solo el servidor, ver #826), nunca de `user_metadata`.
  */
 export async function tecnicosDisponibles(sb: SupabaseClient): Promise<TecnicoMant[]> {
-  const out: TecnicoMant[] = [];
+  return (await usuariosConRol(sb, ROL_TECNICO)).map(({ id, nombre }) => ({ id, nombre }));
+}
+
+/** Las cuentas con un rol, por nombre. El rol sale de `app_metadata` (ver arriba). */
+export async function usuariosConRol(sb: SupabaseClient, rol: string): Promise<Array<{ id: string; nombre: string; correo: string | null }>> {
+  const out: Array<{ id: string; nombre: string; correo: string | null }> = [];
   for (let page = 1; page <= 20; page++) {
     const { data, error } = await sb.auth.admin.listUsers({ page, perPage: 1000 });
     if (error) throw new Error(`listUsers: ${error.message}`);
     for (const u of data.users) {
-      if (permisoDe(u).role !== ROL_TECNICO) continue;
-      const nombre = (u.user_metadata?.full_name as string | undefined)?.trim() || u.email || 'Técnico';
-      out.push({ id: u.id, nombre });
+      if (permisoDe(u).role !== rol) continue;
+      const nombre = (u.user_metadata?.full_name as string | undefined)?.trim() || u.email || 'Sin nombre';
+      out.push({ id: u.id, nombre, correo: u.email ?? null });
     }
     if (data.users.length < 1000) break;
   }

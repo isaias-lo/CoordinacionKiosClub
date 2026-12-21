@@ -210,3 +210,24 @@ export async function traerMateriales(): Promise<DatosMateriales> {
 export async function cambiarMaterial(id: number, estado: EstadoMaterial): Promise<void> {
   await leer<{ ok: true }>(await fetch('/api/mantencion/materiales', json('PATCH', { id, estado })));
 }
+
+// ── Ajustes › Equipo (tablero 16) ──────────────────────────────────────────────────────────────
+
+export interface DatosEquipo {
+  supervisores: Array<{ id: string; nombre: string; correo: string | null }>;
+  tecnicos: Array<{ id: string; nombre: string; correo: string | null; ultimaRuta: string | null }>;
+  asignaciones: Array<{ supervisorId: string; codigoTienda: string }>;
+  tiendas: Array<{ codigo: string; nombre: string }>;
+}
+
+export async function traerEquipo(): Promise<DatosEquipo> {
+  return leer<DatosEquipo>(await fetch('/api/mantencion/equipo', { cache: 'no-store' }));
+}
+
+export async function asignarTienda(supervisorId: string, codigoTienda: string): Promise<void> {
+  await leer<{ ok: true }>(await fetch('/api/mantencion/equipo', json('POST', { supervisorId, codigoTienda })));
+}
+
+export async function quitarTienda(supervisorId: string, codigoTienda: string): Promise<void> {
+  await leer<{ ok: true }>(await fetch('/api/mantencion/equipo', json('DELETE', { supervisorId, codigoTienda })));
+}
