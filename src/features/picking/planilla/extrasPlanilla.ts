@@ -22,12 +22,21 @@
 // conocido que llega sin tanda son 20 movimientos, y 18 no tienen una persona detrás (sin cuenta,
 // o la cuenta genérica «Abastecimiento»).
 //
+// ── LO QUE ABASTECIMIENTO MANDA A UNA TIENDA SIN SECCIÓN (22/12/2026) ───────────────────────────
+//
+// «Abastecimiento Calcetines», «Abastecimiento Cheaf Comida», «Abastecimiento CANDYBOX Chocolates»:
+// son Agregados con otra redacción (`etiquetaAbastecimientoEspecial`). Antes caían como «Solicitud».
+// Y son la única excepción a la regla de la tanda: mientras están PENDIENTES se ven sin tanda, como
+// cualquier movimiento de sección por asignar, porque Abastecimiento los crea para que se pickeen
+// (el 22/12, 20 de los 26 de calcetines todavía no tenían tanda). Uno hecho sin tanda sigue sin
+// verse, por lo de arriba: no hay picking que medir.
+//
 // Lo que ven otras áreas, por decisión del coordinador: Meli Full, Walmart Full, la Web y Seremi.
 // Meli, Walmart y la Web se reconocen porque su destino en Odoo no es una tienda (88ML, 88WLT,
 // 99WEB). Seremi sí va a tiendas («Agregado Seremi a Tiendas 29CFL»), así que se reconoce por el
 // origen. Congelados tampoco va: tiene su propia pestaña y no es de esta planilla.
 
-import { categoriaDeOrigin, esAuditoria } from '@/features/despacho/shared/aperturaOdoo';
+import { categoriaDeOrigin, esAuditoria, etiquetaAbastecimientoEspecial } from '@/features/despacho/shared/aperturaOdoo';
 import { resolveStoreCode } from '@/features/picking/picking-utils';
 import { buscadorDeNombres, personaDeCuenta } from '@/features/picking/seguimiento/nombreDeCuenta';
 import { SECCIONES, type SeccionPlanilla } from './armarPlanilla';
@@ -149,7 +158,12 @@ export function extrasDesdeOdoo(
 
   for (const m of crudos) {
     const origin = String(m.origin ?? '');
-    if (!m.ref || vistos.has(m.ref) || !m.enTanda) continue;
+    const especial = etiquetaAbastecimientoEspecial(origin);
+    // Ver la cabecera: lo especial pendiente se ve aunque no tenga tanda. Sin el dato de la tanda
+    // (`undefined`), nada.
+    const pendienteSinTanda = especial !== null && m.enTanda === false
+      && m.estado !== 'done' && m.estado !== 'cancel';
+    if (!m.ref || vistos.has(m.ref) || (!m.enTanda && !pendienteSinTanda)) continue;
     if (esAuditoria(origin) || DE_OTRAS_AREAS.test(origin) || CONGELADOS.test(origin)) continue;
     const cod = resolveStoreCode({ toLocation: m.toLocation, origin, partner: m.partner });
     if (!cod || !esTienda(cod)) continue;
@@ -173,6 +187,9 @@ export function extrasDesdeOdoo(
       tipo = 'Abastecimiento';
       seccion = cat as SeccionPlanilla;
       etiqueta = seccion;
+    } else if (especial !== null) {
+      tipo = 'Agregado';
+      etiqueta = especial;
     } else if (AGREGADO.test(origin)) {
       tipo = 'Agregado';
       etiqueta = etiquetaAgregado(origin);

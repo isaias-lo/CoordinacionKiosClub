@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  esApertura, esAuditoria, categoriaDeOrigin, agruparAperturas, diaPropuesto, desgloseEnPalabras,
+  esApertura, esAuditoria, categoriaDeOrigin, etiquetaAbastecimientoEspecial, agruparAperturas, diaPropuesto, desgloseEnPalabras,
   type MovimientoApertura,
 } from '../aperturaOdoo';
 
@@ -189,5 +189,28 @@ describe('categoriaDeOrigin: las «Urgencia» (19/12/2026)', () => {
   it('lo de siempre no cambia', () => {
     expect(categoriaDeOrigin('Abastecimiento Comida 27MCH 03/11/2026')).toBe('Comida');
     expect(categoriaDeOrigin('Abastecimiento Apertura Aseo 62PLD 30/10/2026')).toBe('Aseo');
+  });
+});
+
+describe('etiquetaAbastecimientoEspecial: lo de Abastecimiento que no es una sección (22/12/2026)', () => {
+  it('los calcetines y los demás, con el nombre que dice el origen', () => {
+    expect(etiquetaAbastecimientoEspecial('Abastecimiento Calcetines 06MQH 22/12/2026')).toBe('Calcetines');
+    expect(etiquetaAbastecimientoEspecial('Abastecimiento CANDYBOX Chocolates 05LP 10/12/2026')).toBe('CANDYBOX Chocolates');
+    expect(etiquetaAbastecimientoEspecial('Abastecimiento Faltante Hogar 48BRU 15/12/2026')).toBe('Faltante Hogar');
+    expect(etiquetaAbastecimientoEspecial('Abastecimiento de emergencia Black 23PEÑ 29/11/2026')).toBe('Emergencia Black');
+  });
+  it('Cheaf se llama Cheaf, como en los Agregados', () => {
+    expect(etiquetaAbastecimientoEspecial('Abastecimiento Cheaf Comida 27MCH 13/12/2026')).toBe('Cheaf');
+  });
+  it('sin código de tienda, corta en la fecha', () => {
+    expect(etiquetaAbastecimientoEspecial('Abastecimiento Faltantes 21/12/2026')).toBe('Faltantes');
+  });
+  it('lo de una sección, un Extra, una apertura o una urgencia no es especial', () => {
+    for (const o of ['Abastecimiento Comida 27MCH 13/11/2026', 'Abastecimiento Apertura Comida 62PLD 02/11/2026',
+                     'Abastecimiento Extra Aseo 02SCL 13/11/2026', 'Abastecimiento Congelados 58TAM 01/10/2026',
+                     'Abastecimiento Chocolate 05LP 01/12/2026', 'Urgencia Comida - 20CTC 19/12/2026',
+                     'Agregado Cheaf 27MCH 13/11/2026', 'Abastecimiento 01TPS 05/12/2026', '', null]) {
+      expect(etiquetaAbastecimientoEspecial(o)).toBeNull();
+    }
   });
 });

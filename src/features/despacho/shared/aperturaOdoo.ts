@@ -101,6 +101,38 @@ export function categoriaDeOrigin(origin: string | null | undefined): string | n
   return cruda.charAt(0).toUpperCase() + cruda.slice(1);
 }
 
+/**
+ * El nombre de un abastecimiento que NO es de una sección: «Abastecimiento Calcetines 06MQH
+ * 22/12/2026» → «Calcetines». `null` si el origen es de una sección (Comida, Aseo, Hogar,
+ * Chocolates, Congelados, con o sin «Apertura»), un Extra, o no empieza con «Abastecimiento».
+ *
+ * ── POR QUÉ EXISTE (22/12/2026) ───────────────────────────────────────────────────────────────
+ *
+ * Ese día Abastecimiento creó 26 «Abastecimiento Calcetines <tienda>» (calcetines y exhibidores,
+ * categoría Vestuario, 25 tiendas). Sin sección en el origen, la Planilla los ponía como
+ * «Solicitud», y solo si ya tenían tanda. En diciembre pasaba lo mismo con «Abastecimiento Cheaf
+ * Comida» (18 hechos) y «Abastecimiento CANDYBOX Chocolates» (7). El coordinador pidió verlos
+ * «como los Cheaf y los agregados»: son agregados que llegan con otra redacción.
+ *
+ * Cheaf se llama siempre «Cheaf», como en `etiquetaAgregado`. Lo que va a Meli, Walmart o la Web
+ * también empieza con «Abastecimiento», pero su destino no es una tienda: lo descarta quien llama.
+ */
+export function etiquetaAbastecimientoEspecial(origin: string | null | undefined): string | null {
+  const o = String(origin ?? '');
+  if (!/^\s*abastecimiento\b/i.test(o) || categoriaDeOrigin(o) !== null) return null;
+  if (/^\s*abastecimiento\s+(?:extra|apertura)\b/i.test(o)) return null;
+  const resto = o
+    .replace(/^\s*abastecimiento\s*/i, '')
+    .replace(/\b\d{1,2}\/\d{1,2}\/\d{2,4}\b.*$/, '')                       // la fecha y lo que sigue
+    .replace(/(?<![A-Za-zÑñ0-9])\d{2}[A-ZÑ]{2,4}\d?(?![A-Za-zÑñ0-9]).*$/, '') // el código de tienda y lo que sigue
+    .replace(/[\s\-–·:]+$/, '')
+    .replace(/^de\s+/i, '')
+    .trim();
+  if (!resto) return null;
+  if (/cheaf/i.test(resto)) return 'Cheaf';
+  return resto.charAt(0).toUpperCase() + resto.slice(1);
+}
+
 /** Un movimiento de Odoo con su día de Chile ya resuelto. */
 export interface MovimientoApertura {
   /** La referencia de Odoo, p. ej. `99REC/DT/145375`. */
