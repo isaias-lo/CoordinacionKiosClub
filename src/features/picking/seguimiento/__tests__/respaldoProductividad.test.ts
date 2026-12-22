@@ -18,6 +18,8 @@ describe('tipoDeOrigen', () => {
     expect(tipoDeOrigen('Abastecimiento Comida 42ANP 16/12/2026')).toBe('Abastecimiento');
     expect(tipoDeOrigen('Abastecimiento Apertura Comida 1 65POF 10/12/2026')).toBe('Apertura');
     expect(tipoDeOrigen('Abastecimiento Extra Hogar 41ANA')).toBe('Extra');
+    expect(tipoDeOrigen('Abastecimiento Calcetines 06MQH 22/12/2026')).toBe('Agregado');
+    expect(tipoDeOrigen('Abastecimiento Cheaf Comida 27MCH 13/12/2026')).toBe('Agregado');
     expect(tipoDeOrigen('Agregado CHEAF ASEO 08RNC 16/12/2026')).toBe('Agregado');
     expect(tipoDeOrigen('Solicitud de tienda 08RNC 16/12/2026')).toBe('Solicitud');
     expect(tipoDeOrigen('')).toBe('Otro');

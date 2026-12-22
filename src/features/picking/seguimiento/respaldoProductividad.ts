@@ -24,6 +24,7 @@
 
 import type { PedidoDeEstadisticas } from '../picking-types';
 import { odooDateToISO } from '@/lib/fechaChile';
+import { etiquetaAbastecimientoEspecial } from '@/features/despacho/shared/aperturaOdoo';
 import { serialDeFecha } from '../planilla/registroOlas';
 import { textoComoSeSupo } from './desgloseDePedidos';
 import { ESPECIALIDADES, NOMBRE_ESPECIALIDAD, especialidadDeOrigin, type Especialidad } from './especialidad';
@@ -51,6 +52,9 @@ export function tipoDeOrigen(origen: string): string {
   if (/^\s*agregado/i.test(o)) return 'Agregado';
   if (/solicitud/i.test(o)) return 'Solicitud';
   if (/Abastecimiento\s+Apertura/i.test(o)) return 'Apertura';
+  // «Abastecimiento Calcetines», «Abastecimiento Cheaf Comida»: agregados con otra redacción, como en
+  // la Planilla. Ver `etiquetaAbastecimientoEspecial`.
+  if (etiquetaAbastecimientoEspecial(o) !== null) return 'Agregado';
   if (/^\s*Abastecimiento/i.test(o)) return 'Abastecimiento';
   if (/^\s*Urgencia/i.test(o)) return 'Urgencia';
   return 'Otro';

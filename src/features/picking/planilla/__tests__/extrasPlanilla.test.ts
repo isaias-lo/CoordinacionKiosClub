@@ -196,3 +196,37 @@ describe('extrasDesdeOdoo: las «Urgencia» (19/12/2026)', () => {
     expect(r.fueraDelDia).toEqual([]);
   });
 });
+
+describe('extrasDesdeOdoo: lo de Abastecimiento que no es una sección (22/12/2026)', () => {
+  it('«Abastecimiento Calcetines» es un Agregado con su nombre, no una «Solicitud»', () => {
+    const [x] = de(correr([mov('Abastecimiento Calcetines 27MCH 13/11/2026')]), '27MCH');
+    expect(x).toMatchObject({ tipo: 'Agregado', etiqueta: 'Calcetines', especialidad: 'Seco', picker: 'Cristobal Labra' });
+  });
+  it('mientras está pendiente se ve aunque todavía no tenga tanda, sin nombre', () => {
+    const [x] = de(correr([mov('Abastecimiento Calcetines 27MCH 13/11/2026',
+      { enTanda: false, estado: 'assigned', responsable: '', asignadoEn: null, validadoEn: null })]), '27MCH');
+    expect(x).toMatchObject({ tipo: 'Agregado', etiqueta: 'Calcetines', picker: '', estado: 'assigned' });
+  });
+  it('hecho o cancelado sin tanda no se ve, como cualquier otro: no hubo picking que medir', () => {
+    const r = correr([
+      mov('Abastecimiento Calcetines 27MCH 13/11/2026', { enTanda: false, estado: 'done' }),
+      mov('Abastecimiento Cheaf Comida 27MCH 13/11/2026', { enTanda: false, estado: 'cancel' }),
+      mov('Abastecimiento Calcetines 22LGN 13/11/2026', { enTanda: undefined, estado: 'assigned' }),
+    ]);
+    expect(r.porTienda.size + r.fueraDelDia.length).toBe(0);
+  });
+  it('«Abastecimiento Cheaf Comida» es Cheaf y «CANDYBOX Chocolates» suma en Chocolates', () => {
+    const r = correr([mov('Abastecimiento Cheaf Comida 22LGN 13/11/2026'),
+                      mov('Abastecimiento CANDYBOX Chocolates 22LGN 13/11/2026')]);
+    expect(de(r, '22LGN').map(x => [x.tipo, x.etiqueta, x.especialidad])).toEqual([
+      ['Agregado', 'Cheaf', 'Seco'], ['Agregado', 'CANDYBOX Chocolates', 'Chocolates']]);
+  });
+  it('a una tienda que hoy no despacha va al bloque de las que no despachan', () => {
+    const r = correr([mov('Abastecimiento Calcetines 02SCL 13/11/2026', { enTanda: false, estado: 'assigned' })]);
+    expect(r.fueraDelDia.map(x => [x.cod, x.etiqueta])).toEqual([['02SCL', 'Calcetines']]);
+  });
+  it('lo que va a Meli Full sigue fuera aunque empiece con «Abastecimiento»', () => {
+    const r = correr([mov('Abastecimiento Meli Full Almacenamiento 13/11/2026', { toLocation: '88ML/Stock', enTanda: false, estado: 'assigned' })]);
+    expect(r.porTienda.size + r.fueraDelDia.length).toBe(0);
+  });
+});
