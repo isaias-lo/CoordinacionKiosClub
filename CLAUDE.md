@@ -124,13 +124,26 @@ silencio.
 - Congelados despacha el **día hábil siguiente** (viernes → lunes); seco, el día siguiente.
   Ver `congelados/utils/diaDespachoCongelados.ts`.
 
-### Hay DOS proyectos de Supabase, y no son copias: son MITADES
+### Hay TRES proyectos de Supabase, y solo uno está vivo
 
-El viejo (`aiclobncdhxjxdlvkezk`) quedó congelado el 28/09/2026 y guarda toda la historia
-anterior. El vivo (`epiwlmegimfftivqzzup`) **empieza justo donde el otro termina**. Medido el
-07/10/2026:
+| proyecto | qué es |
+|---|---|
+| `gprhhcihysjxwmtkltib` | **EL VIVO**, desde el 22/12/2026. En otra cuenta de Supabase |
+| `epiwlmegimfftivqzzup` | El vivo entre el 28/09 y el 21/12/2026. Lo cortó la cuota del plan gratis |
+| `aiclobncdhxjxdlvkezk` | El primero, congelado el 28/09/2026 |
 
-| tabla | viejo | vivo |
+El 22/12 la base se copió **entera** de `epiwlmegimfftivqzzup` al vivo (71 tablas, mismas filas), así
+que para la historia desde el 28/09 basta el vivo. **Los archivos no se copiaron**, por decisión del
+coordinador: los PDF de `guides` siguen en el anterior, y `guides.url`, `guias_subidas.drive_url` y
+`ruta_guias.drive_url` de antes del 22/12 apuntan allá. No borrar ese proyecto.
+
+Lo que sigue explica el corte del 28/09, entre el primero (`viejo`) y el que lo siguió.
+
+
+El viejo (`aiclobncdhxjxdlvkezk`) guarda toda la historia anterior al 28/09/2026, y el siguiente
+**empieza justo donde el otro termina**: no son copias, son mitades. Medido el 07/10/2026:
+
+| tabla | viejo | siguiente (hoy, en el vivo) |
 |---|---|---|
 | `picking_eventos` | 26.728 · 17/06 → 28/09 | 2.132 · 28/09 → hoy |
 | `actividad_bodega` | 9.538 · 13/07 → 26/09 | 2.392 · 29/09 → hoy |
@@ -157,7 +170,7 @@ sesión**, pedirle el día más reciente de una tabla que se escriba a diario:
 select max(date) from picking_pallets
 ```
 
-Si no llega a hoy, es el proyecto viejo: reiniciar la sesión, o usar `~/.claude/kios/sql.mjs`, que
+Si no llega a hoy, es un proyecto anterior (el del corte por cuota termina el 21/12/2026): reiniciar la sesión, o usar `~/.claude/kios/sql.mjs`, que
 lee `SUPABASE_DB_URL` del `.env.local` y no depende del MCP.
 
 ### PostgREST corta en ~1000 filas

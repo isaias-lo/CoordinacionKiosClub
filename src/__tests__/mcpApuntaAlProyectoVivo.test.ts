@@ -14,6 +14,9 @@
 // PLAUSIBLE en vez de un error. El 29/09 eso me llevó a afirmar que el 28 y el 29 "no existían"
 // en `despacho_rm` — existían, en la otra base.
 //
+// El 22/12/2026 el vivo pasó a ser `gprhhcihysjxwmtkltib`, copia entera de `epiwlmegimfftivqzzup`.
+// Los refs de los casos de abajo son texto fijo: no hay que actualizarlos.
+//
 // El #701 corrigió `.mcp.json`. Este test impide que vuelva a desviarse: en otra máquina, al
 // volver a una rama vieja, o si alguien lo edita sin darse cuenta.
 //
