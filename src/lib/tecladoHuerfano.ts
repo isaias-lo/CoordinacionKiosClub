@@ -49,8 +49,11 @@ export function tecladoHuerfano(campo: EstadoCampo | null, foco: FocoActual): bo
 const SIN_TECLADO = new Set(['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'range', 'color', 'image', 'hidden']);
 
 /** ¿Este elemento abre el teclado en pantalla al recibir el cursor? */
-export function abreTeclado(el: { tagName: string; type?: string; readOnly?: boolean; isContentEditable?: boolean } | null): boolean {
+export function abreTeclado(el: { tagName: string; type?: string; readOnly?: boolean; isContentEditable?: boolean; inputMode?: string } | null): boolean {
   if (!el) return false;
+  // `inputmode="none"`: recibe texto pero no abre el teclado (el receptor de la pistola en Bodega,
+  // `receptorLector.ts`). Con el cursor ahí, un teclado que quedó abierto sí está huérfano.
+  if (el.inputMode === 'none') return false;
   if (el.isContentEditable) return true;
   const tag = el.tagName.toUpperCase();
   if (tag === 'TEXTAREA') return !el.readOnly;
