@@ -6,7 +6,7 @@ Pega este texto completo en Claude Code, abierto en la carpeta de CoordinacionKi
 
 Vamos a construir la Fase 1 de un módulo nuevo, **Mantención**, dentro de este repositorio. Lee primero `CLAUDE.md` y respeta todas sus reglas: una sentencia SQL por llamada, RLS revisado antes de consultar desde el navegador, tests para la lógica pura, un PR por cambio y los cuatro chequeos en verde (`npx tsc --noEmit`, `npm run lint`, `npx vitest run`, `npm run build`) antes de cada commit.
 
-Todo va en el **proyecto vivo** de Supabase (`epiwlmegimfftivqzzup`), nunca en el congelado.
+Todo va en el **proyecto vivo** de Supabase (`gprhhcihysjxwmtkltib` desde el 22/12/2026; antes era `epiwlmegimfftivqzzup`), nunca en uno de los anteriores. `CLAUDE.md` explica los tres.
 
 Trabaja por etapas. **Al terminar cada etapa, detente, muéstrame el resultado y espera mi confirmación antes de seguir.**
 

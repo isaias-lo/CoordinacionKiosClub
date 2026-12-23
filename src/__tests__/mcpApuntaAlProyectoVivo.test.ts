@@ -2,20 +2,24 @@
 //
 // ── POR QUÉ ESTE TEST ─────────────────────────────────────────────────────────────────────────
 //
-// Hay DOS proyectos de Supabase, y no son copias: son mitades. El viejo
-// (`aiclobncdhxjxdlvkezk`) quedó congelado el 28/09/2026 y guarda toda la historia anterior; el
-// vivo (`epiwlmegimfftivqzzup`) empieza justo donde el otro termina. Medido el 07/10/2026:
+// Hay TRES proyectos de Supabase. El de antes (`aiclobncdhxjxdlvkezk`) quedó congelado el
+// 28/09/2026 con toda la historia anterior. El del medio (`epiwlmegimfftivqzzup`) fue el vivo del
+// 28/09 al 21/12, cuando pasó la cuota del plan gratis y quedó restringido. El vivo
+// (`gprhhcihysjxwmtkltib`) es una copia del del medio, así que también empieza el 28/09: con el de
+// antes siguen siendo mitades, no copias. Medido el 23/12/2026:
 //
-//     picking_eventos    viejo 26.728 (17/06→28/09)   vivo  2.132 (28/09→hoy)
-//     actividad_bodega   viejo  9.538 (13/07→26/09)   vivo  2.392 (29/09→hoy)
-//     rutas_despacho     viejo    612 (15/09→27/09)   vivo     46 (29/09→hoy)
+//     picking_eventos    antes 26.728 (17/06→28/09)   vivo 19.632 (28/09→hoy)
+//     actividad_bodega   antes  9.538 (13/07→26/09)   vivo 17.368 (29/09→hoy)
+//     rutas_despacho     antes    612 (15/09→27/09)   vivo    471 (28/09→hoy)
 //
-// Como las dos bases tienen datos parecidos hasta el 26/09, consultar la equivocada devuelve algo
-// PLAUSIBLE en vez de un error. El 29/09 eso me llevó a afirmar que el 28 y el 29 "no existían"
-// en `despacho_rm` — existían, en la otra base.
+// Como las bases tienen datos parecidos en los tramos que comparten, consultar la equivocada
+// devuelve algo PLAUSIBLE en vez de un error. El 29/09 eso me llevó a afirmar que el 28 y el 29
+// "no existían" en `despacho_rm` — existían, en la otra base.
 //
-// El #701 corrigió `.mcp.json`. Este test impide que vuelva a desviarse: en otra máquina, al
-// volver a una rama vieja, o si alguien lo edita sin darse cuenta.
+// El #701 corrigió `.mcp.json` la primera vez. El 22/12 se desvió otra vez sin que nadie lo
+// tocara: producción se mudó y `.mcp.json` se quedó en el del medio. Este test falló apenas
+// `.env.local` pasó al vivo. Impide que vuelva a desviarse: en otra máquina, al volver a una rama
+// vieja, o si alguien lo edita sin darse cuenta.
 //
 // ── LO QUE ESTE TEST NO PUEDE ATRAPAR ─────────────────────────────────────────────────────────
 //
@@ -91,6 +95,14 @@ describe('las dos lecturas, sobre texto fijo', () => {
   it('DETECTA LA DESVIACIÓN: el caso que motivó todo esto', () => {
     const json = JSON.stringify({ mcpServers: { supabase: { args: ['--project-ref=aiclobncdhxjxdlvkezk'] } } });
     const env = 'NEXT_PUBLIC_SUPABASE_URL=https://epiwlmegimfftivqzzup.supabase.co';
+    expect(refDelMcp(json)).not.toBe(refDelEnv(env));
+  });
+
+  it('DETECTA LA DESVIACIÓN del 22/12: producción se mudó y `.mcp.json` se quedó atrás', () => {
+    const json = JSON.stringify({ mcpServers: { supabase: { args: ['--project-ref=epiwlmegimfftivqzzup'] } } });
+    const env = 'NEXT_PUBLIC_SUPABASE_URL=https://gprhhcihysjxwmtkltib.supabase.co';
+    expect(refDelMcp(json)).toBe('epiwlmegimfftivqzzup');
+    expect(refDelEnv(env)).toBe('gprhhcihysjxwmtkltib');
     expect(refDelMcp(json)).not.toBe(refDelEnv(env));
   });
 

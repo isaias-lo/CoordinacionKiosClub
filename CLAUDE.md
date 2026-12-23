@@ -124,29 +124,48 @@ silencio.
 - Congelados despacha el **día hábil siguiente** (viernes → lunes); seco, el día siguiente.
   Ver `congelados/utils/diaDespachoCongelados.ts`.
 
-### Hay DOS proyectos de Supabase, y no son copias: son MITADES
+### Hay TRES proyectos de Supabase: dos mitades y una mudanza
 
-El viejo (`aiclobncdhxjxdlvkezk`) quedó congelado el 28/09/2026 y guarda toda la historia
-anterior. El vivo (`epiwlmegimfftivqzzup`) **empieza justo donde el otro termina**. Medido el
-07/10/2026:
+| proyecto | qué es |
+|---|---|
+| `aiclobncdhxjxdlvkezk` | **El de antes.** La historia hasta el 28/09/2026. Congelado, solo lectura. |
+| `epiwlmegimfftivqzzup` | **El del medio.** Fue el vivo del 28/09 al 21/12/2026. Ese día pasó la cuota del plan gratis (egress y mensajes de Realtime) y quedó **restringido**: su API responde 402. Lo que más gastaba lo bajó el #928. |
+| `gprhhcihysjxwmtkltib` | **El vivo**, desde el 21-22/12/2026. Isaías copió ahí la base del del medio, así que también empieza el 28/09. |
 
-| tabla | viejo | vivo |
+Entre el de antes y el vivo siguen siendo **mitades, no copias**. Medido el 23/12/2026:
+
+| tabla | el de antes | el vivo |
 |---|---|---|
-| `picking_eventos` | 26.728 · 17/06 → 28/09 | 2.132 · 28/09 → hoy |
-| `actividad_bodega` | 9.538 · 13/07 → 26/09 | 2.392 · 29/09 → hoy |
-| `rutas_despacho` | 612 · 15/09 → 27/09 | 46 · 29/09 → hoy |
+| `picking_eventos` | 26.728 · 17/06 → 28/09 | 19.632 · 28/09 → hoy |
+| `actividad_bodega` | 9.538 · 13/07 → 26/09 | 17.368 · 29/09 → hoy |
+| `rutas_despacho` | 612 · 15/09 → 27/09 | 471 · 28/09 → hoy |
+
+(`picking_eventos` y `picking_pallets` tienen además 3 filas sueltas con fecha 12/08.)
 
 La excepción son los catálogos y el libro de despachos —`despacho_rm`, `despacho_regiones`,
 `tiendas`, flota, roles— que SÍ migraron enteros. Por decisión del coordinador **la historia no se
-trae al proyecto vivo**: el viejo queda como archivo de solo lectura, así que la ambigüedad es
+trae al proyecto vivo**: el de antes queda como archivo de solo lectura, así que la ambigüedad es
 permanente y los dos controles de abajo no son temporales.
 
-**Por qué muerde:** las dos bases tienen datos parecidos hasta el 26/09, así que consultar la
-equivocada devuelve algo **plausible en vez de un error**. El 29/09 eso llevó a afirmar que el 28 y
-el 29 "no existían" en `despacho_rm`. Existían, en la otra base.
+**Por qué muerde:** las bases tienen datos parecidos en los tramos que comparten, así que consultar
+la equivocada devuelve algo **plausible en vez de un error**. El 29/09 eso llevó a afirmar que el 28
+y el 29 "no existían" en `despacho_rm`. Existían, en la otra base. Si el del medio vuelve a
+responder, tendrá lo mismo que el vivo hasta el 21/12 y nada después: la misma trampa.
+
+**La mudanza copió la base, no los archivos de Storage.** Los buckets existen en el vivo, pero
+vacíos de lo anterior. Medido el 23/12: las 2.249 guías guardadas (`ruta_guias`, `guias_subidas`)
+tienen en el enlace el host del del medio y abren mientras su Storage siga sirviendo; las fotos de
+Mantención se guardan como ruta y se firman contra el vivo, así que las subidas antes del 22/12 no
+aparecen. Antes de dar un archivo por perdido, probar la misma ruta en los dos proyectos.
+
+**Para saber a qué proyecto apunta producción** sin entrar a Vercel (es de Isaías): buscar
+`*.supabase.co` en los JS que baja `/login`. El 22/12 producción ya estaba en el vivo y el
+`.env.local` seguía en el del medio.
 
 **El control de la configuración** lo hace `src/__tests__/mcpApuntaAlProyectoVivo.test.ts`: fija
-que el `--project-ref` de `.mcp.json` sea el mismo de `.env.local`.
+que el `--project-ref` de `.mcp.json` sea el mismo de `.env.local`. El 22/12 atrapó la mudanza.
+El `SUPABASE_ACCESS_TOKEN` del MCP tiene que ser de una cuenta con acceso al vivo; si no, el MCP
+falla, y eso está bien: falla en vez de contestar desde otra base.
 
 **El control de la sesión, que ningún test puede hacer:** el MCP se carga al ARRANCAR, así que una
 sesión abierta antes de un cambio de `.mcp.json` sigue hablando con el proyecto de antes aunque el
@@ -157,8 +176,10 @@ sesión**, pedirle el día más reciente de una tabla que se escriba a diario:
 select max(date) from picking_pallets
 ```
 
-Si no llega a hoy, es el proyecto viejo: reiniciar la sesión, o usar `~/.claude/kios/sql.mjs`, que
-lee `SUPABASE_DB_URL` del `.env.local` y no depende del MCP.
+Si no llega a hoy, es otro proyecto: reiniciar la sesión, o usar `~/.claude/kios/sql.mjs`, que
+lee `SUPABASE_DB_URL` del `.env.local` y no depende del MCP. Esa variable es la cadena
+`postgresql://…` de Supabase › Connect, no la URL `https://` del proyecto. La app no la usa: solo
+las herramientas.
 
 ### PostgREST corta en ~1000 filas
 
