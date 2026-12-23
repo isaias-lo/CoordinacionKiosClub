@@ -67,6 +67,7 @@ import { palletsDeOtraSeccion, textoDelAviso, destinoDelAviso, textoDelBoton } f
 import { unidadAQuitar } from './quitarUnidad';
 import { pideSeccion, seccionYContenidoManual, normalizarBatch } from './encargadoManual';
 import { slotsYaImpresos } from './reimpresion';
+import { altasEnViaje, codigosAImprimir, conCodigosGuardados, esperarAltas } from './codigosAImprimir';
 import { etiquetasDeLaSeleccion } from './seleccionImpresion';
 import { seccionEfectiva, seccionesDeLaPestana, tiposDeUnidad, primeraUnidadPorDefecto } from './tiposUnidad';
 import { usePickingOdoo }     from './hooks/usePickingOdoo';
@@ -397,6 +398,8 @@ export function PickingScreen() {
   // Excluye el bucket "Sin asignar" (nunca se imprime) para no correr la numeración de los CH
   // reales (P6), y ordena por created_at+id de forma determinista (P7). Lógica en computePalletNums.
   const palletNumsBySlotId = useMemo(() => computePalletNums(palletSlots, seqsBodega), [palletSlots, seqsBodega]);
+  const palletNumsRef = useRef(palletNumsBySlotId);
+  palletNumsRef.current = palletNumsBySlotId;
 
   // Derived: sorted list of pallet numbers per state_key
   const assignedNumsByStateKey = useMemo(() => {
@@ -679,6 +682,11 @@ export function PickingScreen() {
   // Es una foto tomada ANTES de asignar códigos (ver slotsYaImpresos): si se mirara al dibujar, una
   // primera impresión podría salir como copia.
   const [slotsCopia, setSlotsCopia]               = useState<Set<number>>(() => new Set());
+  // Los pallets cuyo código se guardó para ESTA impresión: solo esos salen en papel. Uno que llegue
+  // entre medio se imprimiría con un código que la base no conoce. Ver `codigosAImprimir.ts`.
+  const [idsAImprimir, setIdsAImprimir]           = useState<Set<number> | null>(null);
+  // Un clic a la vez: mientras se espera que lleguen las unidades, otro clic imprimiría dos veces.
+  const preparandoImpresion                       = useRef(false);
   const [mounted, setMounted]                     = useState(false);
 
   // Cross-desktop print visibility — single source of truth for both printedKeys and HistorialTab
@@ -1289,6 +1297,7 @@ export function PickingScreen() {
         setPrintOnlySection(null);
         setSelectionPrint(null);
         setSlotsCopia(new Set());
+        setIdsAImprimir(null);
         window.removeEventListener('afterprint', handleAfterPrint);
       };
       window.addEventListener('afterprint', handleAfterPrint);
@@ -1668,43 +1677,38 @@ export function PickingScreen() {
   // `soloIds`: al imprimir una selección, SOLO esos pallets. El código de barras marca "ya impreso"
   // (ver reimpresion.ts): asignárselo a los que no se imprimieron los haría salir como COPIA en su
   // primera impresión de verdad.
-  const assignCanonicalIds = useCallback(async (groups: PickerGroup[], soloIds?: Set<number>) => {
-    const date = todayISO();
-    const slots: { id: number; seq: number; canonical_id: string }[] = [];
-    for (const group of groups) {
-      const groupSlots = slotsByStateKey[group.stateKey] ?? [];
-      for (const slot of groupSlots) {
-        if (!slot.id || slot.id < 0) continue;  // saltar slots temporales (aún no persistidos)
-        if (soloIds && !soloIds.has(slot.id)) continue;
-        const pNum = palletNumsBySlotId[slot.id];
-        if (pNum === undefined) continue;
-        const tipo = (slot.tipo as PickerType) ?? 'P';
-        slots.push({
-          id:           slot.id,
-          seq:          pNum,
-          canonical_id: buildCanonicalId(tipo, pNum, group.storeCod, date),
-        });
-      }
-    }
-    if (!slots.length) return true;
+  //
+  // Devuelve los ids que se pueden imprimir, o `null` si no hay que imprimir. Lee los refs y no el
+  // estado del clic: entre el clic y acá se esperó a las unidades en viaje (`prepararImpresion`).
+  const assignCanonicalIds = useCallback(async (groups: PickerGroup[], soloIds?: Set<number>): Promise<Set<number> | null> => {
+    const slots = codigosAImprimir(palletSlotsRef.current, palletNumsRef.current,
+      new Set(groups.map(g => g.stateKey)), todayISO(), soloIds);
+    if (!slots.length) return new Set();
     // Sin red o error del servidor se imprime igual (como antes): el número es el que se calculó con
     // todo lo conocido. Si la base dice que el número ya es de otro pallet, NO se imprime: esa
     // etiqueta repetiría el código de barras. Se recarga para numerar con lo nuevo.
-    const res = await pickingFetch('/api/picking-pallets', {
+    const guardar = () => pickingFetch('/api/picking-pallets', {
       method: 'PATCH',
       body:   JSON.stringify({ slots }),
     }).catch(() => null);
-    if (res?.status !== 409) return true;
-    await loadPalletSlots();
-    showToast('⚠ Otro pallet de la tienda ya tenía ese número. Se actualizó la numeración: revisa y vuelve a imprimir', '#DC2626');
-    return false;
-  }, [slotsByStateKey, palletNumsBySlotId, pickingFetch, loadPalletSlots, showToast]);
+    let res = await guardar();
+    if (!res?.ok && res?.status !== 409) res = await guardar(); // un tropiezo de la red: otra vez
+    if (res?.status === 409) {
+      await loadPalletSlots();
+      showToast('⚠ Otro pallet de la tienda ya tenía ese número. Se actualizó la numeración: revisa y vuelve a imprimir', '#DC2626');
+      return null;
+    }
+    if (res?.ok) setPalletSlots(prev => conCodigosGuardados(prev, slots));
+    // La etiqueta sale, pero la base no conoce su código: que se sepa acá y no recién en Bodega.
+    else showToast('⚠ No se guardó el código de estas etiquetas: la pistola no las va a encontrar. Reimprímelas cuando vuelva la conexión', '#DC2626');
+    return new Set(slots.map(s => s.id));
+  }, [pickingFetch, loadPalletSlots, showToast]);
 
-  const recordPrints = useCallback(async (groups: PickerGroup[], section: Seccion | null = null): Promise<number> => {
+  const recordPrints = useCallback(async (groups: PickerGroup[], ids: Set<number>, section: Seccion | null = null): Promise<number> => {
     const date = todayISO();
     // Slots de un grupo, recortados a la sección si se imprime una card en un filtro activo.
     const slotsOf = (stateKey: string) => {
-      const all = slotsByStateKey[stateKey] ?? [];
+      const all = palletSlotsRef.current.filter(s => s.state_key === stateKey && ids.has(s.id));
       return section == null ? all : all.filter(s => seccionDeSlot(s) === section);
     };
     const candidates = groups.filter(group => slotsOf(group.stateKey).length > 0);
@@ -1780,85 +1784,100 @@ export function PickingScreen() {
     void loadPrintRecords();
 
     return failures;
-  }, [pickerDisplayNames, getCanonicalName, pickingFetch, slotsByStateKey, isOnline, loadPrintRecords, pickerBatch]);
+  }, [pickerDisplayNames, getCanonicalName, pickingFetch, isOnline, loadPrintRecords, pickerBatch]);
 
-  // Las provisorias no se imprimen (ver printableLabels): se avisa cuántas quedaron fuera.
-  const avisarProvisorias = useCallback((stateKeys: Set<string> | null, cods: string[] | null) => {
-    const n = palletSlots.filter(s => s.id < 0
-      && (stateKeys == null || stateKeys.has(s.state_key))
-      && (cods == null || cods.includes(s.store_cod))).length;
+  // Las que no alcanzaron a guardarse no se imprimen: se avisa cuántas quedaron fuera.
+  const avisarProvisorias = useCallback((groups: PickerGroup[], ids: Set<number>) => {
+    const claves = new Set(groups.map(g => g.stateKey));
+    const n = palletSlotsRef.current.filter(s => claves.has(s.state_key)
+      && !ids.has(s.id) && palletNumsRef.current[s.id] !== undefined).length;
     if (n > 0) showToast(`⚠ ${n} unidad${n !== 1 ? 'es' : ''} todavía no llega${n !== 1 ? 'n' : ''} al servidor: su etiqueta sale cuando llegue${n !== 1 ? 'n' : ''}`, '#D97706');
-  }, [palletSlots, showToast]);
+  }, [showToast]);
+
+  /**
+   * El camino de TODAS las impresiones: esperar a que lleguen las unidades recién agregadas, guardar
+   * los códigos, y recién ahí decidir qué se imprime. `null` = no imprimir.
+   */
+  const prepararImpresion = useCallback(async (groups: PickerGroup[], soloIds?: Set<number>): Promise<Set<number> | null> => {
+    if (preparandoImpresion.current) return null;
+    preparandoImpresion.current = true;
+    try {
+      const claves = new Set(groups.map(g => g.stateKey));
+      // Una selección es de unidades ya guardadas: no espera a las demás.
+      const enViaje = () => soloIds ? 0 : altasEnViaje(palletSlotsRef.current, claves, encoladas.current);
+      if (enViaje() > 0) {
+        showToast('Guardando las unidades nuevas antes de imprimir…', '#1D4ED8');
+        await esperarAltas(enViaje);
+      }
+      // La foto de "ya impresos" va ANTES de asignar los códigos. Ver `slotsYaImpresos`.
+      const copias = slotsYaImpresos(palletSlotsRef.current);
+      const ids = await assignCanonicalIds(groups, soloIds);
+      if (!ids) return null;
+      if (ids.size === 0) {
+        showToast('⚠ Agrega al menos un pallet (con conexión) antes de imprimir', '#D97706');
+        return null;
+      }
+      setSlotsCopia(copias);
+      setIdsAImprimir(ids);
+      if (!soloIds) avisarProvisorias(groups, ids);
+      return ids;
+    } finally {
+      preparandoImpresion.current = false;
+    }
+  }, [assignCanonicalIds, avisarProvisorias, showToast]);
 
   // Imprime y registra SOLO los labels de un picker específico.
   // Evita que un supervisor "reclame" los pickers de otro al hacer click en su propia card.
+  // Sin pallets PERSISTIDOS no imprime (`prepararImpresion`): evita el Caso 1, registrar un print sin
+  // pallet real → queda en Actividad pero sin slot en Monitoreo/Bodega y sin código.
   const printGroupLabels = useCallback(async (group: PickerGroup) => {
-    // Bloquear impresión si el grupo no tiene slots PERSISTIDOS (id real > 0).
-    // Evita el Caso 1: registrar un print sin pallet real → queda en Actividad pero
-    // sin slot en Monitoreo/Bodega y sin código.
-    const persisted = (slotsByStateKey[group.stateKey] ?? []).filter(s => (s.id ?? 0) > 0).length;
-    if (persisted === 0) {
-      showToast('⚠ Agrega al menos un pallet (con conexión) antes de imprimir', '#D97706');
-      return;
-    }
+    // Si hay filtro de sección activo, imprimir SOLO esa sección de la card (consistente con su contador).
+    const section: Seccion | null = sectionFilter === 'all' ? null : (sectionFilter as Seccion);
+    const ids = await prepararImpresion([group]);
+    if (!ids) return;
     setSelectionPrint(null);
     setPrintOnlyStore(null);
     setPrintOnlyStateKey(group.stateKey);
-    // Si hay filtro de sección activo, imprimir SOLO esa sección de la card (consistente con su contador).
-    const section: Seccion | null = sectionFilter === 'all' ? null : (sectionFilter as Seccion);
     setPrintOnlySection(section);
-    // 1) Asignar seq + canonical ANTES de registrar/imprimir → la etiqueta lleva código y queda en BD.
-    if (!await assignCanonicalIds([group])) return;
-    setSlotsCopia(slotsYaImpresos(palletSlots));
-    avisarProvisorias(new Set([group.stateKey]), null);
-    // 2) Registrar la impresión y disparar el print del navegador.
-    pendingPrintRef.current = recordPrints([group], section);
+    pendingPrintRef.current = recordPrints([group], ids, section);
     setDoPrint(true);
-  }, [slotsByStateKey, showToast, recordPrints, assignCanonicalIds, sectionFilter, palletSlots, avisarProvisorias]);
+  }, [recordPrints, prepararImpresion, sectionFilter]);
 
   const printStoreLabels = useCallback(async (cod: string) => {
-    setSlotsCopia(slotsYaImpresos(palletSlots));
+    const groups = groupedByStore[cod] ?? [];
+    const ids = await prepararImpresion(groups);
+    if (!ids) return;
     setSelectionPrint(null);
     setPrintOnlyStateKey(null);
     setPrintOnlySection(null);
     setPrintOnlyStore(cod);
-    const groups = groupedByStore[cod] ?? [];
-    // Igual que al imprimir un encargado: el código va a la base ANTES de imprimir. Sin el await,
-    // la impresión de la tienda corría contra el guardado del código.
-    if (!await assignCanonicalIds(groups)) return;
-    avisarProvisorias(null, [cod]);
-    pendingPrintRef.current = recordPrints(groups);
+    pendingPrintRef.current = recordPrints(groups, ids);
     setDoPrint(true);
-  }, [groupedByStore, recordPrints, assignCanonicalIds, palletSlots, avisarProvisorias]);
+  }, [groupedByStore, recordPrints, prepararImpresion]);
 
   const printSelectedLabels = useCallback(async (stateKey: string, slotIds: Set<number>) => {
     if (slotIds.size === 0) return;             // nunca imprimir "todas" por una selección vacía
-    // Código de barras SOLO para los seleccionados (el comentario de antes lo decía; el código no),
-    // y antes de imprimir, como en las otras impresiones.
+    // Código de barras SOLO para los seleccionados, y antes de imprimir, como en las otras impresiones.
     const allGroups = Object.values(groupedByStore).flat().filter(g => g.stateKey === stateKey);
-    if (!await assignCanonicalIds(allGroups, slotIds)) return;
-    setSlotsCopia(slotsYaImpresos(palletSlots));
+    if (!await prepararImpresion(allGroups, slotIds)) return;
     setSelectionPrint({ stateKey, slotIds });
     setPrintOnlyStore(null);
     setPrintOnlyStateKey(null);
     setPrintOnlySection(null); // la selección ya está acotada por ids
     setDoPrint(true);
-  }, [groupedByStore, assignCanonicalIds, palletSlots]);
+  }, [groupedByStore, prepararImpresion]);
 
   const printAll = useCallback(async () => {
-    // El código va a la base antes de imprimir, como en las otras impresiones.
-    const asignados = await Promise.all(selectedCods.map(cod => assignCanonicalIds(groupedByStore[cod] ?? [])));
-    if (asignados.includes(false)) return;
-    setSlotsCopia(slotsYaImpresos(palletSlots));
-    avisarProvisorias(null, selectedCods);
+    const groups = selectedCods.flatMap(cod => groupedByStore[cod] ?? []);
+    const ids = await prepararImpresion(groups);
+    if (!ids) return;
+    setSelectionPrint(null);
     setPrintOnlyStore(null);
     setPrintOnlyStateKey(null);
     setPrintOnlySection(null);
-    pendingPrintRef.current = Promise.all(
-      selectedCods.map(cod => recordPrints(groupedByStore[cod] ?? []))
-    ).then(counts => counts.reduce((s, n) => s + n, 0));
+    pendingPrintRef.current = recordPrints(groups, ids);
     setDoPrint(true);
-  }, [selectedCods, groupedByStore, recordPrints, assignCanonicalIds, palletSlots, avisarProvisorias]);
+  }, [selectedCods, groupedByStore, recordPrints, prepararImpresion]);
 
   // EL TIPO Y LA ZONA DE CADA TIENDA, PARA LA ETIQUETA.
   //
@@ -1994,7 +2013,8 @@ export function PickingScreen() {
             stateKey: group.stateKey,
             tipo,
             slotId: slot.id,
-            canonicalId: buildCanonicalId(tipo, pNum, group.storeCod, todayISO()),
+            // El guardado manda: es el que la pistola va a buscar en la base.
+            canonicalId: slot.canonical_id || buildCanonicalId(tipo, pNum, group.storeCod, todayISO()),
             footerExtra: slot.refs || undefined,
             batch: agrupacion,
             finishedAt,
@@ -2422,7 +2442,7 @@ export function PickingScreen() {
             : printOnlyStore
               ? printableLabels.filter(l => l.storeCod === printOnlyStore)
               : printableLabels
-        ).map((label, idx) => (
+        ).filter(l => idsAImprimir == null || idsAImprimir.has(l.slotId)).map((label, idx) => (
           <BarcodeCard key={idx} {...label} labelConfig={labelConfig} copia={slotsCopia.has(label.slotId)} />
         ))}
       </div>,
