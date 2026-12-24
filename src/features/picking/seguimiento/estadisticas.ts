@@ -64,6 +64,9 @@ export interface Totales {
   cph: number;
   /** SKU por hora del período: la métrica con la que se ordena. Ver `skuPorHoraDelPeriodo`. */
   lph: number;
+  /** Unidades contadas como la hoja del bono (cada pack cerrado vale 1). `null` si ninguna fila las
+   *  trae: no se pidieron, o el servidor no pudo leer las líneas de Odoo. Un cero sería un dato falso. */
+  unidadesHoja: number | null;
 }
 
 export function totales(rows: PickerStatRow[]): Totales {
@@ -82,6 +85,9 @@ export function totales(rows: PickerStatRow[]): Totales {
     minutos: reales,
     cph: reales > 0 ? (unidades / reales) * 60 : 0,
     lph: skuPorHoraDelPeriodo(rows),
+    unidadesHoja: rows.some(r => typeof r.unidadesHoja === 'number')
+      ? rows.reduce((s, r) => s + (r.unidadesHoja ?? 0), 0)
+      : null,
   };
 }
 

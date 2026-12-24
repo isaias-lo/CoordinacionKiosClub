@@ -107,3 +107,20 @@ describe('skuPorHoraDelPeriodo', () => {
     expect(skuPorHoraDelPeriodo([])).toBe(0);
   });
 });
+
+describe('totales: las unidades como la hoja del bono', () => {
+  it('suma las de cada fila cuando vienen', () => {
+    const t = totales([fila({ unidadesHoja: 19_800 }), fila({ unidadesHoja: 1_200 })]);
+    expect(t.unidadesHoja).toBe(21_000);
+  });
+
+  it('sin ninguna fila que las traiga es null, no un cero que parezca dato', () => {
+    expect(totales([fila(), fila()]).unidadesHoja).toBeNull();
+    expect(totales([]).unidadesHoja).toBeNull();
+  });
+
+  it('si solo algunas filas las traen, suma esas y no se inventa el resto', () => {
+    const t = totales([fila({ unidadesHoja: 500 }), fila()]);
+    expect(t.unidadesHoja).toBe(500);
+  });
+});

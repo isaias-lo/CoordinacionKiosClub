@@ -78,10 +78,10 @@ export function VistaAuditoria({ desde, hasta }: { desde: string; hasta: string 
         <>
           <div className="pk-kpis">
             <div className="pk-kpi"><span className="l">Auditorías</span><span className="v">{miles(r.auditorias)}</span></div>
-            <div className="pk-kpi"><span className="l">Líneas auditadas</span><span className="v">{miles(r.lineas)}</span></div>
+            <div className="pk-kpi"><span className="l">SKU auditados</span><span className="v">{miles(r.lineas)}</span></div>
             <div className="pk-kpi"><span className="l">Tiempo auditando</span><span className="v">{duracion(r.minutos)}</span></div>
             <div className="pk-kpi metrica"><span className="l">Ritmo</span>
-              <span className="v">{r.lineasPorHora ? <>{miles(r.lineasPorHora)} <small>líneas/h</small></> : '—'}</span></div>
+              <span className="v">{r.lineasPorHora ? <>{miles(r.lineasPorHora)} <small>SKU/h</small></> : '—'}</span></div>
           </div>
           {r.personas.length === 0 ? (
             <div className="pk-sub">No hay auditorías validadas en este período.</div>
@@ -92,10 +92,10 @@ export function VistaAuditoria({ desde, hasta }: { desde: string; hasta: string 
                   <tr>
                     <th scope="col">Auditor</th>
                     <th scope="col" className="r">Auditorías</th>
-                    <th scope="col" className="r">Líneas</th>
+                    <th scope="col" className="r">SKU</th>
                     <th scope="col" className="r">Tiempo</th>
                     <th scope="col" className="r">Promedio por auditoría</th>
-                    <th scope="col">Líneas por hora</th>
+                    <th scope="col">SKU por hora</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -166,7 +166,7 @@ export function VistaAuditoria({ desde, hasta }: { desde: string; hasta: string 
             </div>
             <div className="pk-card" style={{ padding: '10px 12px' }}>
               <b style={{ color: '#0F172A' }}>Sin hora:</b> una auditoría que no pasó por una tanda no tiene desde cuándo
-              medirla. Cuenta en auditorías y líneas, no en tiempo.
+              medirla. Cuenta en auditorías y SKU, no en tiempo.
             </div>
           </div>
         </>

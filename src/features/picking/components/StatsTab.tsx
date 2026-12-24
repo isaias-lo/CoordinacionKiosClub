@@ -112,14 +112,17 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
       // subió o bajó. En paralelo y no uno después del
       // otro: son dos consultas pesadas y en serie la pantalla tardaría el doble.
       const previo = periodoAnterior(from, to);
-      const pedir = (d: string, h: string) => fetch('/api/odoo', {
+      // `conPacks` trae también las unidades como la hoja del bono (decisión del 24/12/2026). Solo
+      // para el período que se mira: leer cada línea de Odoo le suma de 5 a 13 s a un mes, y el
+      // período anterior sirve solo para las flechas, que van por SKU por hora.
+      const pedir = (d: string, h: string, conPacks = false) => fetch('/api/odoo', {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify({ action: 'picking_stats_range', dateFrom: d, dateTo: h }),
+        body:    JSON.stringify({ action: 'picking_stats_range', dateFrom: d, dateTo: h, ...(conPacks ? { conPacks: true } : {}) }),
         signal:  AbortSignal.timeout(90_000),
       });
       const [res, resPrevio] = await Promise.all([
-        pedir(from, to),
+        pedir(from, to, true),
         pedir(previo.desde, previo.hasta).catch(() => null),
       ]);
       const data = (await res.json()) as {

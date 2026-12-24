@@ -39,7 +39,7 @@ const COLUMNAS: {
   // 16% de un día a otro en SKU por hora y 42% en unidades por hora, porque las unidades dependen
   // del surtido que le tocó. Ver el encabezado de `tendencia.ts`.
   { key: 'lph', label: 'SKU / HORA', metrica: true,
-    hint: 'SKU por hora: líneas pickeadas por hora de reloj, sobre las operaciones con hora de asignación. Es la métrica con la que se ordena: casi no depende de cuántas unidades traía cada línea.',
+    hint: 'SKU por hora: SKU pickeados por hora de reloj, sobre las operaciones con hora de asignación. Es la métrica con la que se ordena: casi no depende de cuántas unidades traía cada línea.',
     celda: r => (skuPorHora(r) > 0 ? miles(skuPorHora(r)) : '—'),
     total: t => (t.lph > 0 ? miles(t.lph) : '—') },
   { key: 'avgSecondsPerLine', label: 'T. PROM. / SKU', hint: 'Tiempo promedio entre pistolazos, en minutos:segundos (1:30 es un minuto y medio). Es la misma medida que SKU por hora, al revés.',
@@ -50,9 +50,9 @@ const COLUMNAS: {
     celda: r => miles(r.cph), total: t => miles(t.cph) },
   { key: 'ops', label: 'OPERACIONES', hint: 'Operaciones completadas',
     celda: r => miles(r.ops), total: t => miles(t.ops) },
-  { key: 'lineCount', label: 'SKU', hint: 'Líneas o SKU escaneados en el período',
+  { key: 'lineCount', label: 'SKU', hint: 'SKU escaneados en el período: cada línea de un pedido cuenta uno, así que un SKU que va a 30 tiendas cuenta 30',
     celda: r => miles(r.lineCount), total: t => miles(t.sku) },
-  { key: 'units', label: 'UNIDADES', hint: 'Unidades movidas',
+  { key: 'units', label: 'UNIDADES', hint: 'Unidades movidas según Odoo. Debajo, en ámbar, las mismas contadas como la hoja del bono: cada pack cerrado vale 1.',
     celda: r => miles(r.units), total: t => miles(t.unidades) },
   { key: 'porOp', label: 'PROM. / OP.', hint: 'Unidades promedio por operación',
     celda: r => miles(unidadesPorOp(r)), total: t => miles(t.unidadesPorOp) },
@@ -129,9 +129,10 @@ export function VistaEstadisticas({
   sinMedir, truncado, unidadesDudosas, fueraDeLista, onAbrirConfig, porEspecialidad, porEspecialidadPrevio,
   registroOlas, pedirPedidos,
 }: Props) {
-  /** Qué especialidad se está mirando. `todas` junta el trabajo de cada persona en una fila,
-   *  que es lo que se veía siempre. */
-  const [esp, setEsp] = useState<Especialidad | 'todas'>('todas');
+  /** Qué especialidad se está mirando. `todas` junta el trabajo de cada persona en una fila.
+   *  Abre en Seco desde el 24/12/2026 (decisión del coordinador sobre la revisión de Estadísticas):
+   *  cada especialidad se mide y se ordena por separado, y «Todas» sigue a un toque. */
+  const [esp, setEsp] = useState<Especialidad | 'todas'>('seco');
   // «Auditoría» va aparte de las especialidades: no es picking. Ver `VistaAuditoria`.
   const [verAuditoria, setVerAuditoria] = useState(false);
   /** La persona cuyos pedidos se están mirando. `null` = no hay desglose abierto. */
@@ -264,6 +265,9 @@ export function VistaEstadisticas({
           // separan: repetirlo en las que coinciden es ruido que esconde las que importan. Ver
           // `desacuerdoPlanilla.ts`.
           const d = c.key === 'totalMinutes' || c.key === 'cph' ? desacuerdoConLaPlanilla(r) : null;
+          // Las unidades como la hoja del bono van al lado de las de Odoo, siempre que vengan: no son
+          // un desacuerdo, son otra forma de contar (cada pack cerrado vale 1). Ver `unidadesComoLaHoja.ts`.
+          const hoja = c.key === 'units' && typeof r.unidadesHoja === 'number' ? r.unidadesHoja : null;
           return (
             <td key={c.key} className={`pk-n${c.metrica && puesto !== null ? ' pk-prin' : ''}`}>
               {c.celda(r)}
@@ -271,6 +275,9 @@ export function VistaEstadisticas({
                 <span className="pk-plan" title={explicacionDesacuerdo(d)}>
                   planilla {c.key === 'totalMinutes' ? textoHoras(d.minutos) : miles(d.cph)}
                 </span>
+              )}
+              {hoja !== null && (
+                <span className="pk-plan" title="Contadas como la hoja del bono: cada pack cerrado vale 1">como la hoja {miles(hoja)}</span>
               )}
             </td>
           );
@@ -361,8 +368,12 @@ export function VistaEstadisticas({
         {!verAuditoria && (
         <div className="pk-kpis seis">
           <div className="pk-kpi"><span className="l">Operaciones</span><span className="v">{miles(t.ops)}</span></div>
-          <div className="pk-kpi"><span className="l">SKU distintos</span><span className="v">{miles(t.sku)}</span></div>
-          <div className="pk-kpi"><span className="l">Unidades</span><span className="v">{miles(t.unidades)}</span></div>
+          {/* «SKU» a secas: suma líneas, y un SKU que va a 30 tiendas cuenta 30 veces, así que
+              «distintos» decía otra cosa. Una sola palabra en pantalla, papel y planilla: SKU
+              (decisión del 24/12/2026). */}
+          <div className="pk-kpi"><span className="l">SKU</span><span className="v">{miles(t.sku)}</span></div>
+          <div className="pk-kpi"><span className="l">Unidades</span><span className="v">{miles(t.unidades)}</span>
+            {t.unidadesHoja !== null && <span className="pk-plan">como la hoja {miles(t.unidadesHoja)}</span>}</div>
           <div className="pk-kpi"><span className="l">Horas de trabajo</span>
             <span className="v">{textoHoras(t.minutos)} <small>h</small></span></div>
           {/* La métrica de productividad del período, al lado de los volúmenes. */}
@@ -518,7 +529,11 @@ export function VistaEstadisticas({
                   {tabla.sinPuesto.map(r => filaPicker(r, null))}
                   <tr className="tot">
                     <td>Total / promedio</td>
-                    {COLUMNAS.map(c => <td key={c.key} className="pk-n">{c.total(t)}</td>)}
+                    {COLUMNAS.map(c => (
+                      <td key={c.key} className="pk-n">{c.total(t)}
+                        {c.key === 'units' && t.unidadesHoja !== null && <span className="pk-plan">como la hoja {miles(t.unidadesHoja)}</span>}
+                      </td>
+                    ))}
                     {porNombre && conteo && (
                       <td className="pk-n" style={{ fontWeight: 600 }}>
                         {conteo.sube > 0 && <span style={{ color: '#15803D' }}>▲{conteo.sube} </span>}
