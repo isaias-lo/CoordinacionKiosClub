@@ -24,7 +24,7 @@ import { TIPO_NOMBRE } from '@/lib/sessionStateKeys';
 import { leerRegistro } from '@/lib/olasSheet';
 import { baseOdoo, conBaseVigente, descubrirBaseOdoo } from '@/lib/odooBase';
 import { agruparPorDia, movimientosDelAviso, type FilaOdooAviso } from '@/features/picking/planilla/diasPendientes';
-import { ESPECIALIDADES, especialidadDeOrigin } from '@/features/picking/seguimiento/especialidad';
+import { ESPECIALIDADES, especialidadDeOrigin, fueraDeEstadisticas } from '@/features/picking/seguimiento/especialidad';
 import { unidadesPorMovimiento, unidadesSonDudosas, type GrupoMoveLine } from '@/features/picking/seguimiento/unidadesDeOdoo';
 import {
   packsDeListas, tablaDePacks, unidadesComoLaHoja,
@@ -1272,7 +1272,12 @@ export async function POST(req: NextRequest) {
       // pasar las erratas: el 19/11/2026 una decía «AUDIOTORIA». Una auditoría colada acá no se
       // ve como un error — se ve como un picker que hizo 89 unidades más, y esas unidades son la
       // base del CPH y de la tendencia. Ver `esAuditoria`.
-      const pickings = rawPickings.filter(p => !esAuditoria(typeof p.origin === 'string' ? p.origin : ''));
+      // Meli y Walmart Full tampoco: son de otra área (decisión del 24/12/2026). Se sacan acá, antes de
+      // leer sus líneas, y así no llegan ni a la pantalla ni al respaldo. Ver `fueraDeEstadisticas`.
+      const pickings = rawPickings.filter(p => {
+        const origen = typeof p.origin === 'string' ? p.origin : '';
+        return !esAuditoria(origen) && !fueraDeEstadisticas(origen);
+      });
 
       if (!pickings.length) {
         return NextResponse.json({ stats: [], dateFrom, dateTo });

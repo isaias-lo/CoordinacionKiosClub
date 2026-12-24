@@ -34,6 +34,22 @@
 // Lo que no calza con ninguna categoría cae en `seco` A PROPÓSITO: los «Agregado», «Pack» y
 // «Solicitud de tienda» son abastecimiento normal de seco con el origen escrito a mano, y son
 // 179 movimientos del mes. Mandarlos a un cuarto grupo «otro» los sacaría de la vista de todos.
+//
+// ── LOS AGREGADOS DE CHOCOLATES VAN A CHOCOLATES (24/12/2026) ──────────────────────────────────
+//
+// Decisión del coordinador sobre la revisión de Estadísticas. Del 01/11 al 24/12 hubo unos 130
+// movimientos de chocolates con el origen escrito a mano, que caían en Seco: «Agregado Chocolates»
+// (62), «Agregado Merry Candy Box (Chocolates)» (20), «Agregado FC CHOCOLATES» (14), «Agregado
+// Calendario Adviento (Chocolates)» (10), «Abastecimiento CANDYBOX Chocolates» (7) y los
+// «Abastecimiento Extra Chocolates». La palabra cuenta solo si el origen empieza como agregado o
+// abastecimiento: es el mismo criterio del prefijo de arriba, que deja en Seco una «Devolución de
+// Congelados».
+//
+// ── MELI Y WALMART FULL QUEDAN FUERA (24/12/2026) ─────────────────────────────────────────────
+//
+// Son de otra área (decidido el 22/11 y confirmado el 24/12/2026): unos 40 movimientos del 01/11 al
+// 24/12 («Abastecimiento Meli Full …», «Abastecimiento Walmart Full …»), más dos agregados de Meli.
+// No van ni a Seco ni a ninguna otra: ver `fueraDeEstadisticas`.
 
 import { categoriaDeOrigin } from '@/features/despacho/shared/aperturaOdoo';
 
@@ -47,6 +63,9 @@ export const NOMBRE_ESPECIALIDAD: Record<Especialidad, string> = {
   seco: 'Seco', chocolates: 'Chocolates', congelados: 'Congelados',
 };
 
+/** Un origen escrito como agregado o abastecimiento (o «FC …») que dice chocolates o candy box. */
+const AGREGADO_DE_CHOCOLATES = /^\s*(agregados?|abastecimiento|fc)\b.*\b(chocolates?|candy\s*box)\b/i;
+
 /** La especialidad de un movimiento. Lo que no calza es seco — ver la cabecera. */
 export function especialidadDeOrigin(origin: string | null | undefined): Especialidad {
   // La regla de `categoriaDeOrigin`, no una copia: acá había otra igual, y cuando apareció
@@ -55,5 +74,11 @@ export function especialidadDeOrigin(origin: string | null | undefined): Especia
   const c = categoriaDeOrigin(origin) ?? '';
   if (/^Chocolate/i.test(c)) return 'chocolates';
   if (/^Congelados/i.test(c)) return 'congelados';
+  if (AGREGADO_DE_CHOCOLATES.test(String(origin ?? ''))) return 'chocolates';
   return 'seco';
+}
+
+/** ¿Este movimiento queda fuera de Estadísticas? Meli y Walmart Full: otra área. Ver la cabecera. */
+export function fueraDeEstadisticas(origin: string | null | undefined): boolean {
+  return /\bmeli\b|mercado\s*libre|walmart\s*full/i.test(String(origin ?? ''));
 }
