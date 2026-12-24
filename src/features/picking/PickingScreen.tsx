@@ -57,18 +57,19 @@ import {
 } from './picking-types';
 import {
   todayISO, getStoreName, isPickeableState, isFetchedToday,
-  categoriesToContenido, buildCanonicalId, sanitizeForBarcode,
+  buildCanonicalId, sanitizeForBarcode,
   computePalletNums, claveNumeracion, esSlotDeBodega, avisoNumerosDeBodega, isSinAsignar, buildPickerKeyList,
   parseSavedNames, serializeSavedNames,
 } from './picking-utils';
 import type { PickingEvento } from './picking-utils';
-import { seccionDeSlot, seccionDeGrupo, filtrarOpsPorSeccion, categoriasDeSlotsManual, categoriasDelGrupo, categoriasDelPallet, cargaDePalletNuevo, type Seccion } from './picking-secciones';
+import { seccionDeSlot, filtrarOpsPorSeccion, categoriasDeSlotsManual, categoriasDelGrupo, categoriasDelPallet, type Seccion } from './picking-secciones';
 import { palletsDeOtraSeccion, textoDelAviso, destinoDelAviso, textoDelBoton } from './palletEnOtraSeccion';
 import { unidadAQuitar } from './quitarUnidad';
 import { pideSeccion, seccionYContenidoManual, normalizarBatch } from './encargadoManual';
 import { slotsYaImpresos } from './reimpresion';
 import { etiquetasDeLaSeleccion } from './seleccionImpresion';
 import { seccionEfectiva, seccionesDeLaPestana, tiposDeUnidad, primeraUnidadPorDefecto } from './tiposUnidad';
+import { esDeLaPestana, ladoDeUnidad, opsDeLaPestana, unidadNuevaDeLaPestana } from './ladoDeUnidad';
 import { usePickingOdoo }     from './hooks/usePickingOdoo';
 import { StatsTab }           from './components/StatsTab';
 import { HistorialTab }       from './components/HistorialTab';
@@ -380,9 +381,17 @@ export function PickingScreen() {
   const encoladas = useRef<Map<number, string>>(new Map());
 
   // Derived: count per (state_key, tipo) — feeds the 3 independent counters
+  // Las unidades del LADO de esta pestaña: en Congelados, las cajas; en Seco, el resto. La tarjeta es
+  // una por tienda y cuenta (`state_key`), y una cuenta puede hacer los dos lados en la misma tienda
+  // («Movimiento interno», 22-23/12/2026): sin este corte, cada pestaña contaba, numeraba, imprimía y
+  // renombraba también las unidades de la otra. La NUMERACIÓN no se corta: es por tienda y tipo, y
+  // sigue saliendo de todas (`palletNumsBySlotId`). Ver `ladoDeUnidad.ts`.
+  const slotsDeLaPestana = useMemo(
+    () => palletSlots.filter(s => esDeLaPestana(s, esTabCongelados)), [palletSlots, esTabCongelados]);
+
   const palletsByTipoAndStateKey = useMemo(() => {
     const result: Record<string, Record<string, number>> = {};
-    for (const s of palletSlots) {
+    for (const s of slotsDeLaPestana) {
       // Por CLAVE (`CH:negra` / `CH:carton` / el tipo pelado): dos botones escriben el mismo tipo
       // 'CH', así que contar por tipo les daría a los dos el mismo número.
       const t = claveUnidad(s.tipo || 'P', s.subtipo);
@@ -390,7 +399,7 @@ export function PickingScreen() {
       result[s.state_key][t] = (result[s.state_key][t] ?? 0) + 1;
     }
     return result;
-  }, [palletSlots]);
+  }, [slotsDeLaPestana]);
 
   // Derived: pallet_num for each slot = its rank (1-based) within (store_cod, tipo) independently.
   // P slots count P-1, P-2...; C slots count C-1, C-2...; B slots count B-1, B-2...
@@ -401,7 +410,7 @@ export function PickingScreen() {
   // Derived: sorted list of pallet numbers per state_key
   const assignedNumsByStateKey = useMemo(() => {
     const result: Record<string, number[]> = {};
-    for (const s of palletSlots) {
+    for (const s of slotsDeLaPestana) {
       const num = palletNumsBySlotId[s.id];
       if (num !== undefined) {
         if (!result[s.state_key]) result[s.state_key] = [];
@@ -410,12 +419,12 @@ export function PickingScreen() {
     }
     for (const key of Object.keys(result)) result[key].sort((a, b) => a - b);
     return result;
-  }, [palletSlots, palletNumsBySlotId]);
+  }, [slotsDeLaPestana, palletNumsBySlotId]);
 
   // Slots per state_key sorted by pallet number (same order as assignedNumsByStateKey)
   const slotsByStateKey = useMemo(() => {
     const result: Record<string, PalletSlot[]> = {};
-    for (const s of palletSlots) {
+    for (const s of slotsDeLaPestana) {
       if (!result[s.state_key]) result[s.state_key] = [];
       result[s.state_key].push(s);
     }
@@ -423,7 +432,7 @@ export function PickingScreen() {
       result[key].sort((a, b) => (palletNumsBySlotId[a.id] ?? 0) - (palletNumsBySlotId[b.id] ?? 0));
     }
     return result;
-  }, [palletSlots, palletNumsBySlotId]);
+  }, [slotsDeLaPestana, palletNumsBySlotId]);
 
   const [labelConfig, setLabelConfig]     = useLocalStorage<LabelConfig>(LABEL_CONFIG_KEY, DEFAULT_LABEL_CONFIG);
   const [canonicalNames, setCanonicalNames] = useLocalStorage<Record<string, string>>(CANONICAL_NAMES_KEY, {});
@@ -645,13 +654,16 @@ export function PickingScreen() {
   // filtro de la tanda va en la base, así alcanza también a los pallets de otro equipo que todavía
   // no llegaron acá.
   const renamePickerSlots = useCallback((stateKey: string, name: string,
-    alcance: { tanda: string | null; soloTanda: boolean } = { tanda: null, soloTanda: false }) => {
+    alcance: { tanda: string | null; soloTanda: boolean; congelados: boolean }) => {
     if (!name.trim()) return;
     let q = supabase.from('picking_pallets')
       .update({ picker_label: name })
       .eq('date', todayISO())
       .eq('state_key', stateKey)
       .eq('is_active', true);
+    // Solo el lado de la pestaña: la misma tarjeta (tienda + cuenta) puede tener las cajas de
+    // Congelados de una persona y los pallets de Seco de otra. Ver `ladoDeUnidad.ts`.
+    q = alcance.congelados ? q.in('tipo', ['CC', 'CN']) : q.or('tipo.is.null,tipo.not.in.(CC,CN)');
     if (alcance.soloTanda && alcance.tanda) {
       q = q.eq('batch', alcance.tanda);
     } else {
@@ -1609,8 +1621,8 @@ export function PickingScreen() {
       })
       .filter(g => {
         if (g.operations.length > 0) return true;
-        const slots = slotsByStateKey[g.stateKey] ?? [];
-        return slots.some(s => (seccionDeSlot(s) === 'congelados') === esTabCongelados);
+        // `slotsByStateKey` ya trae solo las unidades de esta pestaña (`slotsDeLaPestana`).
+        return (slotsByStateKey[g.stateKey] ?? []).length > 0;
       });
     if (esTabCongelados || sectionFilter === 'all') return base;
     // Recorta las operaciones de cada grupo a la sección activa y descarta los grupos sin ops
@@ -1937,13 +1949,16 @@ export function PickingScreen() {
       );
 
       for (const group of sortedGroups) {
-        const groupSlots = storeSlots.filter(s => s.state_key === group.stateKey);
+        // Solo las unidades del lado de esta pestaña: desde Seco no salen las cajas de Congelados de
+        // la misma cuenta, ni al revés. Ver `ladoDeUnidad.ts`.
+        const groupSlots = storeSlots.filter(s => s.state_key === group.stateKey && esDeLaPestana(s, esTabCongelados));
         if (!groupSlots.length) continue;
         // Las categorias salen del grupo COMPLETO, no del recortado por la seccion activa: la
         // etiqueta describe el PALLET, y eso no cambia segun que pestana mire la persona. El
         // `contenido` que se guarda en la base ya se calculaba asi. Ver `categoriasDelGrupo`.
-        const fullOps = (allGroupedByStore[cod] ?? []).find(g => g.stateKey === group.stateKey)?.operations
-          ?? group.operations;
+        // Completo DENTRO de su lado: un pallet de Seco no lleva congelados, ni una caja lleva Comida.
+        const fullOps = opsDeLaPestana((allGroupedByStore[cod] ?? []).find(g => g.stateKey === group.stateKey)?.operations
+          ?? group.operations, esTabCongelados);
         const allCategories = categoriasDelGrupo(fullOps, groupSlots);
         const refs  = group.operations.map(o => o.name).join('+');
         const cats  = allCategories.join(',');
@@ -2013,7 +2028,7 @@ export function PickingScreen() {
       }
     }
     return labels;
-  }, [selectedCods, groupedByStore, allGroupedByStore, palletSlots, palletNumsBySlotId, pickerDisplayNames, getCanonicalName, pickerBatch, catalogoTiendas, aperturasPorCod, nombresDeTandaPorEncargado]);
+  }, [selectedCods, groupedByStore, allGroupedByStore, palletSlots, palletNumsBySlotId, pickerDisplayNames, getCanonicalName, pickerBatch, catalogoTiendas, aperturasPorCod, nombresDeTandaPorEncargado, esTabCongelados]);
 
   // Formulario «Encargado manual» de una tienda (lo abre el botón del encabezado de la tienda).
   const renderFormManual = (cod: string) => addingManualCod !== cod ? null : (
@@ -2250,11 +2265,14 @@ export function PickingScreen() {
     // Modo manual: sin operaciones de Odoo, cae a la sección real de sus pallets.
     const isCongelados = group.operations.length > 0
       ? group.operations.some(o => o.categories.includes('Congelados'))
-      : allCardSlots.some(s => seccionDeSlot(s) === 'congelados');
+      : allCardSlots.some(s => ladoDeUnidad(s) === 'congelados');
     // Para el CONTENIDO/refs del pallet (que lee Bodega/Sheets) usamos las operaciones
     // del grupo COMPLETO (no las recortadas por sección), para NO cambiar lo que Bodega
     // ve/escribe respecto a antes. La sección va aparte, en la columna `section`.
-    const fullOps = (allGroupedByStore[group.storeCod] ?? []).find(g => g.stateKey === group.stateKey)?.operations ?? group.operations;
+    // Completo DENTRO de la pestaña: sin recortar por la sección de Seco, pero sin las operaciones
+    // del otro lado. Antes era la cuenta entera en la tienda, y una operación de Congelados volvía de
+    // Congelados a los pallets de Seco (22-23/12/2026, ver `ladoDeUnidad.ts`).
+    const fullOps = opsDeLaPestana((allGroupedByStore[group.storeCod] ?? []).find(g => g.stateKey === group.stateKey)?.operations ?? group.operations, esTabCongelados);
     const fullGroupCats = categoriasDelGrupo(fullOps, allCardSlots);
     // Un pallet MIXTO de este picker que lleva carga de esta pestaña pero se
     // cuenta en otra (o en ninguna). Sin aviso, acá se ve «0» y alguien lo
@@ -2266,9 +2284,6 @@ export function PickingScreen() {
     const avisoOtraSeccion = textoAviso && botonAviso && destinoAviso
       ? { texto: textoAviso, boton: botonAviso, onIr: () => setSectionFilter(destinoAviso) }
       : null;
-    const fullIsCongelados = fullOps.length > 0
-      ? fullOps.some(o => o.categories.includes('Congelados'))
-      : allCardSlots.some(s => seccionDeSlot(s) === 'congelados');
     // El nombre por TANDA (11/12/2026). Con dos o más tandas de la cuenta en la tienda, cada una lleva
     // el suyo y la tarjeta muestra una fila por tanda. Con una, la tarjeta se ve como siempre, pero
     // muestra el nombre de esa tanda si lo tiene: manda sobre el de la tarjeta y pudo escribirlo la
@@ -2296,7 +2311,7 @@ export function PickingScreen() {
       onTandaNameChange: variasTandas ? (tanda: string, name: string) => {
         setNombresDeTanda(prev => ({ ...prev, [claveTanda(tanda)]: name }));
         upsertSessionState(group.stateKey, name, tipoNombreDeTanda(tanda));
-        renamePickerSlots(group.stateKey, name, { tanda, soloTanda: true });
+        renamePickerSlots(group.stateKey, name, { tanda, soloTanda: true, congelados: esTabCongelados });
       } : undefined,
       // La vista previa de cada etiqueta, con el nombre de su tanda: lo mismo que se imprime.
       nombreDelSlot: (slot?: PalletSlot) => nombreParaTandas(tandasDelBatch(slot?.batch), propiosDeTanda, deLaTarjeta) || group.key,
@@ -2322,7 +2337,7 @@ export function PickingScreen() {
                                   setNombresDeTanda(prev => ({ ...prev, [claveTanda(unaTanda)]: name }));
                                   upsertSessionState(group.stateKey, name, tipoNombreDeTanda(unaTanda));
                                 }
-                                renamePickerSlots(group.stateKey, name, { tanda: unaTanda, soloTanda: false });
+                                renamePickerSlots(group.stateKey, name, { tanda: unaTanda, soloTanda: false, congelados: esTabCongelados });
                               },
       onTipoPalletsChange: (clave, n) => {
                                 // La interfaz cuenta por clave; la base guarda tipo y subtipo aparte.
@@ -2333,17 +2348,16 @@ export function PickingScreen() {
                                 // [Req 1] En la sección Chocolates el pallet ES de chocolate → forzar el
                                 // contenido (aunque las categorías del grupo digan otra cosa). El tipo (P)
                                 // no cambia; solo el contenido, que en la card de bodega se ve como "CH".
-                                // `contenido`/refs se derivan del grupo COMPLETO (fullGroupCats/fullOps) para
-                                // NO cambiar lo que Bodega/Sheets ve; la sección va aparte, en `section`.
-                                // Dentro de Comida, Aseo u Hogar el pallet es de esa sección: lleva su
+                                // `contenido`/refs se derivan del grupo COMPLETO de la pestaña (fullGroupCats/
+                                // fullOps) para NO cambiar lo que Bodega/Sheets ve; la sección va aparte, en
+                                // `section`. Dentro de Comida, Aseo u Hogar el pallet es de esa sección: lleva su
                                 // contenido y solo sus operaciones (caso 20CTC, ver `cargaDePalletNuevo`).
-                                const carga = cargaDePalletNuevo(seccionActiva, fullOps, categoriesToContenido(fullGroupCats));
-                                const contenido = sectionFilter === 'chocolates' ? 'chocolate'
-                                  : sectionFilter === 'congelados' || fullIsCongelados ? 'congelados'
-                                  : carga.contenido;
-                                // Sección a etiquetar en el pallet nuevo: la del filtro activo, o (en "Todas")
-                                // la del grupo (null si es mixto → solo suma en "Todas").
-                                const seccionSlot: string | null = seccionActiva ?? (fullIsCongelados ? 'congelados' : seccionDeGrupo(fullGroupCats));
+                                // La unidad nueva es del lado de la PESTAÑA donde se arma: en Seco nunca nace
+                                // «congelados» (22-23/12/2026). Ver `unidadNuevaDeLaPestana`.
+                                const carga = unidadNuevaDeLaPestana({ esTabCongelados, sectionFilter, seccionActiva,
+                                  opsDeLaPestana: fullOps, categorias: fullGroupCats });
+                                const contenido = carga.contenido;
+                                const seccionSlot: string | null = carga.section;
                                 const groupRefs = carga.ops.map(o => o.name).join('+');
                                 // El batch de Odoo del grupo. Se unen igual que las referencias,
                                 // pero SIN repetir: varios movimientos del mismo batch son lo
