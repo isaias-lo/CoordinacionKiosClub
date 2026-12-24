@@ -69,7 +69,7 @@ import { pideSeccion, seccionYContenidoManual, normalizarBatch } from './encarga
 import { slotsYaImpresos } from './reimpresion';
 import { etiquetasDeLaSeleccion } from './seleccionImpresion';
 import { seccionEfectiva, seccionesDeLaPestana, tiposDeUnidad, primeraUnidadPorDefecto } from './tiposUnidad';
-import { esDeLaPestana, ladoDeUnidad, opsDeLaPestana, unidadNuevaDeLaPestana } from './ladoDeUnidad';
+import { esDeLaPestana, ladoDeUnidad, opsDeLaPestana, tieneLosDosLados, unidadNuevaDeLaPestana } from './ladoDeUnidad';
 import { usePickingOdoo }     from './hooks/usePickingOdoo';
 import { StatsTab }           from './components/StatsTab';
 import { HistorialTab }       from './components/HistorialTab';
@@ -113,6 +113,8 @@ import { limitesDiaChile } from '@/lib/fechaChile';
 import { mismosPallets, sumarNovedades, unPocoAntes } from '@/lib/filasQueCambiaron';
 import { pestanaALaVista, tocaCompleta } from '@/lib/ritmoDePoll';
 import { ProveedorPersonas } from './ajustes/PersonasContext';
+import { usePersonasPicking } from './ajustes/usePersonasPicking';
+import { resolvedorDeDuenos, seccionDeLado } from './ajustes/duenosPorSeccion';
 
 
 // ─── Session helpers ──────────────────────────────────────────────────────────
@@ -1261,6 +1263,19 @@ export function PickingScreen() {
     return match ? (canonicalNames[match] ?? '') : '';
   }, [canonicalNames]);
 
+  // La lista de «Pickers y apoyos» se carga ACÁ y se pasa al proveedor (`ProveedorPersonas`): esta
+  // pantalla también la necesita, para el dueño de cada sección, y está por encima del proveedor.
+  const personasPk = usePersonasPicking();
+  const resolverDueno = useMemo(() => resolvedorDeDuenos(personasPk.duenos, canonicalNames), [personasPk.duenos, canonicalNames]);
+  // Quién arma la sección de ESTA pestaña con cada cuenta, hoy: el último escalón de «tanda >
+  // tarjeta > dueño» (`planilla/nombrePorTanda.ts`). Sin configurar por sección es el dueño de
+  // siempre —lo mismo que `getCanonicalName`—, así que nada cambia hasta que alguien elija por
+  // sección en Ajustes. Del 21 al 23/12/2026 las 144 cajas de Congelados de «Movimiento interno»
+  // salieron con «Josue Suazo», el dueño de la cuenta, que armaba Seco. Ver `ajustes/duenosPorSeccion.ts`.
+  const duenoDeLaPestana = useCallback(
+    (key: string): string => resolverDueno(key, seccionDeLado(esTabCongelados), todayISO()).persona,
+    [resolverDueno, esTabCongelados]);
+
   // Nombres ya conocidos (built-in de Picking + agregados en Config) para sugerir al crear un
   // encargado manual — el datalist permite elegir uno existente O escribir uno nuevo con el
   // mismo campo, sin un selector aparte.
@@ -1731,7 +1746,7 @@ export function PickingScreen() {
         // El `picker_label` del slot como respaldo: si el nombre en sesión se perdió —les pasó a
         // 25 encargados cuando el batch pisaba esa fila— el slot todavía lo tiene. Mismo orden
         // que ya usaba la tarjeta al mostrarlo.
-        const pickerLabel = pickerDisplayNames[group.stateKey] || getCanonicalName(group.key)
+        const pickerLabel = pickerDisplayNames[group.stateKey] || duenoDeLaPestana(group.key)
           || slotsOf(group.stateKey)[0]?.picker_label || group.key;
         // Tipo dominante entre los slots (de la sección) del picker (evita perder grupos mixtos P+B)
         const slotTipos = slotsOf(group.stateKey).map(s => s.tipo || 'P');
@@ -1763,7 +1778,7 @@ export function PickingScreen() {
         if (r.status === 'rejected') {
           const group     = candidates[i];
           const pallets   = slotsOf(group.stateKey).length;
-          const pickerLabel = pickerDisplayNames[group.stateKey] || getCanonicalName(group.key)
+          const pickerLabel = pickerDisplayNames[group.stateKey] || duenoDeLaPestana(group.key)
             || slotsOf(group.stateKey)[0]?.picker_label || group.key;
           const slotTipos = slotsOf(group.stateKey).map(s => s.tipo || 'P');
           const tipo = slotTipos.length === 0 ? 'P' :
@@ -1792,7 +1807,7 @@ export function PickingScreen() {
     void loadPrintRecords();
 
     return failures;
-  }, [pickerDisplayNames, getCanonicalName, pickingFetch, slotsByStateKey, isOnline, loadPrintRecords, pickerBatch]);
+  }, [pickerDisplayNames, duenoDeLaPestana, pickingFetch, slotsByStateKey, isOnline, loadPrintRecords, pickerBatch]);
 
   // Las provisorias no se imprimen (ver printableLabels): se avisa cuántas quedaron fuera.
   const avisarProvisorias = useCallback((stateKeys: Set<string> | null, cods: string[] | null) => {
@@ -1963,7 +1978,7 @@ export function PickingScreen() {
         const refs  = group.operations.map(o => o.name).join('+');
         const cats  = allCategories.join(',');
         // Prioridad: 1) nombre del supervisor en esta sesión, 2) canónico de Supabase, 3) label del slot (histórico), 4) clave Odoo
-        const label = pickerDisplayNames[group.stateKey] || getCanonicalName(group.key) || groupSlots[0]?.picker_label || group.key;
+        const label = pickerDisplayNames[group.stateKey] || duenoDeLaPestana(group.key) || groupSlots[0]?.picker_label || group.key;
         // Batch (Transferir Agrupación): de Odoo si hay, o el que se ingresó a mano (pickerBatch).
         const batch = group.operations.find(o => o.batch)?.batch ?? (pickerBatch[group.stateKey] ? `BATCH/${pickerBatch[group.stateKey]}` : undefined);
         // Hora de término: solo si TODAS las operaciones del grupo ya cerraron (state 'done') —
@@ -2028,7 +2043,7 @@ export function PickingScreen() {
       }
     }
     return labels;
-  }, [selectedCods, groupedByStore, allGroupedByStore, palletSlots, palletNumsBySlotId, pickerDisplayNames, getCanonicalName, pickerBatch, catalogoTiendas, aperturasPorCod, nombresDeTandaPorEncargado, esTabCongelados]);
+  }, [selectedCods, groupedByStore, allGroupedByStore, palletSlots, palletNumsBySlotId, pickerDisplayNames, duenoDeLaPestana, pickerBatch, catalogoTiendas, aperturasPorCod, nombresDeTandaPorEncargado, esTabCongelados]);
 
   // Formulario «Encargado manual» de una tienda (lo abre el botón del encabezado de la tienda).
   const renderFormManual = (cod: string) => addingManualCod !== cod ? null : (
@@ -2272,7 +2287,8 @@ export function PickingScreen() {
     // Completo DENTRO de la pestaña: sin recortar por la sección de Seco, pero sin las operaciones
     // del otro lado. Antes era la cuenta entera en la tienda, y una operación de Congelados volvía de
     // Congelados a los pallets de Seco (22-23/12/2026, ver `ladoDeUnidad.ts`).
-    const fullOps = opsDeLaPestana((allGroupedByStore[group.storeCod] ?? []).find(g => g.stateKey === group.stateKey)?.operations ?? group.operations, esTabCongelados);
+    const opsDeLaCuenta = (allGroupedByStore[group.storeCod] ?? []).find(g => g.stateKey === group.stateKey)?.operations ?? group.operations;
+    const fullOps = opsDeLaPestana(opsDeLaCuenta, esTabCongelados);
     const fullGroupCats = categoriasDelGrupo(fullOps, allCardSlots);
     // Un pallet MIXTO de este picker que lleva carga de esta pestaña pero se
     // cuenta en otra (o en ninguna). Sin aviso, acá se ve «0» y alguien lo
@@ -2290,7 +2306,7 @@ export function PickingScreen() {
     // Planilla. Ver `planilla/nombrePorTanda.ts`.
     const tandasDelEncargado = tandasPorEncargado.get(group.stateKey) ?? [];
     const propiosDeTanda = nombresDeTandaPorEncargado.get(group.stateKey) ?? new Map<string, string>();
-    const deLaTarjeta = pickerDisplayNames[group.stateKey] || getCanonicalName(group.key);
+    const deLaTarjeta = pickerDisplayNames[group.stateKey] || duenoDeLaPestana(group.key);
     const variasTandas = tandasDelEncargado.length > 1;
     const unaTanda = tandasDelEncargado.length === 1 ? tandasDelEncargado[0].tanda : null;
     const claveTanda = (t: string) => `${group.stateKey}|${t}`;
@@ -2329,8 +2345,15 @@ export function PickingScreen() {
                               }])),
       onPesoTotalChange: (t, raw) => setPesoTotalValue(group.stateKey, t, raw),
       onNameChange: name => {
-                                setPickerDisplayNames(prev => ({ ...prev, [group.stateKey]: name }));
-                                upsertSessionState(group.stateKey, name, 'P');
+                                // Si la cuenta tiene operaciones de los dos lados en esta tienda, la tarjeta
+                                // la ven las dos pestañas: como nombre de la TARJETA, lo elegido acá lo
+                                // tomaría también la otra antes que al dueño de su sección. Con una tanda,
+                                // va solo a esa tanda, que es de este lado. Ver `tieneLosDosLados`.
+                                const soloLaTanda = unaTanda !== null && tieneLosDosLados(opsDeLaCuenta);
+                                if (!soloLaTanda) {
+                                  setPickerDisplayNames(prev => ({ ...prev, [group.stateKey]: name }));
+                                  upsertSessionState(group.stateKey, name, 'P');
+                                }
                                 // Con una tanda, también la suya: su nombre manda sobre el de la tarjeta,
                                 // y una fila vieja de la tanda taparía lo que se acaba de elegir.
                                 if (unaTanda) {
@@ -2344,7 +2367,7 @@ export function PickingScreen() {
                                 const { tipo, subtipo } = partirClave(clave);
                                 const current = cardPalletsByTipo[clave] ?? 0;
                                 const delta = n - current;
-                                const label = pickerDisplayNames[group.stateKey] || getCanonicalName(group.key) || group.key;
+                                const label = pickerDisplayNames[group.stateKey] || duenoDeLaPestana(group.key) || group.key;
                                 // [Req 1] En la sección Chocolates el pallet ES de chocolate → forzar el
                                 // contenido (aunque las categorías del grupo digan otra cosa). El tipo (P)
                                 // no cambia; solo el contenido, que en la card de bodega se ve como "CH".
@@ -2422,7 +2445,7 @@ export function PickingScreen() {
   return (
     // Una sola lista de «Pickers y apoyos» para toda la pantalla: el selector de cada tarjeta y la
     // pestaña de Ajustes leen la misma. Ver `ajustes/PersonasContext.tsx`.
-    <ProveedorPersonas duenos={canonicalNames}>
+    <ProveedorPersonas duenos={canonicalNames} datos={personasPk}>
     <style dangerouslySetInnerHTML={{ __html: CSS_IMPRESION_ETIQUETAS }} />
 
     {/* Portal a document.body — escapa AppShell (overflow:hidden + transform:translateZ)

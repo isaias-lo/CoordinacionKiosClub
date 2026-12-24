@@ -21,6 +21,7 @@ import { categoriasDelPallet, seccionDeSlot } from '../picking-secciones';
 import { Ayudita } from '../marco/Ayudita';
 import { SelectorPersona } from './SelectorPersona';
 import { NombresPorTanda, type TandaDelEncargado } from './NombresPorTanda';
+import { seccionDeLado } from '../ajustes/duenosPorSeccion';
 
 const TONO_ESTADO: Record<string, string> = { done: 'ok', cancel: 'bad', draft: 'mute' };
 
@@ -73,6 +74,8 @@ export interface PanelDetalleProps {
   tandas?: TandaDelEncargado[];
   onTandaNameChange?: (tanda: string, nombre: string) => void;
   nombreDelSlot?: (slot?: PalletSlot) => string;
+  /** La tarjeta es de Congelados: el selector ofrece arriba a quien arma esa sección. */
+  isCongelados?: boolean;
 }
 
 export function PanelDetalle(p: PanelDetalleProps) {
@@ -128,7 +131,7 @@ export function PanelDetalle(p: PanelDetalleProps) {
           // reemplaza los dos campos de siempre. Ver `NombresPorTanda`.
           <div className="pk-col6">
             <span className="pk-lbl2">Nombre en la etiqueta, por tanda <Ayudita tema="nombre" /></span>
-            <NombresPorTanda cuenta={group.key} tandas={p.tandas} onCambio={p.onTandaNameChange} />
+            <NombresPorTanda cuenta={group.key} tandas={p.tandas} onCambio={p.onTandaNameChange} seccion={seccionDeLado(!!p.isCongelados)} />
           </div>
         ) : (
         <div className="pk-pd-campos">
@@ -136,7 +139,7 @@ export function PanelDetalle(p: PanelDetalleProps) {
               un botón lo activa con cualquier toque sobre el texto. */}
           <div className="pk-col5">
             <span className="pk-lbl2">Nombre en la etiqueta <Ayudita tema="nombre" /></span>
-            <SelectorPersona cuenta={group.key} valor={p.displayName} onCambio={p.onNameChange}
+            <SelectorPersona cuenta={group.key} valor={p.displayName} onCambio={p.onNameChange} seccion={seccionDeLado(!!p.isCongelados)}
               respaldo={
                 <span className="pk-field">
                   <input type="text" value={p.displayName} onChange={e => p.onNameChange(e.target.value)}

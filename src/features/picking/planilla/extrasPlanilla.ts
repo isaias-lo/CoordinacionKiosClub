@@ -149,6 +149,8 @@ export function extrasDesdeOdoo(
   diaPorTienda: ReadonlyMap<string, string>,
   fecha: string,
   esTienda: (cod: string) => boolean,
+  /** Quién armaba Seco con cada cuenta ese día; el mismo de `movimientosDesdeOdoo`. */
+  duenoDelDia?: (cuenta: string, dia: string) => string,
 ): ExtrasDelDia {
   const porTienda = new Map<string, ExtraPlanilla[]>();
   const fueraDelDia: ExtraPlanilla[] = [];
@@ -205,7 +207,9 @@ export function extrasDesdeOdoo(
         ? 'Chocolates' : 'Seco',
       origin,
       registros: m.registros,
-      picker: m.responsable ? personaDeCuenta(buscar, m.responsable) : '',
+      picker: m.responsable
+        ? personaDeCuenta(duenoDelDia ? (c => duenoDelDia(c, m.dia)) : buscar, m.responsable)
+        : '',
       cuenta: m.responsable ?? '',
       estado: m.estado,
       asignadoEn: m.asignadoEn,

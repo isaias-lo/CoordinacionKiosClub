@@ -19,6 +19,7 @@ import { PanelDetalle, type PanelDetalleProps } from './PanelDetalle';
 import { CuerpoTelefono } from './CuerpoTelefono';
 import { SelectorPersona } from './SelectorPersona';
 import { NombresPorTanda, type TandaDelEncargado } from './NombresPorTanda';
+import { seccionDeLado } from '../ajustes/duenosPorSeccion';
 
 // ─── StateBadge ───────────────────────────────────────────────────────────────
 
@@ -208,7 +209,7 @@ export const PickerGroupCard = React.memo(function PickerGroupCard({
       sinBloqueoOdoo, allCategories, refs, cats, pickerLabel, barcodePickerName, unidadesVisibles, bajar,
       selectedIndices, toggleIndex, setSelectedIndices, pendingDecrementTipo, setPendingDecrementTipo,
       confirmarReimpresion, setConfirmarReimpresion, yaImpresosDe, pedirImpresion, onPrint, handlePrintSelected,
-      tandas, onTandaNameChange, nombreDelSlot,
+      tandas, onTandaNameChange, nombreDelSlot, isCongelados,
     };
     return variante === 'panel' ? <PanelDetalle {...detalle} /> : <CuerpoTelefono {...detalle} />;
   }
@@ -310,7 +311,7 @@ export const PickerGroupCard = React.memo(function PickerGroupCard({
               <div className="text-[12px] font-semibold text-text-3 uppercase tracking-wide mb-1.5">
                 Nombre del picker, por tanda <span className="text-amber-600 font-semibold">*</span>
               </div>
-              <NombresPorTanda cuenta={group.key} tandas={tandas} onCambio={onTandaNameChange} grande />
+              <NombresPorTanda cuenta={group.key} tandas={tandas} onCambio={onTandaNameChange} grande seccion={seccionDeLado(!!isCongelados)} />
             </div>
           ) : (
           <div>
@@ -318,7 +319,7 @@ export const PickerGroupCard = React.memo(function PickerGroupCard({
               Nombre del picker <span className="text-amber-600 font-semibold">*</span>
               <span className="ml-1 text-[11px] font-normal normal-case text-text-3">(se incluye en el código)</span>
             </label>
-            <SelectorPersona cuenta={group.key} valor={displayName} onCambio={onNameChange} grande
+            <SelectorPersona cuenta={group.key} valor={displayName} onCambio={onNameChange} grande seccion={seccionDeLado(!!isCongelados)}
               respaldo={<>
                 <input type="text" value={displayName} onChange={e => onNameChange(e.target.value)}
                   placeholder={`${group.key} — ingresa nombre real…`}

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { guardarNombre, quitarPicker, nombreVisible, sinAsignar , faltaNombreOlas, guardarNombreOlas } from '../nombresDePicker';
+import { guardarNombre, quitarPicker, nombreVisible, sinAsignar , faltaNombreOlas, guardarNombreOlas, nombreOlasDePersona } from '../nombresDePicker';
 
 const ACTUALES = { 'Pickers 12': 'Israel Bustos', 'control interno': 'Francisca Farias' };
 
@@ -146,5 +146,36 @@ describe('faltaNombreOlas · el aviso de Configuración', () => {
 
   it('un nombre de planilla en blancos cuenta como vacío', () => {
     expect(faltaNombreOlas(nombres, { 'Pickers 12': '   ' }, 'Pickers 12')).toBe(true);
+  });
+
+  it('NO avisa si la persona ya tiene su nombre de planilla en otra cuenta (Movimiento interno, 23/12)', () => {
+    const dueños = { 'Movimiento interno': 'Joe Idrovo', 'Congelado 1': 'Joe Idrovo' };
+    expect(faltaNombreOlas(dueños, { 'Movimiento interno': '', 'Congelado 1': 'Joe Idrovo' }, 'Movimiento interno')).toBe(false);
+  });
+
+  it('sí avisa si ninguna de sus cuentas lo tiene', () => {
+    const dueños = { 'Movimiento interno': 'Joe Idrovo', 'Congelado 1': 'Joe Idrovo' };
+    expect(faltaNombreOlas(dueños, {}, 'Movimiento interno')).toBe(true);
+  });
+});
+
+describe('nombreOlasDePersona · lo que hereda una cuenta al cambiar de persona', () => {
+  const filas = [
+    { display_name: 'Joe Idrovo', nombre_olas: 'Joe Idrovo' },
+    { display_name: 'Cristobal Labra', nombre_olas: 'CRISTOBAL LABRA ' },
+    { display_name: 'Haisemberg', nombre_olas: 'Haisemberg' },
+  ];
+
+  it('devuelve el de la persona que llega, sin importar tildes ni mayúsculas', () => {
+    expect(nombreOlasDePersona(filas, 'joe  IDROVO')).toBe('Joe Idrovo');
+  });
+
+  it('lo devuelve tal cual, sin recortar: el espacio puede ser lo que la hoja espera', () => {
+    expect(nombreOlasDePersona(filas, 'Cristobal Labra')).toBe('CRISTOBAL LABRA ');
+  });
+
+  it('con otro nombre no hereda nada, aunque se parezca', () => {
+    expect(nombreOlasDePersona(filas, 'Haisemberg Garmendia')).toBeNull();
+    expect(nombreOlasDePersona(filas, '')).toBeNull();
   });
 });

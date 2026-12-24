@@ -2,12 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { unstable_cache } from 'next/cache';
 import { checkRateLimit, getClientIp, tooManyRequests } from '@/lib/rateLimit';
 import { supabaseServer } from '@/lib/supabaseServer';
-import { fechaChileDe, limitesDiaChile, odooDateToISO, rangoChileParaOdoo } from '@/lib/fechaChile';
+import { fechaChile, fechaChileDe, limitesDiaChile, odooDateToISO, rangoChileParaOdoo } from '@/lib/fechaChile';
 import { verifyAuth } from '@/lib/apiAuth';
 import { diaParaConsultarOdoo } from '@/features/despacho/shared/diaDeOdoo';
 import { rendimientoPorPicker } from '@/features/picking/seguimiento/rendimiento';
 import {
-  atribuir, filasDeRegistro, indiceRegistro, opParaAtribuir, resumenAtribucion, traductorDeRegistro,
+  atribuir, filasDeRegistro, indiceRegistro, opParaAtribuir, resumenAtribucion, traductorDeRegistro, type OpParaAtribuir,
 } from '@/features/picking/seguimiento/atribucion';
 import { buscadorDeNombres, personaDeCuenta } from '@/features/picking/seguimiento/nombreDeCuenta';
 import { horaDeAsignacion } from '@/features/picking/planilla/horasPlanilla';
@@ -32,6 +32,8 @@ import {
 } from '@/features/picking/seguimiento/unidadesComoLaHoja';
 import { agruparAperturas, esApertura, esAuditoria, type MovimientoApertura } from '@/features/despacho/shared/aperturaOdoo';
 import { camposAPedir, camposMedidaDe, camposNumericosConValor, esTextoDeMedida, normalizarCodigo, productoDesdeOdoo, type DefinicionCampos } from '@/features/despacho/shared/productosBodega';
+import { resolvedorDeDuenos, seccionDeLado, type CambioDueno } from '@/features/picking/ajustes/duenosPorSeccion';
+import { historialDuenos } from '../pickers-personas/duenos';
 
 // Credentials are read from server-side env vars only — never from the request body.
 // Prefer ODOO_* (no NEXT_PUBLIC_) so the API key is not compiled into the browser bundle.
@@ -1436,8 +1438,21 @@ export async function POST(req: NextRequest) {
       } catch (e) {
         console.error('[picking_stats_range] registro de olas', e);
       }
-      const buscar = buscadorDeNombres(canonicos);
-      const duenoActual = (cuenta: string) => personaDeCuenta(buscar, cuenta);
+      // 5. El dueño de cada cuenta, para lo que el registro todavía no dice (hoy, o un día sin
+      //    registrar): el de la SECCIÓN del movimiento y del DÍA en que se programó, con su «vale
+      //    desde». Sin la tabla `cuenta_duenos`, o sin cuentas configuradas, es el dueño de siempre.
+      //    Ver `ajustes/duenosPorSeccion.ts`.
+      let historialDeDuenos: CambioDueno[] = [];
+      try {
+        const h = await historialDuenos(supabaseServer());
+        if (h.error) console.error('[picking_stats_range] dueños por sección', h.error);
+        historialDeDuenos = h.filas ?? [];
+      } catch (e) {
+        console.error('[picking_stats_range] dueños por sección', e);
+      }
+      const resolverDueno = resolvedorDeDuenos(historialDeDuenos, canonicos);
+      const duenoActual = (cuenta: string, op?: OpParaAtribuir) => personaDeCuenta(
+        c => resolverDueno(c, seccionDeLado(op?.seccion === 'Congelados'), op?.dia ?? fechaChile()).persona, cuenta);
       const traducir = traductorDeRegistro(tablaNombres);
 
       // 4b. LO ANOTADO en Picking o en la Planilla —la tarjeta tienda + cuenta + día—, que manda

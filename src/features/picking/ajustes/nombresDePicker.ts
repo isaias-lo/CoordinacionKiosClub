@@ -26,6 +26,16 @@
 //
 // Sin `nombre_olas` el registro de olas se SALTA esa fila y lo dice, que es lo correcto: un
 // nombre que nadie confirmó no se adivina. Ver `planilla/registroOlas.ts`.
+//
+// ── Y POR QUÉ SE HEREDA EL DE LA PERSONA NUEVA (24/12/2026) ───────────────────────────────────
+//
+// Lo que no se puede arrastrar es el nombre del que SE FUE. El de la persona que LLEGA, si ya lo
+// tiene en otra de sus cuentas, es el mismo texto que el bono ya cruza: no hay nada que adivinar. El
+// 23/12/2026 «Movimiento interno» pasó a Joe Idrovo, quedó sin nombre de planilla y Configuración la
+// marcó en ámbar, aunque Joe lo tenía en «Congelado 1» y el registro de olas igual lo encontraba
+// (`nombresParaOlas` traduce por persona). Ver `nombreOlasDePersona`.
+
+import { claveDeNombre } from './personasPicking';
 
 /** Qué se le pide al servidor. El servidor NO lo deduce del nombre vacío: se le dice. */
 export type AccionNombre = 'nombre' | 'quitar' | 'olas';
@@ -114,7 +124,31 @@ export function faltaNombreOlas(
   nombresOlas: Readonly<Record<string, string>>,
   key: string,
 ): boolean {
-  return !!canonicalNames[key]?.trim() && !nombresOlas[key]?.trim();
+  const persona = canonicalNames[key]?.trim();
+  if (!persona || nombresOlas[key]?.trim()) return false;
+  // El nombre es de la persona: si lo tiene en otra de sus cuentas, el registro de olas lo encuentra
+  // igual (`nombresParaOlas` traduce por persona) y el aviso sería falso.
+  const filas = Object.entries(canonicalNames).map(([k, display_name]) => ({ display_name, nombre_olas: nombresOlas[k] ?? null }));
+  return nombreOlasDePersona(filas, persona) === null;
+}
+
+/**
+ * El nombre de planilla que una persona ya tiene en alguna de sus cuentas, o `null`.
+ *
+ * Es el que hereda una cuenta cuando pasa a esa persona: el de la persona que llega, nunca el del
+ * que se fue (ver la cabecera). Se devuelve tal cual, sin recortar: un espacio de más puede ser
+ * justamente lo que la hoja del bono tiene escrito (ver `planilla/registroOlas.ts`).
+ */
+export function nombreOlasDePersona(
+  filas: ReadonlyArray<{ display_name?: string | null; nombre_olas?: string | null }>,
+  persona: string,
+): string | null {
+  const k = claveDeNombre(persona ?? '');
+  if (!k) return null;
+  for (const f of filas) {
+    if (claveDeNombre(f.display_name ?? '') === k && (f.nombre_olas ?? '').trim()) return String(f.nombre_olas);
+  }
+  return null;
 }
 
 /**

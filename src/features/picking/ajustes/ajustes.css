@@ -151,3 +151,33 @@
 .pk-sel.grande .pk-sel-op{min-height:44px;font-size:15px}
 .pk-sel.grande .pk-sel-busca{min-height:44px;font-size:15px}
 
+/* Dueño por sección (24/12/2026): la celda de Seco o Congelados y su panel. Ver CeldaDueno.tsx. */
+.pk-dueno{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:180px}
+.pk-dueno-btn{padding:0;border:0;background:transparent;font:inherit;text-align:left;cursor:pointer;border-radius:999px}
+.pk-dueno-btn:focus-visible{outline:2px solid #3B5BDB;outline-offset:2px}
+.pk-dueno-persona{display:inline-flex;align-items:center;gap:8px;min-height:30px;padding:0 10px;border:1px solid #D7DBE3;border-radius:999px;background:#FFFFFF;color:#1F2937;font-size:13px;font-weight:600;white-space:nowrap}
+.pk-dueno-persona .flecha{color:#6B7280;font-weight:400}
+.pk-dueno-btn[aria-expanded=true] .pk-dueno-persona{border-color:#3B5BDB;box-shadow:0 0 0 3px rgba(59,91,219,.15)}
+.pk-dueno-vacia{display:inline-grid;gap:1px;padding:5px 12px;border:1px dashed #3B5BDB;border-radius:10px;background:#EEF2FF;color:#2440B0;font-size:13px;font-weight:600;white-space:nowrap}
+.pk-dueno-vacia small{font-size:11.5px;font-weight:400;color:#5F6B7D}
+.pk-dueno-igual{display:inline-block;min-height:30px;line-height:30px;padding:0 4px;color:#6B7280;font-size:13px;white-space:nowrap}
+.pk-dueno-btn:hover .pk-dueno-igual{color:#2440B0;text-decoration:underline}
+.pk-dueno-desde{font-size:11.5px;color:#6B7280;white-space:nowrap}
+.pk-dueno-prox{font-size:11.5px;color:#2440B0;font-weight:600;white-space:nowrap}
+.pk-dueno-panel{width:320px;overflow-y:auto}
+.pk-dueno-cab{display:flex;flex-direction:column;gap:1px;padding:2px 4px 4px;border-bottom:1px solid #EEF0F3}
+.pk-dueno-cab b{font-size:13.5px;color:#1F2937}
+.pk-dueno-cab span{font-size:12px;color:#5F6B7D}
+.pk-dueno-dia{display:flex;flex-direction:column;gap:6px;padding:6px 4px 2px;border-top:1px solid #EEF0F3}
+.pk-dueno-dia .lbl{font-size:12px;color:#5F6B7D}
+.pk-dueno-dia p{margin:0;font-size:11.5px;color:#6B7280}
+.pk-dueno-opts{display:flex;flex-wrap:wrap;gap:5px}
+.pk-dueno-opts button{min-height:30px;padding:0 10px;border:1px solid #D7DBE3;border-radius:7px;background:#FFFFFF;color:#334155;font:inherit;font-size:12.5px;cursor:pointer}
+.pk-dueno-opts button.on{border-color:#3B5BDB;background:#EEF2FF;color:#2440B0;font-weight:600}
+.pk-dueno-hist{border-top:1px solid #EEF0F3;padding-top:2px}
+.pk-dueno-hist ol{list-style:none;margin:2px 0 0;padding:0 4px;display:flex;flex-direction:column;gap:4px}
+.pk-dueno-hist li{display:flex;flex-wrap:wrap;gap:2px 8px;font-size:12.5px;color:#1F2937;padding:3px 0;border-bottom:1px dashed #EEF0F3}
+.pk-dueno-hist li:last-child{border-bottom:0}
+.pk-dueno-hist .cuando{font-variant-numeric:tabular-nums;color:#5F6B7D}
+.pk-dueno-hist .por{margin-left:auto;font-size:11.5px;color:#6B7280}
+.pk-dueno-pie{display:flex;justify-content:flex-end;gap:8px;padding-top:6px;border-top:1px solid #EEF0F3}

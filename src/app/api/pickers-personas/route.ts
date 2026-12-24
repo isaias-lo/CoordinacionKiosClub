@@ -7,6 +7,9 @@ import {
   validarPersonaNueva, validarRenombre, type PersonaPicking,
 } from '@/features/picking/ajustes/personasPicking';
 import { ordenarAreas, siguienteOrden, validarAreaNueva, type FilaArea } from '@/features/picking/ajustes/areasApoyo';
+import { validarCambioDueno, type SeccionDueno } from '@/features/picking/ajustes/duenosPorSeccion';
+import { fechaChile } from '@/lib/fechaChile';
+import { FALTA_SQL_DUENOS, guardarCambioDueno, historialDuenos, sincronizarNombres } from './duenos';
 
 // Ajustes › Pickers y apoyos: las personas sin cuenta propia (apoyos de otras áreas) y quién más usa
 // cada cuenta además de su dueño. Las reglas viven en `ajustes/personasPicking.ts`, que también usa
@@ -53,10 +56,23 @@ export async function GET(request: NextRequest) {
   const areas = await areasActuales(sb);
   if (areas.error) return NextResponse.json({ error: areas.error }, { status: 500 });
 
+  // El dueño por sección (24/12/2026). Sin su tabla la pantalla queda como antes, sin elegir por
+  // sección: no es un error. Un cambio con «vale desde» que empezó a regir hoy se lleva acá a
+  // `picker_canonical_names`, que es lo que siguen leyendo la auditoría y la pantalla del teléfono:
+  // esta lista se pide al abrir Picking, así que el primero que lo abre ese día lo deja al día.
+  const duenos = await historialDuenos(sb);
+  if (duenos.error) return NextResponse.json({ error: duenos.error }, { status: 500 });
+  if (duenos.filas?.length) {
+    const fallo = await sincronizarNombres(sb, duenos.filas, fechaChile(), 'Ajustes · vale desde');
+    if (fallo) console.error('[pickers-personas] sincronizar dueños', fallo);
+  }
+
   return NextResponse.json({
     personas: personas.data ?? [],
     areas: areas.lista,
     areasEditables: areas.tabla,
+    duenos: duenos.filas ?? [],
+    duenosEditables: duenos.filas !== null,
     vinculos: (vinculos.data ?? []).map(v => ({
       cuenta: v.cuenta, persona: v.persona, origen: v.origen, ultimoUso: v.ultimo_uso })),
   });
@@ -71,7 +87,8 @@ type Pedido =
   | { accion: 'usar'; cuenta: string; persona: string; dia: string }
   | { accion: 'renombrar'; id: number; nombre?: string; simular?: boolean }
   | { accion: 'crear_area'; nombre: string }
-  | { accion: 'quitar_area'; nombre: string };
+  | { accion: 'quitar_area'; nombre: string }
+  | { accion: 'dueno'; cuenta: string; seccion: SeccionDueno; persona: string; desde: string };
 
 /**
  * Las etiquetas ya anotadas con el nombre de esta persona —en las tarjetas de Picking y en los
@@ -287,12 +304,57 @@ export async function POST(request: NextRequest) {
       if (c.error) return NextResponse.json({ error: c.error.message }, { status: 500 });
     }
 
+    // 2b. Las secciones que arma (`cuenta_duenos`), que guardan el nombre como se muestra. Sin la
+    //     tabla no hay nada que corregir.
+    const hist = await historialDuenos(sb);
+    if (hist.error) return NextResponse.json({ error: hist.error }, { status: 500 });
+    if (hist.filas?.some(h => claveDeNombre(h.persona) === persona.clave)) {
+      const nombresViejos = [...new Set(hist.filas.filter(h => claveDeNombre(h.persona) === persona.clave).map(h => h.persona))];
+      for (const viejo of nombresViejos) {
+        const u = await sb.from('cuenta_duenos').update({ persona: v.nombre }).eq('persona', viejo);
+        if (u.error) return NextResponse.json({ error: u.error.message }, { status: 500 });
+      }
+    }
+
     // 3. La persona.
     const g = await sb.from('personas_picking')
       .update({ nombre: v.nombre, clave: v.clave, updated_at: ahora }).eq('id', persona.id)
       .select('id, nombre, clave, apoyo, area, activo').single();
     if (g.error) return NextResponse.json({ error: g.error.message }, { status: 500 });
     return NextResponse.json({ ok: true, persona: g.data, tarjetas, pallets });
+  }
+
+  if (body.accion === 'dueno') {
+    // Quién arma una sección de una cuenta, desde un día (maqueta v3 del 23/12/2026). La persona se
+    // ELIGE de la lista y se guarda con el nombre de la lista: ver `validarCambioDueno`.
+    const [duenos, nombres, todas] = await Promise.all([
+      historialDuenos(sb),
+      sb.from('picker_canonical_names').select('key, display_name'),
+      sb.from('personas_picking').select('id, nombre, clave, apoyo, area, activo'),
+    ]);
+    if (duenos.error) return NextResponse.json({ error: duenos.error }, { status: 500 });
+    if (duenos.filas === null) return NextResponse.json({ error: FALTA_SQL_DUENOS }, { status: 409 });
+    if (nombres.error || todas.error) {
+      return NextResponse.json({ error: (nombres.error ?? todas.error)?.message }, { status: 500 });
+    }
+    const canonicos = Object.fromEntries((nombres.data ?? []).map(d => [String(d.key), String(d.display_name ?? '')]));
+    const activas = ((todas.data ?? []) as PersonaPicking[]).filter(p => p.activo);
+    const hoy = fechaChile();
+    const v = validarCambioDueno(body, { hoy, cuentas: Object.keys(canonicos), lista: elegibles(canonicos, activas) });
+    if (!v.ok) return NextResponse.json({ error: v.motivo }, { status: 409 });
+
+    const fallo = await guardarCambioDueno(sb, duenos.filas, canonicos, v, actor.name);
+    if (fallo) return NextResponse.json({ error: fallo }, { status: fallo === FALTA_SQL_DUENOS ? 409 : 500 });
+
+    // Si ya rige, el dueño de siempre se pone al día ahora y no recién al próximo GET.
+    if (v.desde <= hoy) {
+      const despues = await historialDuenos(sb);
+      if (despues.filas) {
+        const e = await sincronizarNombres(sb, despues.filas, hoy, actor.name);
+        if (e) return NextResponse.json({ error: e }, { status: 500 });
+      }
+    }
+    return NextResponse.json({ ok: true });
   }
 
   if (body.accion === 'vincular' || body.accion === 'desvincular') {

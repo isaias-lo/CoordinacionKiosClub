@@ -97,11 +97,17 @@ export function aunSinDar(m: Pick<MovimientoOdoo, 'responsable' | 'asignadoEn' |
  *
  * `diaPorTienda` es `cod → día de sus movimientos`, como lo arma `agruparConsultasPorDia`. Una
  * tienda que no esté ahí no es de esta hoja.
+ *
+ * `duenoDelDia` (24/12/2026) dice quién armaba SECO con cada cuenta ese día —la Planilla es solo de
+ * Seco: Congelados no tiene celda—, con su «vale desde». Así, volver a registrar un día pasado no le
+ * pone el dueño de hoy. Ya trae el dueño de siempre cuando la cuenta no se configuró por sección
+ * (ver `ajustes/duenosPorSeccion.ts`). Sin él, se traduce con `nombres`, como antes.
  */
 export function movimientosDesdeOdoo(
   crudos: MovimientoOdoo[],
   nombres: Record<string, string>,
   diaPorTienda: ReadonlyMap<string, string>,
+  duenoDelDia?: (cuenta: string, dia: string) => string,
 ): MovimientoPlanilla[] {
   // El índice se arma sobre TODOS los crudos, antes de descartar: el original de un backorder
   // suele estar `done`, pero puede estar `cancel` y entonces no llega a la hoja. Armándolo
@@ -126,7 +132,9 @@ export function movimientosDesdeOdoo(
       cod,
       seccion,
       registros: m.registros,
-      picker: m.responsable && !sinDar ? personaDeCuenta(buscar, m.responsable) : '',
+      picker: m.responsable && !sinDar
+        ? personaDeCuenta(duenoDelDia ? (c => duenoDelDia(c, m.dia)) : buscar, m.responsable)
+        : '',
       // La cuenta cruda, además del nombre: la hoja de olas la necesita como llave del cruce
       // del bono, y una vez traducida no se puede volver atrás (dos cuentas pueden compartir
       // persona, así que el nombre no identifica la cuenta).

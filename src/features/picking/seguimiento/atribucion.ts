@@ -258,11 +258,13 @@ function delDia(op: OpParaAtribuir, dia: string, idx: IndiceRegistro): Atribucio
  * `duenoActual` es la traducción de `picker_canonical_names`: se usa SOLO cuando el registro no
  * dice nada. Para un día posterior al último registrado —hoy— el dueño actual es justamente el
  * correcto, y por eso ahí no se mira el día vecino: la cuenta pudo cambiar de manos esta mañana.
+ * Recibe también el movimiento (24/12/2026): desde el dueño por sección, quién arma una cuenta
+ * depende de la sección y del día (ver `ajustes/duenosPorSeccion.ts`).
  */
 export function atribuir(
   op: OpParaAtribuir,
   idx: IndiceRegistro,
-  duenoActual: (cuenta: string) => string,
+  duenoActual: (cuenta: string, op: OpParaAtribuir) => string,
   anotados?: IndiceAnotado,
 ): Atribucion[] {
   // El día del registro que se usó: el programado y, si ahí no figura, el de validación.
@@ -307,7 +309,7 @@ export function atribuir(
     const personas = a.length && b.length ? (iguales ? a : []) : (a.length ? a : b);
     if (personas.length) return repartir(personas, 'dia-vecino');
   }
-  return [{ persona: duenoActual(op.cuenta), peso: 1, via: 'cuenta' }];
+  return [{ persona: duenoActual(op.cuenta, op), peso: 1, via: 'cuenta' }];
 }
 
 /**
