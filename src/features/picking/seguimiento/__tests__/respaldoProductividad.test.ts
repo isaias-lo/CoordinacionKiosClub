@@ -61,12 +61,12 @@ describe('filasDeMovimientos', () => {
   const f = filasDeMovimientos(pedidos, '2026-12-16', CUANDO);
 
   it('cada pedido va a la pestaña de su especialidad', () => {
-    expect(f.Chocolates.map(x => x['Movimiento'])).toEqual(['99REC/DT/160350']);
+    expect(f.Chocolates.map(x => x['Movimiento'])).toEqual(['99REC/DT/160350', '99REC/DT/160410']);
     expect(f.Congelados).toHaveLength(2);
   });
 
-  it('un «Agregado Chocolates» va donde lo cuenta Estadísticas: en Seco (ver especialidad.ts)', () => {
-    expect(f.Seco.map(x => x['Movimiento'])).toEqual(['99REC/DT/160300', '99REC/DT/160410']);
+  it('un «Agregado Chocolates» va donde lo cuenta Estadísticas: en Chocolates desde el 24/12/2026 (ver especialidad.ts)', () => {
+    expect(f.Seco.map(x => x['Movimiento'])).toEqual(['99REC/DT/160300']);
   });
 
   it('la fila de Seco, columna por columna, con fecha y hora de Chile', () => {
@@ -79,7 +79,7 @@ describe('filasDeMovimientos', () => {
   });
 
   it('un agregado sin sección la deja vacía y dice cómo se supo quién fue, como Estadísticas', () => {
-    const ag = f.Seco.find(x => x['Movimiento'] === '99REC/DT/160410')!;
+    const ag = f.Chocolates.find(x => x['Movimiento'] === '99REC/DT/160410')!;
     expect(ag['Sección']).toBe('');
     expect(ag['Tipo']).toBe('Agregado');
     expect(ag['Cómo se atribuyó']).toBe('anotado en Picking · 12:10');

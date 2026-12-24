@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { especialidadDeOrigin, ESPECIALIDADES, NOMBRE_ESPECIALIDAD } from '../especialidad';
+import { especialidadDeOrigin, ESPECIALIDADES, fueraDeEstadisticas, NOMBRE_ESPECIALIDAD } from '../especialidad';
 
 describe('especialidadDeOrigin', () => {
   it('reconoce las tres', () => {
@@ -52,5 +52,55 @@ describe('especialidadDeOrigin: las «Urgencia» (19/12/2026)', () => {
     expect(especialidadDeOrigin('Urgencia Chocolates - 29CFL 19/12/2026')).toBe('chocolates');
     expect(especialidadDeOrigin('Urgencia Congelados - 58TAM 19/12/2026')).toBe('congelados');
     expect(especialidadDeOrigin('Urgencia Hogar - 01TPS 19/12/2026')).toBe('seco');
+  });
+});
+
+describe('especialidadDeOrigin: los agregados de chocolates (24/12/2026)', () => {
+  // Orígenes reales de Odoo, del 01/11 al 24/12/2026.
+  it.each([
+    'Agregado Chocolates 29CFL 23/12/2026',
+    'Agregado Merry Candy Box 18/12/2026 (Chocolates)',
+    'Agregado FC CHOCOLATES 01TPS 12/12/2026',
+    'Agregado Calendario Adviento (Chocolates)',
+    'Abastecimiento CANDYBOX Chocolates 58TAM 15/12/2026',
+    'Abastecimiento Extra Chocolates Navideños 21NUC 19/12/2026',
+    'Abastecimiento Extra Apertura Chocolates 62PLD 10/12/2026',
+    'Agregado Chocolate 41ANA 05/12/2026',
+    'FC A 01TPS 11/111/2026 Chocolates',
+  ])('«%s» va a Chocolates', origen => {
+    expect(especialidadDeOrigin(origen)).toBe('chocolates');
+  });
+
+  it('sin «agregado» o «abastecimiento» delante sigue en Seco, como «Devolución de Congelados»', () => {
+    expect(especialidadDeOrigin('Devolución de Chocolates')).toBe('seco');
+  });
+
+  it('los agregados que no son de chocolates siguen en Seco', () => {
+    expect(especialidadDeOrigin('Agregado Tienda 01TPS 26/11/2026 (espejo ANP a CD)')).toBe('seco');
+    expect(especialidadDeOrigin('Abastecimiento Calcetines 06MQH 22/12/2026')).toBe('seco');
+  });
+
+  it('un agregado de congelados no se va a Chocolates', () => {
+    expect(especialidadDeOrigin('Abastecimiento Congelados 58TAM 22/12/2026')).toBe('congelados');
+  });
+});
+
+describe('fueraDeEstadisticas: Meli y Walmart Full (24/12/2026)', () => {
+  it.each([
+    'Abastecimiento Meli Full 99REC/Stock NonFood 21/12/2026',
+    'Abastecimiento Meli Full Almacenamiento 10/12/2026',
+    'Abastecimiento Walmart Full Food 18/12/2026',
+    'Abastecimiento Walmart Full Altura 03/12/2026',
+    'Agregado Sandalias Meli 14/12/2026',
+    'Agregados Meli 09/12/2026',
+  ])('«%s» queda fuera', origen => {
+    expect(fueraDeEstadisticas(origen)).toBe(true);
+  });
+
+  it('lo de las tiendas queda, también una que se llama parecido', () => {
+    expect(fueraDeEstadisticas('Abastecimiento Comida 41ANA 16/11/2026')).toBe(false);
+    expect(fueraDeEstadisticas('Abastecimiento Hogar Melipilla 16/11/2026')).toBe(false);
+    expect(fueraDeEstadisticas('Agregado Chocolates 29CFL 23/12/2026')).toBe(false);
+    expect(fueraDeEstadisticas(null)).toBe(false);
   });
 });
