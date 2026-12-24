@@ -33,7 +33,7 @@
 
 import { duracionMinutos } from '../planilla/horasPlanilla';
 import { buscadorDeNombres, personaDeCuenta } from './nombreDeCuenta';
-import { minutosTrabajados, type OperacionConTanda } from './tandasDeTrabajo';
+import { lapsosDeTandas, minutosTrabajados, pasaElTope, type OperacionConTanda } from './tandasDeTrabajo';
 import type { Especialidad } from './especialidad';
 import type { Via } from './atribucion';
 import type { PickerStatRow } from '../picking-types';
@@ -82,6 +82,9 @@ export interface OperacionCruda {
   via?: Via;
   /** Lo anotado era un apoyo de otra área: la fila lo dice. Ver `anotado.ts`. */
   apoyo?: boolean;
+  /** El código de la tienda, de `resolveStoreCode`. Solo para la lista de las tandas no validadas a
+   *  tiempo (`noValidadasATiempo.ts`); el cálculo no lo usa. */
+  cod?: string;
 }
 
 /** Lo que ya mostraba la pantalla, más sobre cuántas operaciones se calcularon los promedios. */
@@ -116,6 +119,9 @@ export interface Rendimiento {
   sinMedir: number;
   /** Operaciones sin responsable en Odoo: no se le pueden cargar a nadie. */
   sinResponsable: number;
+  /** Operaciones de tandas «no validadas a tiempo» (abiertas más que el tope): suman en los totales,
+   *  pero no en el reloj ni en los ritmos. Ver `tandasDeTrabajo.ts`. */
+  fueraDeTope: number;
 }
 
 interface Acum {
@@ -133,6 +139,8 @@ interface Acum {
   via: Partial<Record<Via, number>>;
   /** Alguna de sus operaciones se anotó como apoyo. */
   apoyo: boolean;
+  /** Las tandas suyas que pasaron el tope: «no validadas a tiempo». */
+  noValidadas: Set<string>;
 }
 
 /** Un decimal: con repartos, una persona puede llevarse media operación. */
@@ -160,6 +168,10 @@ export function rendimientoPorPicker(
   const porUsuario = new Map<string, Acum>();
   let sinMedir = 0;
   let sinResponsable = 0;
+  let fueraDeTope = 0;
+  // El lapso de cada tanda se mide sobre TODAS sus operaciones antes de recorrerlas: si pasa el tope
+  // se sabe recién mirando la tanda entera, no un pedido. Ver `tandasDeTrabajo.ts`.
+  const lapsos = lapsosDeTandas(operaciones);
 
   // El índice se arma UNA vez: resolver el nombre recorriendo la tabla por cada operación sería
   // hacerlo unas 2.000 veces en un mes. Ver `nombreDeCuenta.ts`.
@@ -178,7 +190,8 @@ export function rendimientoPorPicker(
     if (!u) {
       u = { name: persona, cuentas: new Set(), ops: 0, units: 0, lines: 0,
             opsMedidas: 0, unitsMedidas: 0, lineasMedidas: 0, medidas: [], via: {},
-            conPacks: false, unitsHoja: 0, unitsHojaMedidas: 0, unitsTodos: 0, apoyo: false };
+            conPacks: false, unitsHoja: 0, unitsHojaMedidas: 0, unitsTodos: 0, apoyo: false,
+            noValidadas: new Set() };
       porUsuario.set(persona, u);
     }
     u.cuentas.add(o.userName);
@@ -196,10 +209,19 @@ export function rendimientoPorPicker(
     }
 
     // `duracionMinutos` ya trunca los segundos, descarta los negativos y entiende el `false`
-    // de Odoo. No hay techo: una operación larga es un dato.
+    // de Odoo. No hay techo POR OPERACIÓN: una operación larga es un dato y nunca sale de los
+    // totales. El tope de 7 h es de la TANDA y solo saca su tiempo (ver abajo).
     const min = duracionMinutos(o.asignadoEn, o.validadoEn);
     // Con peso: un movimiento repartido entre dos llega dos veces y es UNA operación sin medir.
     if (min === null) { sinMedir += w; continue; }
+    // Una tanda abierta más que el tope —«no validada a tiempo», decisión del 24/12/2026— suma sus
+    // SKU y unidades arriba, pero su tiempo no entra al reloj ni al SKU por hora: de otro modo un
+    // olvido de validar se lee como una persona lenta. Ver `tandasDeTrabajo.ts`.
+    if (pasaElTope(o, lapsos)) {
+      fueraDeTope += w;
+      u.noValidadas.add((o.tanda ?? '').trim() || `${o.asignadoEn}`);
+      continue;
+    }
     u.opsMedidas += w;
     u.unitsMedidas += o.units * w;
     u.lineasMedidas += o.lines * w;
@@ -242,6 +264,7 @@ export function rendimientoPorPicker(
           cphHoja: minutos > 0 ? Math.round((u.unitsHojaMedidas / minutos) * 60) : 0,
         } : {}),
         ...(u.apoyo ? { apoyo: true } : {}),
+        ...(u.noValidadas.size ? { noValidadasATiempo: u.noValidadas.size } : {}),
         ...(Object.keys(u.via).length
           ? { atribucion: Object.fromEntries(Object.entries(u.via).map(([k, v]) => [k, unDecimal(v)])) }
           : {}),
@@ -249,5 +272,5 @@ export function rendimientoPorPicker(
     })
     .sort((a, b) => a.name.localeCompare(b.name));
 
-  return { filas, sinMedir: Math.round(sinMedir), sinResponsable };
+  return { filas, sinMedir: Math.round(sinMedir), sinResponsable, fueraDeTope: Math.round(fueraDeTope) };
 }

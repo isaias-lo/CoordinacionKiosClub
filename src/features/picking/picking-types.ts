@@ -133,6 +133,9 @@ export interface PickerStatRow {
   unidadesTodosLosPacks?: number;
   /** Unidades como la hoja por hora de reloj, sobre las operaciones MEDIDAS. */
   cphHoja?: number;
+  /** Tandas suyas «no validadas a tiempo»: abiertas más que el tope (7 h, decisión del 24/12/2026).
+   *  Sus SKU y unidades están en los totales; su tiempo no está en las horas ni en los ritmos. */
+  noValidadasATiempo?: number;
   /** Cuántas operaciones entraron por cada vía —registro de olas, la cuenta ese día, reparto,
    *  día vecino o dueño actual—, con su peso. Ver `seguimiento/atribucion.ts`. */
   atribucion?: Partial<Record<Via, number>>;

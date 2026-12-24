@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { minutosTrabajados, type OperacionConTanda } from '../tandasDeTrabajo';
+import { TOPE_TANDA_MINUTOS, lapsosDeTandas, minutosDeLapso, minutosTrabajados, pasaElTope, type OperacionConTanda } from '../tandasDeTrabajo';
 
 const op = (p: Partial<OperacionConTanda> = {}): OperacionConTanda => ({
   tanda: 'BATCH/1',
@@ -224,5 +224,49 @@ describe('minutosTrabajados: las tandas que se pisan entre sí se UNEN', () => {
     expect(r.minutosSumados).toBe(20 * 60);   // 20 h, el número imposible
     expect(r.minutos).toBe(19 * 15 + 60);     // 345 min: de 08:00 a 13:45
     expect(r.tandasSolapadas).toBe(19);
+  });
+});
+
+describe('el tope de 7 h: «no validada a tiempo» (24/12/2026)', () => {
+  it('el tope es de 7 h', () => {
+    expect(TOPE_TANDA_MINUTOS).toBe(420);
+  });
+
+  it('el lapso de una tanda va del asignado más temprano al validado más tardío', () => {
+    const l = lapsosDeTandas([
+      op({ tanda: 'BATCH/DT/77842', asignadoEn: '2026-12-23 12:10:00', validadoEn: '2026-12-23 13:00:00' }),
+      op({ tanda: 'BATCH/DT/77842', asignadoEn: '2026-12-23 12:05:00', validadoEn: '2026-12-23 13:40:00' }),
+    ]).get('BATCH/DT/77842')!;
+    expect(minutosDeLapso(l)).toBe(95);
+  });
+
+  it('EL caso real: la de Pickers 2 que quedó abierta del 14 al 15/12 (19,6 h) pasa el tope', () => {
+    const o = op({ tanda: 'B14', asignadoEn: '2026-12-14 16:42:00', validadoEn: '2026-12-15 12:21:00' });
+    expect(pasaElTope(o, lapsosDeTandas([o]))).toBe(true);
+  });
+
+  it('la tanda con trabajo más larga de diciembre (6,2 h, Control Interno) no lo pasa', () => {
+    const o = op({ tanda: 'B35', asignadoEn: '2026-12-14 14:10:00', validadoEn: '2026-12-14 20:19:00' });
+    expect(pasaElTope(o, lapsosDeTandas([o]))).toBe(false);
+  });
+
+  it('exactamente 7 h no lo pasa; 7 h y un minuto, sí', () => {
+    const siete = op({ tanda: 'B7', asignadoEn: '2026-12-10 11:00:00', validadoEn: '2026-12-10 18:00:00' });
+    const mas = op({ tanda: 'B8', asignadoEn: '2026-12-10 11:00:00', validadoEn: '2026-12-10 18:01:00' });
+    const l = lapsosDeTandas([siete, mas]);
+    expect(pasaElTope(siete, l)).toBe(false);
+    expect(pasaElTope(mas, l)).toBe(true);
+  });
+
+  it('un pedido corto de una tanda larga también queda fuera: el tope es de la TANDA', () => {
+    const largo = op({ tanda: 'B9', asignadoEn: '2026-12-10 11:00:00', validadoEn: '2026-12-10 20:00:00' });
+    const corto = op({ tanda: 'B9', asignadoEn: '2026-12-10 11:00:00', validadoEn: '2026-12-10 11:30:00' });
+    expect(pasaElTope(corto, lapsosDeTandas([largo, corto]))).toBe(true);
+  });
+
+  it('un pedido sin tanda se mide solo, y uno sin horas no pasa nada', () => {
+    const suelto = op({ tanda: null, asignadoEn: '2026-12-10 11:00:00', validadoEn: '2026-12-11 11:00:00' });
+    expect(pasaElTope(suelto, new Map())).toBe(true);
+    expect(pasaElTope(op({ tanda: null, asignadoEn: null }), new Map())).toBe(false);
   });
 });
