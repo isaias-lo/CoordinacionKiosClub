@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabaseServer';
 import { verifyAuth } from '@/lib/apiAuth';
+import { fechaChile } from '@/lib/fechaChile';
+import { claveDeCuenta } from '@/features/picking/seguimiento/nombreDeCuenta';
+import { cambioDeLaPantallaDeSiempre } from '@/features/picking/ajustes/duenosPorSeccion';
+import { nombreOlasDePersona } from '@/features/picking/ajustes/nombresDePicker';
+import { guardarCambioDueno, historialDuenos } from '../pickers-personas/duenos';
 
 const UNAUTH = () => NextResponse.json({ error: 'No autorizado' }, { status: 401 });
 
@@ -73,8 +78,9 @@ export async function POST(request: NextRequest) {
   // escribiría el nombre del que se fue sobre el trabajo del que llegó, y eso no da error —el
   // XLOOKUP encuentra el nombre, el SUMIFS no, y el bono queda en cero sin que nadie se entere.
   // Sin `nombre_olas` el registro de olas SALTA esa fila y lo dice, que es lo correcto.
-  const { data: previo } = await sb
-    .from('picker_canonical_names').select('display_name').eq('key', body.key).maybeSingle();
+  const { data: todas } = await sb
+    .from('picker_canonical_names').select('key, display_name, nombre_olas, nombre_auditoria');
+  const previo = (todas ?? []).find(f => f.key === body.key);
   const cambioDePersona = (previo?.display_name ?? '') !== newName;
 
   const fila: Record<string, unknown> = {
@@ -83,12 +89,32 @@ export async function POST(request: NextRequest) {
   };
   // `nombre_auditoria` también es de la persona: mismo razonamiento, y en esa planilla además
   // decide el bono de auditores.
-  if (cambioDePersona) { fila.nombre_olas = null; fila.nombre_auditoria = null; }
+  // Desde el 24/12/2026 la cuenta hereda los de la persona que LLEGA, si ya los tiene en otra de sus
+  // cuentas: son el mismo texto que el bono ya cruza. Los del que se fue nunca. Ver
+  // `ajustes/nombresDePicker.ts`.
+  if (cambioDePersona) {
+    const otras = (todas ?? []).filter(f => f.key !== body.key);
+    fila.nombre_olas = nombreOlasDePersona(otras, newName);
+    fila.nombre_auditoria = nombreOlasDePersona(otras.map(f => ({ display_name: f.display_name, nombre_olas: f.nombre_auditoria })), newName);
+  }
 
   const { error } = await sb
     .from('picker_canonical_names')
     .upsert(fila, { onConflict: 'key' });
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  // Una cuenta configurada por sección (`cuenta_duenos`) se rige por su historial y no por este
+  // nombre. Esta pantalla conoce UN dueño por cuenta, así que el cambio vale para las dos secciones
+  // desde hoy: si no, se aceptaba y no se aplicaba. Una cuenta sin configurar sigue como siempre.
+  if (cambioDePersona) {
+    const hist = await historialDuenos(sb);
+    if (hist.filas?.some(h => claveDeCuenta(h.cuenta) === claveDeCuenta(body.key))) {
+      for (const c of cambioDeLaPantallaDeSiempre(body.key, newName, fechaChile())) {
+        const fallo = await guardarCambioDueno(sb, hist.filas, {}, c, byName || 'Configuración');
+        if (fallo) return NextResponse.json({ error: fallo }, { status: 500 });
+      }
+    }
+  }
 
   // Audit logging handled atomically by Postgres trigger trg_picker_name_change
   return NextResponse.json({ ok: true });

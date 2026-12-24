@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { esDeLaPestana, ladoDeUnidad, opsDeLaPestana, unidadNuevaDeLaPestana } from '../ladoDeUnidad';
+import { esDeLaPestana, ladoDeUnidad, opsDeLaPestana, tieneLosDosLados, unidadNuevaDeLaPestana } from '../ladoDeUnidad';
 import { categoriasDelGrupo } from '../picking-secciones';
 
 // Las operaciones REALES de la cuenta «Movimiento interno» en 29CFL el 23/12/2026 (Odoo).
@@ -135,5 +135,20 @@ describe('cada pestaña ve solo su lado de la tarjeta', () => {
   it('las operaciones también se parten: 2 de Seco y 1 de Congelados', () => {
     expect(opsDeLaPestana(CUENTA_EN_CFL, false)).toEqual([COMIDA_CFL, ASEO_CFL]);
     expect(opsDeLaPestana(CUENTA_EN_CFL, true)).toEqual([CONGELADOS_CFL]);
+  });
+});
+
+describe('tieneLosDosLados: la tarjeta que ven las dos pestañas', () => {
+  it('29CFL el 23/12: Comida y Aseo de Seco más Congelados con la misma cuenta', () => {
+    expect(tieneLosDosLados(CUENTA_EN_CFL)).toBe(true);
+  });
+
+  it('una cuenta de un solo lado no', () => {
+    expect(tieneLosDosLados([COMIDA_CFL, ASEO_CFL])).toBe(false);
+    expect(tieneLosDosLados([CONGELADOS_CFL])).toBe(false);
+  });
+
+  it('sin operaciones (encargado manual) no', () => {
+    expect(tieneLosDosLados([])).toBe(false);
   });
 });

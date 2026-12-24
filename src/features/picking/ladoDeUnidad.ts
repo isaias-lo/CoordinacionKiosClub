@@ -62,6 +62,23 @@ export function opsDeLaPestana<T extends OperacionConCategorias>(ops: readonly T
 }
 
 /**
+ * ¿La cuenta tiene operaciones de los DOS lados en la tienda? Es cuando su tarjeta —una por tienda y
+ * cuenta— la ven las dos pestañas. Ahí el nombre que se elige en una pestaña se guarda solo para sus
+ * tandas y no como nombre de la tarjeta: si no, la otra pestaña lo tomaría como suyo antes que al
+ * dueño de su sección (ver `ajustes/duenosPorSeccion.ts`).
+ */
+export function tieneLosDosLados(ops: readonly OperacionConCategorias[]): boolean {
+  let deCongelados = false;
+  let deSeco = false;
+  for (const o of ops) {
+    if (opEnSeccion(o.categories, 'congelados')) deCongelados = true;
+    else deSeco = true;
+    if (deCongelados && deSeco) return true;
+  }
+  return false;
+}
+
+/**
  * `contenido`, `section` y operaciones de una unidad NUEVA, según la pestaña donde se arma.
  *
  * - `opsDeLaPestana` son las de la cuenta en la tienda, completas DENTRO de la pestaña: sin

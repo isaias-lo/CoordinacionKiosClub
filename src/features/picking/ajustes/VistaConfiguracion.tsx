@@ -13,6 +13,9 @@ import { candidatasParaCuenta, personasDeCuenta } from './personasPicking';
 import { usePersonasDisponibles, type PersonasDisponibles } from './PersonasContext';
 import { TambienLaUsan } from './TambienLaUsan';
 import { TarjetaApoyos } from './TarjetaApoyos';
+import { CeldaSeccion } from './CeldaDueno';
+import { SECCIONES_DUENO, celdaDueno, otraSeccion, tramosDe } from './duenosPorSeccion';
+import { todayISO } from '../picking-utils';
 
 type Pestana = 'etiqueta' | 'nombres' | 'pantalla';
 type Numero = { [K in keyof LabelConfig]: LabelConfig[K] extends number ? K : never }[keyof LabelConfig];
@@ -182,6 +185,7 @@ export function VistaConfiguracion(p: Props) {
 /** Fuera de Picking no hay lista compartida: la pestaña se ve como antes del paso 2. */
 const SIN_LISTA: PersonasDisponibles = {
   estado: 'error', personas: [], vinculos: [], lista: [], areas: [], areasEditables: false,
+  duenos: [], duenosEditables: false, duenoDe: () => ({ persona: '', via: 'cuenta' }), canonicos: {},
   error: 'la lista de personas se carga dentro de Picking.', hacer: async () => 'Sin lista de personas.',
   renombrar: async () => ({ error: 'Sin lista de personas.', tarjetas: 0, pallets: 0 }),
   recargar: async () => {}, cargadaEn: null,
@@ -200,17 +204,31 @@ function Nombres(p: Props & { pa: PersonasDisponibles }) {
   // Dueños y personas sin cuenta, juntos: es la lista de la que se elige. Ver `personasPicking.ts`.
   const lista = pa.lista;
   const conUsan = pa.estado === 'listo';
+  // Quién arma Seco y quién Congelados con cada cuenta (maqueta v3, 23/12/2026). Sin el SQL, la
+  // columna de siempre: un dueño por cuenta escrito a mano.
+  const porSeccion = conUsan && pa.duenosEditables;
+  const hoy = todayISO();
+  const hora = new Date().getHours();
   return (
     <div className="pk-pickers-apoyos">
     <div className="pk-card pk-nombres">
       <div className="pk-card-t" style={{ display: 'flex', alignItems: 'baseline', gap: 12 }}>
-        Cuentas de Odoo<span className="pk-sp" /><span className="pk-sub" style={{ fontWeight: 400 }}>El dueño de cada pistola, cómo sale en la planilla del bono y quién más la usa</span>
+        Cuentas de Odoo<span className="pk-sp" /><span className="pk-sub" style={{ fontWeight: 400 }}>{porSeccion
+          ? 'Quién arma Seco y quién Congelados con cada pistola, cómo sale en la planilla del bono y quién más la usa'
+          : 'El dueño de cada pistola, cómo sale en la planilla del bono y quién más la usa'}</span>
       </div>
       {pa.estado === 'faltaSql' && (
         // Sin el SQL la pestaña sigue sirviendo como antes; solo falta lo nuevo, y se dice qué correr.
         <div className="pk-alert" role="status" style={{ margin: '10px 14px' }}><span>
           Para ver quién más usa cada cuenta y la lista de apoyos falta correr
           {' '}<b>sql/2026-12-02_pickers_y_apoyos.sql</b> en Supabase.
+        </span></div>
+      )}
+      {conUsan && !pa.duenosEditables && (
+        // Sin la tabla nueva todo sigue como antes: un dueño por cuenta. Se dice qué correr.
+        <div className="pk-alert" role="status" style={{ margin: '10px 14px' }}><span>
+          Para elegir quién arma Seco y quién Congelados con cada cuenta falta correr
+          {' '}<b>sql/2026-12-24_duenos_por_seccion.sql</b> en Supabase.
         </span></div>
       )}
       {pa.estado === 'error' && (
@@ -232,7 +250,7 @@ function Nombres(p: Props & { pa: PersonasDisponibles }) {
         <thead>
           <tr>
             <th>CUENTA DE ODOO</th>
-            <th>DUEÑO · ETIQUETA</th>
+            {porSeccion ? <><th>SECO</th><th>CONGELADOS</th></> : <th>DUEÑO · ETIQUETA</th>}
             <th>PLANILLA DEL BONO</th>
             {conUsan && <th>TAMBIÉN LA USAN</th>}
             <th aria-label="Acciones" />
@@ -245,6 +263,16 @@ function Nombres(p: Props & { pa: PersonasDisponibles }) {
               falta={faltaNombreOlas(p.canonicalNames, p.nombresOlas, k)}
               onGuardar={p.onGuardarNombre} onGuardarOlas={p.onGuardarOlas}
               onQuitar={p.esAgregado(k) ? p.onQuitarPicker : undefined}
+              secciones={porSeccion ? SECCIONES_DUENO.map(sec => (
+                <td key={sec} style={{ minWidth: 190 }}>
+                  <CeldaSeccion cuenta={k} seccion={sec}
+                    celda={celdaDueno(pa.duenos, p.canonicalNames, k, sec, hoy)}
+                    otra={pa.duenoDe(k, otraSeccion(sec), hoy).persona}
+                    tramos={tramosDe(pa.duenos, k, sec)}
+                    lista={lista} vinculos={pa.vinculos} hoy={hoy} hora={hora}
+                    onGuardar={(persona, desde) => pa.hacer({ accion: 'dueno', cuenta: k, seccion: sec, persona, desde })} />
+                </td>
+              )) : undefined}
               usan={conUsan ? (
                 <TambienLaUsan cuenta={k}
                   usan={personasDeCuenta(k, pa.vinculos, lista)}
@@ -271,7 +299,7 @@ function Nombres(p: Props & { pa: PersonasDisponibles }) {
 }
 
 /** Misma lógica que PickerNameRow (ConfigTab): guardar y quitar piden confirmación. */
-function FilaNombre({ pickerKey, guardado, olas, falta, onGuardar, onGuardarOlas, onQuitar, usan }: {
+function FilaNombre({ pickerKey, guardado, olas, falta, onGuardar, onGuardarOlas, onQuitar, usan, secciones }: {
   pickerKey: string; guardado: string;
   /** El nombre con el que la planilla del bono busca a esta persona (`nombre_olas`). */
   olas: string;
@@ -282,6 +310,9 @@ function FilaNombre({ pickerKey, guardado, olas, falta, onGuardar, onGuardarOlas
   onQuitar?: (key: string) => void;
   /** La celda «También la usan». Sin ella —el SQL todavía no se corrió— la fila es la de antes. */
   usan?: ReactNode;
+  /** Las celdas de Seco y Congelados (dueño por sección). Reemplazan al campo del dueño escrito a
+   *  mano; sin ellas —el SQL del 24/12/2026 no se corrió— la fila es la de antes. */
+  secciones?: ReactNode[];
 }) {
   const [borrador, setBorrador] = useState(guardado);
   const [listo, setListo] = useState(false);
@@ -309,13 +340,15 @@ function FilaNombre({ pickerKey, guardado, olas, falta, onGuardar, onGuardarOlas
     <>
       <tr>
         <td className="pk-mono" style={{ width: 170 }} title={pickerKey}>{pickerKey}</td>
-        <td>
-          <span className={`pk-field${cambiado ? ' cambiado' : listo ? ' listo' : ''}`}>
-            <input value={borrador} placeholder="Nombre en la etiqueta…" aria-label={`Nombre para ${pickerKey}`}
-              onChange={e => setBorrador(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter' && cambiado) { e.preventDefault(); setPendiente('guardar'); } }} />
-          </span>
-        </td>
+        {secciones ?? (
+          <td>
+            <span className={`pk-field${cambiado ? ' cambiado' : listo ? ' listo' : ''}`}>
+              <input value={borrador} placeholder="Nombre en la etiqueta…" aria-label={`Nombre para ${pickerKey}`}
+                onChange={e => setBorrador(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter' && cambiado) { e.preventDefault(); setPendiente('guardar'); } }} />
+            </span>
+          </td>
+        )}
         <td style={{ width: 230 }}>
           <span className={`pk-field${cambiadoOlas ? ' cambiado' : listoOlas ? ' listo' : ''}`}>
             <input value={borradorOlas} placeholder="Nombre en la planilla del bono…"
@@ -345,7 +378,7 @@ function FilaNombre({ pickerKey, guardado, olas, falta, onGuardar, onGuardarOlas
         </td>
       </tr>
       {pendiente && (
-        <tr><td colSpan={usan !== undefined ? 5 : 4}>
+        <tr><td colSpan={(usan !== undefined ? 5 : 4) + (secciones ? secciones.length - 1 : 0)}>
           {pendiente === 'guardar' ? (
             <InlineConfirm message={`Cambiar nombre: «${guardado || pickerKey}» → «${borrador.trim() || '(sin nombre)'}». Lo verán todos.`}
               confirmLabel="Guardar" onCancel={() => setPendiente(null)} onConfirm={confirmar} />

@@ -21,6 +21,21 @@ function dias(extra: Record<string, string> = {}): Map<string, string> {
 }
 
 describe('movimientosDesdeOdoo', () => {
+  it('con duenoDelDia, cada movimiento lleva a quien armaba Seco con la cuenta ESE día', () => {
+    // Pickers 1 cambió de manos: el día de antes sigue siendo de quien la usaba.
+    const quien = (cuenta: string, dia: string) =>
+      cuenta === 'Pickers 1' ? (dia < '2026-11-30' ? 'Maria Camila Gonzalez' : 'Marjorie Arriagada') : '';
+    const [antes] = movimientosDesdeOdoo([crudo({})], NOMBRES, dias(), quien);
+    expect(antes.picker).toBe('Maria Camila Gonzalez');
+    const [despues] = movimientosDesdeOdoo([crudo({ dia: '2026-11-30' })], NOMBRES, dias({ '27MCH': '2026-11-30' }), quien);
+    expect(despues.picker).toBe('Marjorie Arriagada');
+  });
+
+  it('con duenoDelDia y sin nadie para la cuenta, sale la cuenta cruda como siempre', () => {
+    const [m] = movimientosDesdeOdoo([crudo({ responsable: 'Pickers 99' })], NOMBRES, dias(), () => '');
+    expect(m.picker).toBe('Pickers 99');
+  });
+
   it('saca el código, la sección y el nombre traducido', () => {
     const [m] = movimientosDesdeOdoo([crudo({})], NOMBRES, dias());
     expect(m.cod).toBe('27MCH');

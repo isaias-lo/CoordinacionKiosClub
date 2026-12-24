@@ -65,6 +65,7 @@ import { CuadroQuienAudito, type PedidoAuditor } from './CuadroQuienAudito';
 import { auditaronEnElDia, celdasDeLaCuenta, conAuditoresCorregidos, type CorreccionAuditor }
   from '../planilla/correccionAuditor';
 import { PRIMER_DIA_DEL_BOTON } from '../planilla/registroAuditoria';
+import { resolvedorDeDuenos, type CambioDueno } from '../ajustes/duenosPorSeccion';
 
 export interface PlanillaTabProps {
   /** Los códigos de las tiendas del día, en el orden del calendario. */
@@ -82,6 +83,7 @@ interface FichaTienda {
 
 /** Sin la lista de «Pickers y apoyos», los nombres de Picking salen tal como se escribieron. */
 const SIN_PERSONAS: Elegible[] = [];
+const SIN_DUENOS: CambioDueno[] = [];
 
 export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
   // El día que se está mirando. Arranca SIEMPRE en hoy: abrir en otro día sería el peor
@@ -117,7 +119,9 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
   // El nombre que se eligió en cada tarjeta de Picking ese día (tienda + cuenta). Manda sobre el
   // dueño de la cuenta, y una corrección hecha acá manda sobre él. Ver `nombreDePicking.ts`.
   const [nombresPicking, setNombresPicking] = useState<FilaNombreDePicking[]>([]);
-  const listaPersonas = usePersonasDisponibles()?.lista ?? SIN_PERSONAS;
+  const personasCtx = usePersonasDisponibles();
+  const listaPersonas = personasCtx?.lista ?? SIN_PERSONAS;
+  const historialDuenos = personasCtx?.duenos ?? SIN_DUENOS;
   // La celda a la que se le está eligiendo quién lo hizo. `null` = no hay cuadro abierto.
   const [eligiendo, setEligiendo] = useState<PedidoQuien | null>(null);
   // «¿Quién auditó?»: las correcciones del auditor hechas en la Planilla y el cuadro abierto.
@@ -366,16 +370,24 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
 
   const etiquetas = useMemo(() => etiquetasPorTarjeta(nombresPicking), [nombresPicking]);
 
+  // Quién armaba SECO con cada cuenta cada día, con su «vale desde»: la Planilla es solo de Seco.
+  // Sin cuentas configuradas por sección es el dueño de siempre (`nombres`). Ver
+  // `ajustes/duenosPorSeccion.ts`.
+  const duenoDeSecoEnDia = useMemo(() => {
+    const r = resolvedorDeDuenos(historialDuenos, nombres);
+    return (cuenta: string, dia: string) => r(cuenta, 'seco', dia).persona;
+  }, [historialDuenos, nombres]);
+
   // Lo de Odoo con las correcciones de la Planilla, todavía sin el nombre de Picking.
   const movimientosBase: MovimientoPlanilla[] = useMemo(() => {
     if (!crudos) return [];
-    const vivos = movimientosDesdeOdoo(crudos, nombres, diaPorTienda);
+    const vivos = movimientosDesdeOdoo(crudos, nombres, diaPorTienda, duenoDeSecoEnDia);
     // `conCorrecciones` necesita la referencia de Odoo para cruzar: las que no la tienen no se
     // pueden corregir y pasan tal cual.
     const conRef = vivos.filter((m): m is MovimientoPlanilla & { ref: string } => !!m.ref);
     const sinRef = vivos.filter(m => !m.ref);
     return [...conCorrecciones(conRef, guardados), ...sinRef];
-  }, [crudos, nombres, diaPorTienda, guardados]);
+  }, [crudos, nombres, diaPorTienda, guardados, duenoDeSecoEnDia]);
 
   // Agregados, Extra y Solicitudes: se ven acá y NO van a la hoja de olas, que se arma solo con
   // `movimientos`. Una tienda es una del catálogo; si el catálogo no cargó, todo menos los destinos
@@ -384,8 +396,8 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
     if (!crudos) return { porTienda: new Map(), fueraDelDia: [] };
     const catalogo = new Set(Object.keys(fichas));
     const esTienda = (cod: string) => (catalogo.size > 0 ? catalogo.has(cod) : !DESTINOS_NO_TIENDA.has(cod));
-    return extrasConCorrecciones(extrasDesdeOdoo(crudos, nombres, diaPorTienda, fecha, esTienda), guardados);
-  }, [crudos, nombres, diaPorTienda, fecha, fichas, guardados]);
+    return extrasConCorrecciones(extrasDesdeOdoo(crudos, nombres, diaPorTienda, fecha, esTienda, duenoDeSecoEnDia), guardados);
+  }, [crudos, nombres, diaPorTienda, fecha, fichas, guardados, duenoDeSecoEnDia]);
 
   // Las tandas de cada tienda + cuenta del día, de los movimientos Y de los extras. Una cuenta con
   // más de una en la tienda lleva el nombre por tanda: ver `planilla/nombrePorTanda.ts`.

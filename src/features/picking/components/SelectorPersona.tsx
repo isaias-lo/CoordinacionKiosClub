@@ -15,8 +15,9 @@ import {
   personaDeEtiqueta, validarPersonaNueva, type AreaApoyo, type Elegible,
 } from '../ajustes/personasPicking';
 import { todayISO } from '../picking-utils';
+import type { SeccionDueno } from '../ajustes/duenosPorSeccion';
 
-export function SelectorPersona({ cuenta, valor, onCambio, respaldo, grande = false }: {
+export function SelectorPersona({ cuenta, valor, onCambio, respaldo, grande = false, seccion }: {
   /** La cuenta de Odoo de la tarjeta (`group.key`). */
   cuenta: string;
   /** Lo que dice hoy la etiqueta. */
@@ -27,6 +28,9 @@ export function SelectorPersona({ cuenta, valor, onCambio, respaldo, grande = fa
   respaldo: ReactNode;
   /** La tarjeta del handheld usa letra y toques más grandes. */
   grande?: boolean;
+  /** La sección de la pestaña: arriba se ofrece a quien arma ESA sección con la cuenta, no al dueño
+   *  de siempre. Sin ella, el dueño de siempre. Ver `ajustes/duenosPorSeccion.ts`. */
+  seccion?: SeccionDueno;
 }) {
   const ctx = usePersonasDisponibles();
   const [abierto, setAbierto] = useState(false);
@@ -67,7 +71,10 @@ export function SelectorPersona({ cuenta, valor, onCambio, respaldo, grande = fa
   const actual = useMemo(() => (lista ? personaDeEtiqueta(valor, lista) : null), [valor, lista]);
   if (!ctx || ctx.estado !== 'listo' || !lista) return <>{respaldo}</>;
 
-  const { dueno, usan } = opcionesDeCuenta(cuenta, ctx.vinculos, lista);
+  const { dueno: deSiempre, usan: usanTodos } = opcionesDeCuenta(cuenta, ctx.vinculos, lista);
+  const deLaSeccion = seccion ? personaDeEtiqueta(ctx.duenoDe(cuenta, seccion, todayISO()).persona, lista) : null;
+  const dueno = deLaSeccion ?? deSiempre;
+  const usan = dueno ? usanTodos.filter(p => p.clave !== dueno.clave) : usanTodos;
   const resultados = filtrarPersonas(busca, lista).slice(0, 12);
 
   const cerrar = () => { setAbierto(false); setBusca(''); setVerTodas(false); setNueva(false); };
@@ -75,7 +82,7 @@ export function SelectorPersona({ cuenta, valor, onCambio, respaldo, grande = fa
     onCambio(nombreEnEtiqueta(p));
     // El sistema aprende quién usó esta cuenta, para ofrecerla arriba la próxima vez. El dueño
     // ya se sabe. Si falla no pasa nada: el nombre ya quedó en la etiqueta.
-    if (!esDuenoDe(cuenta, p.clave, lista)) {
+    if (!esDuenoDe(cuenta, p.clave, lista) && p.clave !== dueno?.clave) {
       void ctx.hacer({ accion: 'usar', cuenta, persona: p.clave, dia: todayISO() });
     }
     cerrar();

@@ -6,25 +6,36 @@
 
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import { elegibles, type Elegible } from './personasPicking';
-import { usePersonasPicking, type ListaPersonas } from './usePersonasPicking';
+import { resolvedorDeDuenos, type DuenoResuelto, type SeccionDueno } from './duenosPorSeccion';
+import type { ListaPersonas } from './usePersonasPicking';
 
 export interface PersonasDisponibles extends ListaPersonas {
   /** Dueños de cuenta y personas sin cuenta, juntos. Ver `elegibles`. */
   lista: Elegible[];
+  /** Quién arma una sección de una cuenta en un día: su historial y, si no, el dueño de siempre. */
+  duenoDe: (cuenta: string, seccion: SeccionDueno, dia: string) => DuenoResuelto;
+  /** `picker_canonical_names`: cuenta → dueño de siempre. */
+  canonicos: Readonly<Record<string, string>>;
 }
 
 const Contexto = createContext<PersonasDisponibles | null>(null);
 
-export function ProveedorPersonas({ duenos, children }: {
+/**
+ * `datos` lo carga la pantalla de Picking con `usePersonasPicking` y lo pasa: la propia pantalla
+ * también necesita el dueño de cada sección para nombrar las tarjetas, y está POR ENCIMA de este
+ * proveedor. Con un `usePersonasPicking` acá adentro habría dos pedidos y dos listas.
+ */
+export function ProveedorPersonas({ duenos, datos, children }: {
   /** `picker_canonical_names`: cuenta → dueño. */
   duenos: Readonly<Record<string, string>>;
+  datos: ListaPersonas;
   children: ReactNode;
 }) {
-  const { estado, personas, vinculos, areas, areasEditables, error, hacer, renombrar, recargar, cargadaEn } = usePersonasPicking();
-  const lista = useMemo(() => elegibles(duenos, personas), [duenos, personas]);
+  const lista = useMemo(() => elegibles(duenos, datos.personas), [duenos, datos.personas]);
+  const duenoDe = useMemo(() => resolvedorDeDuenos(datos.duenos, duenos), [datos.duenos, duenos]);
   const valor = useMemo<PersonasDisponibles>(
-    () => ({ estado, personas, vinculos, areas, areasEditables, error, hacer, renombrar, recargar, cargadaEn, lista }),
-    [estado, personas, vinculos, areas, areasEditables, error, hacer, renombrar, recargar, cargadaEn, lista]);
+    () => ({ ...datos, lista, duenoDe, canonicos: duenos }),
+    [datos, lista, duenoDe, duenos]);
   return <Contexto.Provider value={valor}>{children}</Contexto.Provider>;
 }
 

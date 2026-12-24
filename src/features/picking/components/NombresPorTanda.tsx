@@ -9,6 +9,7 @@
 
 import React from 'react';
 import { SelectorPersona } from './SelectorPersona';
+import type { SeccionDueno } from '../ajustes/duenosPorSeccion';
 
 /** Una tanda de la tarjeta, lista para mostrar. */
 export interface TandaDelEncargado {
@@ -22,12 +23,14 @@ export interface TandaDelEncargado {
   nota: string | null;
 }
 
-export function NombresPorTanda({ cuenta, tandas, onCambio, grande = false }: {
+export function NombresPorTanda({ cuenta, tandas, onCambio, grande = false, seccion }: {
   /** La cuenta de Odoo de la tarjeta (`group.key`). */
   cuenta: string;
   tandas: readonly TandaDelEncargado[];
   onCambio: (tanda: string, nombre: string) => void;
   grande?: boolean;
+  /** La sección de la pestaña, para ofrecer arriba a quien la arma. Ver `SelectorPersona`. */
+  seccion?: SeccionDueno;
 }) {
   const notas = tandas.map(t => t.nota).filter((n): n is string => !!n);
   return (
@@ -42,7 +45,7 @@ export function NombresPorTanda({ cuenta, tandas, onCambio, grande = false }: {
             <span style={{ fontSize: 12.5, color: '#475569' }}>{t.titulo}</span>
           </span>
           <span style={{ flex: '1 1 200px', minWidth: 0 }}>
-            <SelectorPersona cuenta={cuenta} valor={t.nombre} onCambio={nombre => onCambio(t.tanda, nombre)} grande={grande}
+            <SelectorPersona cuenta={cuenta} valor={t.nombre} onCambio={nombre => onCambio(t.tanda, nombre)} grande={grande} seccion={seccion}
               respaldo={
                 <input type="text" value={t.nombre} onChange={e => onCambio(t.tanda, e.target.value)}
                   aria-label={`Nombre de la tanda ${t.tanda}`} placeholder={`${cuenta} — ingresa nombre real…`}
