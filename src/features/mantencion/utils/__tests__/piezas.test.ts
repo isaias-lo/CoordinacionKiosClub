@@ -102,6 +102,10 @@ describe('textoPieza', () => {
     expect(textoPieza(pieza({ cantidad: 1, altoCm: 210, anchoCm: 16 }))).toBe('1 pieza de 210 × 16 cm');
   });
 
+  it('un gancho, en singular', () => {
+    expect(textoPieza(pieza({ cantidad: 1, ganchos: 1, altoCm: 210, anchoCm: 16 }))).toBe('1 pieza de 210 × 16 cm, con 1 gancho');
+  });
+
   it('sin medida lo dice', () => {
     expect(textoPieza(pieza({ sinMedida: true, altoCm: null, anchoCm: null, cantidad: 1 }))).toBe('Falta la medida');
     expect(textoPieza(pieza({ altoCm: null, cantidad: 4 }))).toBe('4 piezas · falta la medida');

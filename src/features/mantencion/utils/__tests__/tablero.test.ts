@@ -157,6 +157,12 @@ describe('textoAlerta', () => {
     expect(textoAlerta({ tipo: 'sin_programar', nivel: 'roja', valor: 6 })).toBe('6 sin programar');
     expect(textoAlerta({ tipo: 'antiguedad', nivel: 'ambar', valor: 9 })).toBe('la más antigua: 9 días');
   });
+
+  it('con uno, en singular: «1 abierta», «1 día»', () => {
+    expect(textoAlerta({ tipo: 'volumen_total', nivel: 'ambar', valor: 1 })).toBe('1 abierta');
+    expect(textoAlerta({ tipo: 'volumen_total', nivel: 'roja', valor: 8 })).toBe('8 abiertas');
+    expect(textoAlerta({ tipo: 'antiguedad', nivel: 'ambar', valor: 1 })).toBe('la más antigua: 1 día');
+  });
 });
 
 describe('en espera', () => {

@@ -24,6 +24,7 @@ import { z } from 'zod';
 import { CATEGORIA_TALLER, type PiezaMant, type SolicitudMant, type TiendaMant } from '../tipos';
 import { normalizarCategoria } from './duplicados';
 import { esTrabajoAbierto } from './tablero';
+import { contar } from './plural';
 
 export const MAX_PIEZAS = 10;
 const centimetros = z.number().int().min(1).max(1000);
@@ -88,7 +89,7 @@ export function faltaMedida(p: ConMedida): boolean {
 export function textoPieza(p: ConMedida): string {
   if (faltaMedida(p)) return p.cantidad > 1 ? `${p.cantidad} piezas · falta la medida` : 'Falta la medida';
   const base = `${p.cantidad} ${p.cantidad === 1 ? 'pieza' : 'piezas'} de ${p.altoCm} × ${p.anchoCm} cm`;
-  return p.ganchos > 0 ? `${base}, con ${p.ganchos} ganchos` : base;
+  return p.ganchos > 0 ? `${base}, con ${contar(p.ganchos, 'gancho')}` : base;
 }
 
 /** Lo de Ruta Sur y Ruta Norte se fabrica y se manda; no se visita (planilla: «DESPACHO R»). */

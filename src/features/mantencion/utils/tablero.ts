@@ -25,6 +25,7 @@ import { posiblesDuplicados, type ParDuplicado } from './duplicados';
 import { ordenarPorPrioridad } from './prioridad';
 import { alertasDeTienda, nivelDeTienda, type Alerta, type NivelAlerta } from './alertas';
 import { esAbierta } from './conversacion';
+import { contar } from './plural';
 import { fechaChileDe, fmtFechaChile } from '@/lib/fechaChile';
 import type { MotivoEspera, SolicitudMant, TiendaMant } from '../tipos';
 
@@ -205,8 +206,8 @@ export function contadoresDelTablero(
 export function textoAlerta(a: Alerta): string {
   switch (a.tipo) {
     case 'sin_programar':   return `${a.valor} sin programar`;
-    case 'volumen_total':   return `${a.valor} abiertas`;
+    case 'volumen_total':   return contar(a.valor, 'abierta');
     case 'urgencia':        return a.valor === 1 ? '1 urgente' : `${a.valor} urgentes`;
-    case 'antiguedad':      return `la más antigua: ${a.valor} días`;
+    case 'antiguedad':      return `la más antigua: ${contar(a.valor, 'día')}`;
   }
 }

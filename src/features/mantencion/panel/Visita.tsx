@@ -14,6 +14,7 @@ import type { TiendaMant } from '../tipos';
 import { Aviso, Tarjeta, estiloCampo } from '../ui';
 import { CamposPiezaForm } from '../CamposPieza';
 import { SelectorTienda } from '../SelectorTienda';
+import { contar } from '../utils/plural';
 
 interface FotoLocal { id: string; file: File; previewUrl: string }
 interface Linea extends LineaVisita { fotos: FotoLocal[]; error: string | null }
@@ -94,7 +95,7 @@ export function Visita({ tiendas, categorias, alCambiar }: { tiendas: TiendaMant
     }
     const partes: string[] = [];
     if (entraron) partes.push(`${entraron} ${entraron === 1 ? 'solicitud ingresada' : 'solicitudes ingresadas'} en ${nombreLugar}`);
-    if (guardadas) partes.push(`${guardadas} guardadas en el celular, salen solas al volver la señal`);
+    if (guardadas) partes.push(`${contar(guardadas, 'guardada')} en el celular, ${guardadas === 1 ? 'sale sola' : 'salen solas'} al volver la señal`);
     if (conError.size) partes.push(`${conError.size} con un problema: está marcado en cada línea`);
     setResultado({
       tono: conError.size ? (entraron || guardadas ? 'aviso' : 'error') : guardadas ? 'aviso' : 'ok',

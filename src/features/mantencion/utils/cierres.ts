@@ -8,6 +8,7 @@
 
 import type { MaterialMant, PorCerrar } from '../tipos';
 import { diasDesde } from './tablero';
+import { contar } from './plural';
 import type { EstadoMaterial } from './rutas';
 
 /** «Lleva 4 días esperando tu cierre…», o null si todavía está dentro del plazo. */
@@ -15,7 +16,7 @@ export function avisoDeCierre(resultadoEn: string | null, umbral: number, ahora:
   if (!resultadoEn) return null;
   const dias = diasDesde(resultadoEn, ahora);
   if (dias <= umbral) return null;
-  return `Lleva ${dias} días esperando tu cierre (el aviso sale después de ${umbral}; se cambia en Ajustes).`;
+  return `Lleva ${contar(dias, 'día')} esperando tu cierre (el aviso sale después de ${umbral}; se cambia en Ajustes).`;
 }
 
 /** Los que más esperan, primero. */
