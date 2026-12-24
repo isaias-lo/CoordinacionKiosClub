@@ -89,6 +89,16 @@
 // Un pedido sin `batch_id` es su propio lapso. Pero entra a la unión igual que una tanda: un
 // pedido suelto trabajado en medio de una tanda es el mismo rato, no uno aparte.
 //
+// ── EL TOPE: UNA TANDA ABIERTA MÁS DE 7 H NO CUENTA SU TIEMPO (24/12/2026) ──────────────────────
+//
+// Decisión del coordinador sobre la revisión de Estadísticas. Una tanda que estuvo abierta más de 7 h
+// es «no validada a tiempo»: sus SKU y unidades suman, pero su tiempo no entra al reloj ni al SKU por
+// hora. Medido sobre diciembre (01-24/12/2026): las tandas con trabajo llegan hasta 6,2 h (Seco, a
+// entre 11 y 58 SKU/h) y las olvidadas cruzaron la noche, de 16 a 52,5 h a entre 0 y 4 SKU/h; entre
+// 6,2 y 16 h no hubo ninguna. El coordinador dudó entre 5 h 30 y 6 h y yo propuse 8 h; quedó 7 h.
+// El lapso es el mismo de arriba, `max(validado) − min(asignado)` de la tanda, y el tope se compara
+// con sus minutos truncados igual que el reloj. Ver `lapsosDeTandas` y `pasaElTope`.
+//
 // Puro y sin red: entran operaciones, salen minutos.
 
 /** Las fechas llegan como el naive UTC de Odoo, o `false` cuando no están. */
@@ -120,6 +130,15 @@ export interface MinutosTrabajados {
   /** Cuántas tandas distintas hubo. Una tanda con 3 pedidos es UN lapso de trabajo, no tres. */
   tandas: number;
 }
+
+/** Minutos de tanda abierta a partir de los cuales es «no validada a tiempo». Ver la cabecera. */
+export const TOPE_TANDA_MINUTOS = 7 * 60;
+
+/** El lapso que ocupó una tanda: el asignado más temprano y el validado más tardío, en ms. */
+export interface LapsoDeTanda { desde: number; hasta: number }
+
+/** Lo que necesita el tope de cada operación. La tanda es opcional: `OperacionCruda` la trae así. */
+export interface ConLapso { tanda?: string | null; asignadoEn: FechaOdoo; validadoEn: FechaOdoo }
 
 /** El naive UTC de Odoo a milisegundos, o `null`. */
 function enMs(f: FechaOdoo): number | null {
@@ -183,4 +202,41 @@ export function minutosTrabajados(ops: readonly OperacionConTanda[]): MinutosTra
   if (desde !== null) minutos += enMinutos(desde, hasta);
 
   return { minutos, minutosSumados, tandasSolapadas, medidas, sinMedir, tandas: porTanda.size };
+}
+
+/** Los minutos de un lapso, truncando los segundos igual que el reloj de `minutosTrabajados`. */
+export function minutosDeLapso(l: LapsoDeTanda): number {
+  return Math.floor(l.hasta / 60000) - Math.floor(l.desde / 60000);
+}
+
+/**
+ * El lapso de cada tanda, por su nombre: el asignado más temprano y el validado más tardío de sus
+ * pedidos. Los pedidos sin tanda, o sin alguna de sus dos horas, no entran.
+ */
+export function lapsosDeTandas(ops: readonly ConLapso[]): Map<string, LapsoDeTanda> {
+  const out = new Map<string, LapsoDeTanda>();
+  for (const o of ops) {
+    const t = (o.tanda ?? '').trim();
+    const a = enMs(o.asignadoEn), b = enMs(o.validadoEn);
+    if (!t || a === null || b === null || b < a) continue;
+    const v = out.get(t);
+    if (!v) out.set(t, { desde: a, hasta: b });
+    else { if (a < v.desde) v.desde = a; if (b > v.hasta) v.hasta = b; }
+  }
+  return out;
+}
+
+/**
+ * ¿Este pedido es de una tanda que estuvo abierta MÁS que el tope? Un pedido sin tanda es su propio
+ * lapso y se mide solo. Sin sus dos horas no pasa nada: ese ya cuenta como «sin medir».
+ */
+export function pasaElTope(
+  o: ConLapso, lapsos: ReadonlyMap<string, LapsoDeTanda>, topeMinutos = TOPE_TANDA_MINUTOS,
+): boolean {
+  const t = (o.tanda ?? '').trim();
+  const lapso = t ? lapsos.get(t) : (() => {
+    const a = enMs(o.asignadoEn), b = enMs(o.validadoEn);
+    return a !== null && b !== null && b >= a ? { desde: a, hasta: b } : undefined;
+  })();
+  return !!lapso && minutosDeLapso(lapso) > topeMinutos;
 }

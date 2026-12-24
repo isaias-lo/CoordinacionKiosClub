@@ -45,14 +45,19 @@ describe('rendimientoPorPicker: de dónde sale la duración', () => {
     expect(sinMedir).toBe(1);
   });
 
-  it('NO descarta las operaciones largas', () => {
-    // El cálculo viejo tiraba todo lo que pasara de 8 h: 126 de 885 operaciones en una semana.
-    // Una jornada larga es un dato, no un error.
-    const { filas, sinMedir } = rendimientoPorPicker([
+  it('NO descarta las operaciones largas: una tanda de más de 7 h suma y se informa, solo su tiempo no cuenta', () => {
+    // El cálculo viejo tiraba en silencio cada operación de más de 8 h: 126 de 885 en una semana,
+    // porque medía pedido por pedido. Desde el 24/12/2026 el tope es de la TANDA (7 h, decisión del
+    // coordinador), la operación sigue en los totales y la tanda queda en la lista de «no validadas a
+    // tiempo». Lo que no cuenta es su tiempo. Ver `tandasDeTrabajo.ts`.
+    const { filas, sinMedir, fueraDeTope } = rendimientoPorPicker([
       op({ asignadoEn: '2026-11-03 08:00:00', validadoEn: '2026-11-03 22:00:00' }),
     ]);
-    expect(filas[0].totalMinutes).toBe(840);   // 14 horas, contadas
-    expect(filas[0].opsMedidas).toBe(1);
+    expect(filas[0].ops).toBe(1);              // sigue siendo trabajo de esa persona
+    expect(filas[0].lineCount).toBe(10);
+    expect(filas[0].totalMinutes).toBe(0);     // las 14 h abiertas no se cuentan como trabajo
+    expect(filas[0].noValidadasATiempo).toBe(1);
+    expect(fueraDeTope).toBe(1);
     expect(sinMedir).toBe(0);
   });
 });
@@ -370,5 +375,39 @@ describe('rendimientoPorPicker: la marca de apoyo', () => {
   it('sin apoyo, la fila no trae la marca', () => {
     const { filas } = rendimientoPorPicker([op()]);
     expect('apoyo' in filas[0]).toBe(false);
+  });
+});
+
+describe('rendimientoPorPicker: una tanda abierta más de 7 h (24/12/2026)', () => {
+  // Una tanda normal de 2 h con 100 SKU, y otra que quedó abierta de noche (19,6 h) con 8 SKU.
+  const normal = op({ tanda: 'BATCH/A', asignadoEn: '2026-12-14 12:00:00', validadoEn: '2026-12-14 14:00:00', lines: 100, units: 1000 });
+  const olvidada = op({ tanda: 'BATCH/B', asignadoEn: '2026-12-14 16:42:00', validadoEn: '2026-12-15 12:21:00', lines: 8, units: 40 });
+
+  it('sus SKU y unidades suman en los totales', () => {
+    const { filas } = rendimientoPorPicker([normal, olvidada]);
+    expect(filas[0].lineCount).toBe(108);
+    expect(filas[0].units).toBe(1040);
+    expect(filas[0].ops).toBe(2);
+  });
+
+  it('su tiempo NO entra al reloj ni al SKU por hora', () => {
+    const { filas } = rendimientoPorPicker([normal, olvidada]);
+    expect(filas[0].totalMinutes).toBe(120);
+    expect(filas[0].lph).toBe(50);              // 100 SKU en 2 h, sin los 8 de la tanda olvidada
+    expect(filas[0].cph).toBe(500);
+    expect(filas[0].opsMedidas).toBe(1);
+  });
+
+  it('la fila dice cuántas tandas no validó a tiempo, y el total se informa', () => {
+    const { filas, fueraDeTope, sinMedir } = rendimientoPorPicker([normal, olvidada]);
+    expect(filas[0].noValidadasATiempo).toBe(1);
+    expect(fueraDeTope).toBe(1);
+    expect(sinMedir).toBe(0);                    // no es «sin medir»: tenía sus dos horas
+  });
+
+  it('sin tandas largas la fila queda como antes, sin el campo', () => {
+    const { filas, fueraDeTope } = rendimientoPorPicker([normal]);
+    expect(filas[0].noValidadasATiempo).toBeUndefined();
+    expect(fueraDeTope).toBe(0);
   });
 });

@@ -34,6 +34,7 @@ import { agruparAperturas, esApertura, esAuditoria, type MovimientoApertura } fr
 import { camposAPedir, camposMedidaDe, camposNumericosConValor, esTextoDeMedida, normalizarCodigo, productoDesdeOdoo, type DefinicionCampos } from '@/features/despacho/shared/productosBodega';
 import { resolvedorDeDuenos, seccionDeLado, type CambioDueno } from '@/features/picking/ajustes/duenosPorSeccion';
 import { historialDuenos } from '../pickers-personas/duenos';
+import { tandasNoValidadasATiempo } from '@/features/picking/seguimiento/noValidadasATiempo';
 
 // Credentials are read from server-side env vars only — never from the request body.
 // Prefer ODOO_* (no NEXT_PUBLIC_) so the API key is not compiled into the browser bundle.
@@ -1544,11 +1545,15 @@ export async function POST(req: NextRequest) {
               ...(a.anotado ? { anotado: a.anotado } : {}),
               ...(olasDice ? { olasDice } : {}),
             });
-            return { ...base, persona, peso: a.peso, via: a.via, ...(a.apoyo ? { apoyo: true } : {}) };
+            return { ...base, persona, peso: a.peso, via: a.via, ...(a.apoyo ? { apoyo: true } : {}),
+                     ...(op.cod ? { cod: op.cod } : {}) };
           });
         });
 
-      const { filas, sinMedir, sinResponsable } = rendimientoPorPicker(crudas, canonicos);
+      const { filas, sinMedir, sinResponsable, fueraDeTope } = rendimientoPorPicker(crudas, canonicos);
+      // Las tandas abiertas más de 7 h: su tiempo ya quedó fuera del cálculo de arriba, y acá se
+      // listan para ver quién se olvidó de validar. Ver `seguimiento/noValidadasATiempo.ts`.
+      const noValidadasATiempo = tandasNoValidadasATiempo(crudas);
 
       // El mismo cálculo, una vez por especialidad. Se hace así y no reestructurando la
       // función porque es pura y barata —cuatro pasadas sobre un arreglo que ya está en
@@ -1565,6 +1570,9 @@ export async function POST(req: NextRequest) {
         stats: filas, porEspecialidad, dateFrom, dateTo, total: pickings.length,
         // Lo que no se pudo medir se informa; la pantalla lo muestra en vez de esconderlo.
         sinMedir, sinResponsable,
+        // Las operaciones de tandas abiertas más de 7 h (suman en los totales, no en el reloj) y la
+        // lista de esas tandas, con sus dos fechas. Decisión del 24/12/2026.
+        fueraDeTope, noValidadasATiempo,
         // El tope de 8.000 corta en silencio: un período más largo devolvería números BAJOS sin
         // ningún error, que es peor que no devolver nada. Octubre entero son 3.343, así que el
         // tope solo se alcanza con varios meses — pero cuando pase, hay que decirlo.
