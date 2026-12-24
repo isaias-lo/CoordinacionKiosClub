@@ -15,6 +15,20 @@
  *
  * La consulta a la base es la que decide: si la unidad no tiene fila de despacho —el caso normal,
  * una unidad que se borra antes de que Bodega la registre— no se llama a Google.
+ *
+ * ── EL MISMO NÚMERO NO ES LA MISMA UNIDAD (18/12/2026) ─────────────────────────────────────────
+ *
+ * Buscar por `picking_slot_id` a secas borraba HISTORIA. Las filas de mayo a septiembre vinieron
+ * del proyecto viejo con su `picking_slot_id` de allá (2 a 15.479), y los pallets nuevos usan esos
+ * mismos números desde el 28/09. El «−» de Picking sobre el pallet 11.200 de 61RIO borraba también
+ * `CH213PIE02092026CH`, una fila de 13PIE del 01/09, de la base Y de la planilla.
+ *
+ * Medido el 18/12: de los 358 borrados hechos por esta ruta, solo 1 conservaba su fila migrada;
+ * en los otros 3.195 borrados (los de Bodega, que no pasan por acá) la conservaba el 41,3%.
+ *
+ * Por eso ahora se borra solo lo que es DE la unidad: misma tienda y creado después del pallet
+ * (`filasDeLaUnidad`). Es la misma vara que usa `pesadoSinRegistrar.ts` para no contar esas
+ * filas como registradas.
  */
 
 import { google } from 'googleapis';
@@ -80,23 +94,73 @@ async function borrarFilasDeLaHoja(hoja: string, ids: Set<string>): Promise<numb
   }
 }
 
+/** Lo que hace falta de la unidad que se borra, leído de `picking_pallets` ANTES de borrarla. */
+export interface UnidadQueSeBorra {
+  id: number;
+  store_cod: string | null;
+  /** Cuándo se creó el pallet (ISO). */
+  created_at: string | null;
+}
+
+/** Una fila de `despacho_*` que apunta a la unidad por `picking_slot_id`. */
+export interface FilaQueApunta {
+  id: string;
+  cod: string | null;
+  created_at: string | null;
+}
+
+/** Relojes distintos, no meses distintos: la fila que escribe Picking nace segundos después del pallet. */
+const HOLGURA_MS = 24 * 60 * 60 * 1000;
+
+const tiendaNormal = (cod: string | null | undefined) => String(cod ?? '').normalize('NFC').trim().toUpperCase();
+
+/**
+ * De las filas que apuntan a la unidad por `picking_slot_id`, los ids de las que SON de ella:
+ * misma tienda y creadas después del pallet (con un día de holgura).
+ *
+ * Sin fecha o sin tienda no se puede saber, y entonces NO se borra: una fila de más en el registro
+ * se ve en el cruce y se saca; una fila histórica borrada de la base y de la planilla no vuelve.
+ */
+export function filasDeLaUnidad(filas: readonly FilaQueApunta[], unidad: UnidadQueSeBorra): string[] {
+  const tienda = tiendaNormal(unidad.store_cod);
+  const nacio = Date.parse(unidad.created_at ?? '');
+  if (!tienda || Number.isNaN(nacio)) return [];
+  const desde = nacio - HOLGURA_MS;
+  return filas
+    .filter(f => {
+      const creada = Date.parse(f.created_at ?? '');
+      return tiendaNormal(f.cod) === tienda && !Number.isNaN(creada) && creada >= desde;
+    })
+    .map(f => String(f.id))
+    .filter(Boolean);
+}
+
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** Cliente de Supabase con service-role (supabaseServer()). */
 type Sb = { from: (t: string) => any };
 
 /**
- * Quita del registro de despacho (base + planilla) todas las filas de esa unidad de Picking.
+ * Quita del registro de despacho (base + planilla) las filas de esa unidad de Picking — solo las
+ * que son de ella (`filasDeLaUnidad`), no todas las que comparten su número.
  * Devuelve cuántas quitó de cada lado, para poder avisar si la planilla quedó atrás.
  */
-export async function sacarUnidadDelDespacho(sb: Sb, slotId: number): Promise<{ base: number; hoja: number }> {
+export async function sacarUnidadDelDespacho(sb: Sb, unidad: UnidadQueSeBorra): Promise<{ base: number; hoja: number }> {
   let base = 0, hoja = 0;
   for (const destino of DESTINOS) {
-    const { data, error: errSel } = await sb.from(destino.tabla).select('id').eq('picking_slot_id', slotId);
+    const { data, error: errSel } = await sb.from(destino.tabla)
+      .select('id, cod, created_at').eq('picking_slot_id', unidad.id);
     if (errSel) { console.error(`[limpiarDespacho] select ${destino.tabla}:`, errSel.message); continue; }
-    const ids = (data ?? []).map((r: { id: string }) => String(r.id)).filter(Boolean);
+    const filas = (data ?? []) as FilaQueApunta[];
+    const ids = filasDeLaUnidad(filas, unidad);
+    if (filas.length > ids.length) {
+      // Se dice: son filas de otra unidad con el mismo número (en la práctica, historia migrada).
+      const ajenas = filas.map(f => String(f.id)).filter(id => !ids.includes(id));
+      console.warn(`[limpiarDespacho] unidad ${unidad.id}: ${ajenas.length} fila(s) de ${destino.tabla} con su número que no son de ella, no se tocan: ${ajenas.join(', ')}`);
+    }
     if (!ids.length) continue;
 
-    const { error } = await sb.from(destino.tabla).delete().eq('picking_slot_id', slotId);
+    // Por id Y por número: el id dice cuál, el número asegura que siga siendo de esta unidad.
+    const { error } = await sb.from(destino.tabla).delete().in('id', ids).eq('picking_slot_id', unidad.id);
     if (error) { console.error(`[limpiarDespacho] delete ${destino.tabla}:`, error.message); continue; }
     base += ids.length;
     hoja += await borrarFilasDeLaHoja(destino.hoja, new Set(ids));

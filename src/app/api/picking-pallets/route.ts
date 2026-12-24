@@ -201,7 +201,7 @@ export async function DELETE(request: NextRequest) {
   // impedía que un «−» en Picking se llevara un pallet que Bodega ya había pesado y guardado: se
   // iba de la base, del despacho y de la planilla. Ahora, si Bodega lo registró, se rechaza y
   // Picking lo dice; para sacarlo, se borra en Bodega.
-  const { data: unidad } = await sb.from('picking_pallets').select('id, date').eq('id', body.id).maybeSingle();
+  const { data: unidad } = await sb.from('picking_pallets').select('id, date, store_cod, created_at').eq('id', body.id).maybeSingle();
   // Ya no está (la quitó otro equipo a la vez): antes respondía ok y cada «−» creía haber quitado una.
   if (!unidad) return NextResponse.json({ error: 'La unidad ya no existe', reason: 'no_existe' }, { status: 404 });
   if (unidad.date) {
@@ -226,7 +226,12 @@ export async function DELETE(request: NextRequest) {
   }
   // Sacar la unidad del registro de despacho antes de borrarla — base Y planilla, RM Y Nacional.
   // Si no, el pallet borrado sigue viajando en el papel (51SER, 11/09/2026). Ver limpiarDespacho.ts.
-  const limpieza = await sacarUnidadDelDespacho(sb, body.id);
+  // Con su tienda y su hora: el número solo no alcanza para saber qué filas son suyas (18/12/2026).
+  const limpieza = await sacarUnidadDelDespacho(sb, {
+    id: body.id,
+    store_cod: (unidad.store_cod as string | null) ?? null,
+    created_at: (unidad.created_at as string | null) ?? null,
+  });
   if (limpieza.base > limpieza.hoja) {
     console.error(`[picking-pallets DELETE] unidad ${body.id}: ${limpieza.base} filas fuera de la base pero ${limpieza.hoja} de la planilla`);
   }
