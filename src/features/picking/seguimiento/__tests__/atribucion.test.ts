@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   atribuir, filasDeRegistro, indiceRegistro, opParaAtribuir, resumenAtribucion, seccionDeHoja,
-  traductorDeRegistro, type FilaRegistro,
+  traductorDeRegistro, type FilaRegistro, type OpParaAtribuir,
 } from '../atribucion';
 
 // Las personas y cuentas son las reales de noviembre de 2026; el registro está recortado.
@@ -362,5 +362,48 @@ describe('atribuir: lo anotado por tanda (65POF, 10/12/2026)', () => {
     expect(opParaAtribuir({ cuenta: CUENTA, origin: 'Abastecimiento Apertura Aseo 2 65POF 10/12/2026',
       programado: '2026-12-10 13:00:00', toLocation: '65POF/Stock', tanda: 'BATCH/DT/73961' }).tanda)
       .toBe('BATCH/DT/73961');
+  });
+});
+
+describe('atribuir: una cuenta con una persona en cada lado (Movimiento interno, 21–24/12/2026)', () => {
+  // Olas registró solo las filas de Seco de la cuenta; Ajustes dice que Congelados lo armó Joe.
+  const REG = indiceRegistro([
+    fila('2026-12-24', '13PIE', 'Comida', 'Josué Suazo', 'Movimiento interno'),
+    fila('2026-12-24', '13PIE', 'Aseo', 'Josué Suazo', 'Movimiento interno'),
+    fila('2026-12-28', '41ANA', 'Comida', 'Maria Camila Gonzalez', 'Pickers 1'),
+  ]);
+  const duenoPorLado = (_c: string, op: OpParaAtribuir) => (op.seccion === 'Congelados' ? 'Joe Idrovo' : 'Josué Suazo');
+  const dividida = (c: string, d: string) => c === 'Movimiento interno' && d >= '2026-12-21' && d <= '2026-12-24';
+  const cong: OpParaAtribuir = { cuenta: 'Movimiento interno', dia: '2026-12-24', cod: '22LGN', seccion: 'Congelados' };
+
+  it('lo de Congelados ya no se le carga a quien olas registra en Seco', () => {
+    expect(atribuir(cong, REG, duenoPorLado, undefined, dividida))
+      .toEqual([{ persona: 'Joe Idrovo', peso: 1, via: 'cuenta' }]);
+  });
+
+  it('sin la cuenta dividida sigue como antes: la única persona de la cuenta ese día', () => {
+    expect(atribuir(cong, REG, duenoPorLado))
+      .toEqual([{ persona: 'Josué Suazo', peso: 1, via: 'misma-cuenta' }]);
+  });
+
+  it('lo de Seco sin fila propia —un Agregado— sigue yendo a quien armó Seco', () => {
+    const agregado: OpParaAtribuir = { cuenta: 'Movimiento interno', dia: '2026-12-24', cod: '27MCH', seccion: null };
+    expect(atribuir(agregado, REG, duenoPorLado, undefined, dividida))
+      .toEqual([{ persona: 'Josué Suazo', peso: 1, via: 'misma-cuenta' }]);
+  });
+
+  it('una fila de CONGELADOS de la cuenta sigue mandando', () => {
+    const conFila = indiceRegistro([...REG.porDiaCuenta.values()].flat()
+      .concat(fila('2026-12-24', '', 'Congelados', 'Joe Idrovo', 'Movimiento interno')));
+    expect(atribuir(cong, conFila, () => 'nadie', undefined, dividida))
+      .toEqual([{ persona: 'Joe Idrovo', peso: 1, via: 'registro' }]);
+  });
+
+  it('el día vecino tampoco cruza de un lado al otro', () => {
+    // El 23/12 la cuenta no figura; el 24 solo con filas de Seco: Congelados va al dueño de su lado.
+    expect(atribuir({ ...cong, dia: '2026-12-23' }, REG, duenoPorLado, undefined, dividida))
+      .toEqual([{ persona: 'Joe Idrovo', peso: 1, via: 'cuenta' }]);
+    expect(atribuir({ ...cong, dia: '2026-12-23' }, REG, duenoPorLado))
+      .toEqual([{ persona: 'Josué Suazo', peso: 1, via: 'dia-vecino' }]);
   });
 });

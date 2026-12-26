@@ -182,6 +182,22 @@ export function duenoEn(
   return resolvedorDeDuenos(historial, canonicos)(cuenta, seccion, dia);
 }
 
+/**
+ * ¿Ese día la cuenta tiene una persona en Seco y OTRA en Congelados? Con eso Estadísticas deja de
+ * cruzar las filas de olas de un lado al otro (ver «UNA CUENTA CON UNA PERSONA EN CADA LADO» en
+ * `seguimiento/atribucion.ts`). Una cuenta sin configurar, o con la misma persona en los dos lados,
+ * no lo está: ahí todo sigue como antes.
+ */
+export function cuentaDivididaEn(
+  resolver: (cuenta: string, seccion: SeccionDueno, dia: string) => DuenoResuelto,
+): (cuenta: string, dia: string) => boolean {
+  return (cuenta, dia) => {
+    const seco = resolver(cuenta, 'seco', dia).persona.trim();
+    const congelados = resolver(cuenta, 'congelados', dia).persona.trim();
+    return !!seco && !!congelados && claveDeNombre(seco) !== claveDeNombre(congelados);
+  };
+}
+
 // ── LA CELDA DE AJUSTES ───────────────────────────────────────────────────────────────────────
 
 export interface CeldaDueno {

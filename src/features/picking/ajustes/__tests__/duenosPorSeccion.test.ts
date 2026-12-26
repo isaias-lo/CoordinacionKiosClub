@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  DESDE_SIEMPRE, cambioDeLaPantallaDeSiempre, cambioVigente, celdaDueno, correrDia, duenoEn, esDiaValido,
+  DESDE_SIEMPRE, cambioDeLaPantallaDeSiempre, cambioVigente, celdaDueno, correrDia, cuentaDivididaEn, duenoEn, esDiaValido,
   filasParaGuardar, nombresPorSincronizar, resolvedorDeDuenos, seccionDeLado, tramosDe, validarCambioDueno,
   valeDesdePorDefecto, type CambioDueno,
 } from '../duenosPorSeccion';
@@ -248,5 +248,42 @@ describe('la pantalla de siempre y «vale desde»', () => {
     expect(esDiaValido('2028-02-29')).toBe(true);
     expect(esDiaValido('2027-02-29')).toBe(false);
     expect(esDiaValido('24/12/2026')).toBe(false);
+  });
+});
+
+describe('cuentaDivididaEn: una persona en cada lado', () => {
+  // Lo guardado el 26/12/2026: Congelados de Joe desde el 21/12 y Seco de Joe desde el 25/12.
+  const GUARDADO: CambioDueno[] = [
+    { cuenta: 'movimiento interno', seccion: 'seco', persona: 'Josué Suazo', desde: DESDE_SIEMPRE },
+    { cuenta: 'movimiento interno', seccion: 'congelados', persona: 'Josué Suazo', desde: DESDE_SIEMPRE },
+    { cuenta: 'movimiento interno', seccion: 'congelados', persona: 'Joe Idrovo', desde: '2026-12-21' },
+    { cuenta: 'movimiento interno', seccion: 'seco', persona: 'Joe Idrovo', desde: '2026-12-25' },
+  ];
+  const dividida = cuentaDivididaEn(resolvedorDeDuenos(GUARDADO, CANONICOS));
+
+  it('del 21 al 24/12 la cuenta tiene una persona en cada lado', () => {
+    expect(dividida('Movimiento interno', '2026-12-21')).toBe(true);
+    expect(dividida('Movimiento interno', '2026-12-24')).toBe(true);
+  });
+
+  it('antes y después, con la misma persona en los dos lados, no', () => {
+    expect(dividida('Movimiento interno', '2026-12-20')).toBe(false);
+    expect(dividida('Movimiento interno', '2026-12-28')).toBe(false);
+  });
+
+  it('una cuenta sin elegir por sección nunca lo está', () => {
+    expect(dividida('Mario Patiño', '2026-12-22')).toBe(false);
+  });
+
+  it('un lado vacío usa a la persona del otro: no la divide', () => {
+    expect(cuentaDivididaEn(resolvedorDeDuenos(MOVIMIENTO, CANONICOS))('Movimiento interno', '2026-12-26')).toBe(false);
+  });
+
+  it('la misma persona escrita con y sin tilde no la divide', () => {
+    const h: CambioDueno[] = [
+      { cuenta: 'pickers 8', seccion: 'seco', persona: 'Josué Suazo', desde: DESDE_SIEMPRE },
+      { cuenta: 'pickers 8', seccion: 'congelados', persona: 'Josue Suazo', desde: DESDE_SIEMPRE },
+    ];
+    expect(cuentaDivididaEn(resolvedorDeDuenos(h, CANONICOS))('Pickers 8', '2026-12-26')).toBe(false);
   });
 });

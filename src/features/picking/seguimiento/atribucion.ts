@@ -35,6 +35,16 @@
 //                     y con la misma persona
 //   5. cuenta         sin registro —hoy, que todavía no se registra—: el dueño actual
 //
+// ── UNA CUENTA CON UNA PERSONA EN CADA LADO ───────────────────────────────────────────────────
+//
+// «Misma cuenta», «repartido» y «día vecino» suponen que las filas de la cuenta hablan de quien
+// hizo el movimiento. No es así cuando Ajustes dice que ese día la cuenta la usa una persona en
+// Seco y OTRA en Congelados (`ajustes/duenosPorSeccion.ts`): ahí solo cuentan las filas del mismo
+// lado del movimiento. Pasó del 21 al 24/12/2026 con «Movimiento interno»: Josué armó Seco y Joe
+// Congelados, olas registró solo las filas de Seco, y por «misma cuenta» lo de Congelados quedó a
+// nombre de Josué en el respaldo (corregido a mano el 26/12). Sin filas de su lado, el movimiento
+// va al dueño de su sección (paso 5), que es lo que el coordinador eligió para ese día.
+//
 // ── CONGELADOS: LA MITAD DEL TRABAJO Y EL RELOJ COMPLETO ──────────────────────────────────────
 //
 // Las dos personas trabajan en paralelo todo el día (confirmado por el coordinador el 21/11). Cada
@@ -221,9 +231,20 @@ export interface Atribucion {
 const repartir = (personas: string[], via: Via): Atribucion[] =>
   personas.map(persona => ({ persona, peso: 1 / personas.length, via }));
 
+/**
+ * ¿Ese día la cuenta tiene una persona en Seco y otra en Congelados? Lo sabe Ajustes, no la hoja:
+ * ver «UNA CUENTA CON UNA PERSONA EN CADA LADO» en la cabecera.
+ */
+export type CuentaDividida = (cuenta: string, dia: string) => boolean;
+
+/** ¿La fila es del mismo lado —Congelados o todo lo demás— que el movimiento? */
+const delMismoLado = (f: FilaRegistro, op: OpParaAtribuir) =>
+  (f.seccion === 'Congelados') === (op.seccion === 'Congelados');
+
 /** Las personas que el registro da para esa cuenta ese día, y cómo. `null` si no figura. */
-function delDia(op: OpParaAtribuir, dia: string, idx: IndiceRegistro): Atribucion[] | null {
-  const filas = idx.porDiaCuenta.get(clave(dia, op.cuenta)) ?? [];
+function delDia(op: OpParaAtribuir, dia: string, idx: IndiceRegistro, dividida?: CuentaDividida): Atribucion[] | null {
+  const todas = idx.porDiaCuenta.get(clave(dia, op.cuenta)) ?? [];
+  const filas = dividida?.(op.cuenta, dia) ? todas.filter(f => delMismoLado(f, op)) : todas;
   if (op.seccion === 'Congelados') {
     // Las filas de CONGELADOS con la cuenta. Las que quedaron sin cuenta escrita valen SOLO para la
     // cuenta compartida: si no, el apoyo de Christian Flores con su propia cuenta (Pickers 16) se
@@ -259,18 +280,20 @@ function delDia(op: OpParaAtribuir, dia: string, idx: IndiceRegistro): Atribucio
  * dice nada. Para un día posterior al último registrado —hoy— el dueño actual es justamente el
  * correcto, y por eso ahí no se mira el día vecino: la cuenta pudo cambiar de manos esta mañana.
  * Recibe también el movimiento (24/12/2026): desde el dueño por sección, quién arma una cuenta
- * depende de la sección y del día (ver `ajustes/duenosPorSeccion.ts`).
+ * depende de la sección y del día (ver `ajustes/duenosPorSeccion.ts`). `dividida` dice los días
+ * en que una cuenta tiene una persona en cada lado; sin ella, todo sigue como antes.
  */
 export function atribuir(
   op: OpParaAtribuir,
   idx: IndiceRegistro,
   duenoActual: (cuenta: string, op: OpParaAtribuir) => string,
   anotados?: IndiceAnotado,
+  dividida?: CuentaDividida,
 ): Atribucion[] {
   // El día del registro que se usó: el programado y, si ahí no figura, el de validación.
-  const enDia = delDia(op, op.dia, idx);
+  const enDia = delDia(op, op.dia, idx, dividida);
   const diaOlas = enDia ? op.dia : (op.diaValidado && op.diaValidado !== op.dia ? op.diaValidado : undefined);
-  const directo = enDia ?? (diaOlas ? delDia(op, diaOlas, idx) : null);
+  const directo = enDia ?? (diaOlas ? delDia(op, diaOlas, idx, dividida) : null);
 
   // Lo anotado manda. La fila de olas se devuelve igual, para que quien llama pueda decir si dice
   // otra persona: alguien pudo corregirla a mano en la hoja, y eso hay que poder verlo.
@@ -302,8 +325,11 @@ export function atribuir(
   if (ultimo && op.dia < ultimo) {
     const antes = [...idx.dias].reverse().find(d => d < op.dia);
     const despues = idx.dias.find(d => d > op.dia);
+    // Con una persona en cada lado ese día, las filas del otro lado de los días vecinos tampoco valen.
+    const partida = dividida?.(op.cuenta, op.dia) ?? false;
     const de = (d?: string) =>
-      d ? distintas((idx.porDiaCuenta.get(clave(d, op.cuenta)) ?? []).map(f => f.persona)) : [];
+      d ? distintas((idx.porDiaCuenta.get(clave(d, op.cuenta)) ?? [])
+        .filter(f => !partida || delMismoLado(f, op)).map(f => f.persona)) : [];
     const a = de(antes), b = de(despues);
     const iguales = a.length === b.length && a.every(p => b.some(q => normalizar(q) === normalizar(p)));
     const personas = a.length && b.length ? (iguales ? a : []) : (a.length ? a : b);

@@ -32,7 +32,7 @@ import {
 } from '@/features/picking/seguimiento/unidadesComoLaHoja';
 import { agruparAperturas, esApertura, esAuditoria, type MovimientoApertura } from '@/features/despacho/shared/aperturaOdoo';
 import { camposAPedir, camposMedidaDe, camposNumericosConValor, esTextoDeMedida, normalizarCodigo, productoDesdeOdoo, type DefinicionCampos } from '@/features/despacho/shared/productosBodega';
-import { resolvedorDeDuenos, seccionDeLado, type CambioDueno } from '@/features/picking/ajustes/duenosPorSeccion';
+import { cuentaDivididaEn, resolvedorDeDuenos, seccionDeLado, type CambioDueno } from '@/features/picking/ajustes/duenosPorSeccion';
 import { historialDuenos } from '../pickers-personas/duenos';
 import { tandasNoValidadasATiempo } from '@/features/picking/seguimiento/noValidadasATiempo';
 
@@ -1457,6 +1457,9 @@ export async function POST(req: NextRequest) {
         console.error('[picking_stats_range] dueños por sección', e);
       }
       const resolverDueno = resolvedorDeDuenos(historialDeDuenos, canonicos);
+      // Los días en que una cuenta tiene una persona en Seco y otra en Congelados: ahí las filas de olas
+      // de un lado no dicen quién hizo el otro. Ver «UNA CUENTA CON UNA PERSONA EN CADA LADO» en atribucion.ts.
+      const dividida = cuentaDivididaEn(resolverDueno);
       const duenoActual = (cuenta: string, op?: OpParaAtribuir) => personaDeCuenta(
         c => resolverDueno(c, seccionDeLado(op?.seccion === 'Congelados'), op?.dia ?? fechaChile()).persona, cuenta);
       const traducir = traductorDeRegistro(tablaNombres);
@@ -1531,7 +1534,7 @@ export async function POST(req: NextRequest) {
             especialidad: base.especialidad,
             tanda: base.tanda,
           });
-          return atribuir(op, idx, duenoActual, anotados).map(a => {
+          return atribuir(op, idx, duenoActual, anotados, dividida).map(a => {
             const persona = traducir(a.persona);
             // La fila de olas que dice otra persona que lo anotado, comparada con los nombres de la app.
             const olasDice = a.via === 'anotado' ? olasDiceOtra(persona, a.filaDeOlas, traducir) : undefined;
