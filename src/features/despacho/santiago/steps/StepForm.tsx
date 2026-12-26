@@ -3494,7 +3494,7 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
                     else next.add(id);
                     return next;
                   })}
-                  className={`font-barlow-condensed text-apoyo font-extrabold min-w-[52px] min-h-[44px] px-3 py-2 cursor-pointer select-none transition-colors
+                  className={`font-barlow-condensed text-apoyo font-extrabold min-w-[44px] min-h-[44px] px-2 py-2 cursor-pointer select-none transition-colors
                     ${active ? 'bg-navy text-white' : 'bg-card text-text-sub'}`}>
                   {label}
                 </button>
