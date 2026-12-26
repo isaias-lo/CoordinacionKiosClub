@@ -104,6 +104,17 @@ const sumar = (iso: string, n: number) => {
 const diaSemana = (iso: string) => new Date(`${iso}T12:00:00Z`).getUTCDay();
 
 /**
+ * «Hoy, dom 20», «Mañana, lun 21» o «Mié 23», contado desde `hoy`. Sirve también para un domingo:
+ * `opcionesDeDia` los salta, pero «Rutas de hoy» tiene que poder decir «Hoy» igual.
+ */
+export function etiquetaDeDia(fecha: string, hoy: string): string {
+  const dia = `${DIAS[diaSemana(fecha)]} ${Number(fecha.slice(8, 10))}`;
+  if (fecha === hoy) return `Hoy, ${dia}`;
+  if (fecha === sumar(hoy, 1)) return `Mañana, ${dia}`;
+  return dia.charAt(0).toUpperCase() + dia.slice(1);
+}
+
+/**
  * Los días que se ofrecen: hoy, mañana y los siguientes hasta completar `cuantos`, sin domingos.
  * `hoy` es la fecha de Chile (`fechaChile()`), nunca `todayISO()`.
  */
@@ -111,10 +122,8 @@ export function opcionesDeDia(hoy: string, cuantos = 6): Array<{ fecha: string; 
   const out: Array<{ fecha: string; texto: string }> = [];
   for (let i = 0; out.length < cuantos && i < cuantos + 3; i++) {
     const f = sumar(hoy, i);
-    const dow = diaSemana(f);
-    if (dow === 0) continue;
-    const dia = `${DIAS[dow]} ${Number(f.slice(8, 10))}`;
-    out.push({ fecha: f, texto: i === 0 ? `Hoy, ${dia}` : i === 1 ? `Mañana, ${dia}` : dia.charAt(0).toUpperCase() + dia.slice(1) });
+    if (diaSemana(f) === 0) continue;
+    out.push({ fecha: f, texto: etiquetaDeDia(f, hoy) });
   }
   return out;
 }

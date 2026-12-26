@@ -10,6 +10,10 @@ describe('avisoDeCierre', () => {
     expect(avisoDeCierre('2026-12-07T15:00:00Z', 3, ahora)).toMatch(/^Lleva 4 días/);
   });
 
+  it('con plazo 0, al día siguiente dice «1 día», no «1 días»', () => {
+    expect(avisoDeCierre('2026-12-10T15:00:00Z', 0, ahora)).toMatch(/^Lleva 1 día esperando/);
+  });
+
   it('dice dónde se cambia el plazo', () => {
     expect(avisoDeCierre('2026-12-01T15:00:00Z', 3, ahora)).toMatch(/Ajustes/);
   });

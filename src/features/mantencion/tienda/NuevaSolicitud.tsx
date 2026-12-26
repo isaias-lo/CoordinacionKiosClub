@@ -95,7 +95,7 @@ export function NuevaSolicitud({ modo = 'tienda' }: { modo?: 'tienda' | 'whatsap
         const p = await processPhoto(file);
         nuevas.push({ id: nuevoId(), file: p.compressed, previewUrl: p.previewUrl, aviso: p.warning });
       }
-      if (lista.length > libres) setError(`Máximo ${MAX_FOTOS} fotos: se agregaron las primeras ${libres}.`);
+      if (lista.length > libres) setError(`Máximo ${MAX_FOTOS} fotos: ${libres === 1 ? 'se agregó la primera' : `se agregaron las primeras ${libres}`}.`);
       setFotos(prev => [...prev, ...nuevas]);
     } catch {
       setError('No se pudo procesar la foto. Intenta tomarla de nuevo.');

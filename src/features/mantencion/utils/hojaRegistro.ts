@@ -34,6 +34,7 @@ import type { FilaPieza, FilaSolicitud } from './filas';
 import type { FilaMaterial, FilaParada, FilaRuta, FilaTrabajo } from './filasRuta';
 import { ETIQUETA_NO_SE_PUDO, MOTIVOS_NO_SE_PUDO, estadoParada, type MotivoNoSePudo, type ParadaParaEstado } from './rutas';
 import { ETIQUETA_MOTIVO, MOTIVOS_ESPERA, type MotivoEspera } from '../tipos';
+import { contar } from './plural';
 
 /** La planilla de siempre; el servidor puede apuntar a una copia con GOOGLE_MANTENCION_SPREADSHEET_ID. */
 export const ID_HOJA_MANTENCION = '1XW1GyqI5ru_-mSLE9WhF8KK2YFT7s0WAxacJQi2Vze4';
@@ -114,7 +115,7 @@ export function textoPiezasHoja(piezas: readonly FilaPieza[]): string {
     const medida = p.sin_medida || !p.alto_cm || !p.ancho_cm
       ? `${p.cantidad} × falta la medida`
       : `${p.cantidad} × ${p.alto_cm} × ${p.ancho_cm} cm`;
-    const ganchos = p.ganchos > 0 ? `, ${p.ganchos} ganchos` : '';
+    const ganchos = p.ganchos > 0 ? `, ${contar(p.ganchos, 'gancho')}` : '';
     const listo = p.fabricada_en ? (p.cantidad === 1 ? 'fabricada' : 'fabricadas') : 'por fabricar';
     return `${medida}${ganchos} · ${listo}`;
   }).join('; ');

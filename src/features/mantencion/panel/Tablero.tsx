@@ -6,6 +6,7 @@ import { esTrabajoAbierto, textoAlerta, type FichaTienda } from '../utils/tabler
 import { ETIQUETA_MOTIVO, type SolicitudMant } from '../tipos';
 import { Insignia, Tarjeta } from '../ui';
 import { TarjetaGestion } from './TarjetaGestion';
+import { contar, plural } from '../utils/plural';
 
 const TODAS = 'Todas';
 
@@ -80,7 +81,7 @@ function TarjetaTienda({ f, activa, alAbrir }: { f: FichaTienda; activa: boolean
         <p className="font-semibold">{f.nombre}</p>
         <p className="text-right leading-none">
           <span className="text-2xl font-bold tabular-nums">{f.abiertas}</span>
-          <span className="block text-xs" style={{ color: 'var(--color-text-sub)' }}>abiertas</span>
+          <span className="block text-xs" style={{ color: 'var(--color-text-sub)' }}>{plural(f.abiertas, 'abierta')}</span>
         </p>
       </div>
       <div className="mt-2 flex flex-wrap gap-1">
@@ -117,7 +118,7 @@ function DetalleTienda(
             <p className="text-xs uppercase tracking-wide" style={{ color: 'var(--color-text-sub)' }}>Solicitudes de la tienda</p>
             <h3 className="text-lg font-bold">{f.nombre}</h3>
             <p className="text-sm" style={{ color: 'var(--color-text-sub)' }}>
-              {f.abiertas} abiertas · {f.sinProgramar} sin programar · la más antigua: {f.diasMasAntigua} {f.diasMasAntigua === 1 ? 'día' : 'días'}
+              {contar(f.abiertas, 'abierta')} · {f.sinProgramar} sin programar · la más antigua: {contar(f.diasMasAntigua, 'día')}
             </p>
           </div>
           <button type="button" onClick={cerrar} className="text-sm font-semibold underline">Cerrar</button>
@@ -126,7 +127,7 @@ function DetalleTienda(
       {abiertas.map(s => <TarjetaGestion key={s.id} s={s} alCambiar={alCambiar} />)}
       {cerradas.length > 0 && (
         <button type="button" onClick={() => setVerCerradas(v => !v)} className="text-sm font-semibold underline">
-          {verCerradas ? 'Ocultar' : 'Ver'} las {cerradas.length} cerradas o descartadas
+          {verCerradas ? 'Ocultar' : 'Ver'} {cerradas.length === 1 ? 'la cerrada o descartada' : `las ${cerradas.length} cerradas o descartadas`}
         </button>
       )}
       {verCerradas && cerradas.map(s => <TarjetaGestion key={s.id} s={s} alCambiar={alCambiar} />)}

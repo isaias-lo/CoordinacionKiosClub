@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  candidatasParaRuta, cuerpoDePublicacion, fueraDeLaLista, llevaDeSolicitud, opcionesDeDia, resumenCandidata,
+  candidatasParaRuta, cuerpoDePublicacion, etiquetaDeDia, fueraDeLaLista, llevaDeSolicitud, opcionesDeDia, resumenCandidata,
   proyeccion, manejoDeTramos, textoManejo,
 } from '../armarRuta';
 import type { FichaTienda } from '../tablero';
@@ -99,6 +99,25 @@ describe('opcionesDeDia', () => {
   it('un sábado: mañana es domingo y se salta, pero «Mañana» no se le pone al lunes', () => {
     const o = opcionesDeDia('2026-12-12', 3);
     expect(o.map(x => x.texto)).toEqual(['Hoy, sáb 12', 'Lun 14', 'Mar 15']);
+  });
+
+  it('un domingo no se ofrece hoy: el lunes sí es «Mañana»', () => {
+    expect(opcionesDeDia('2026-12-20', 2).map(x => x.texto)).toEqual(['Mañana, lun 21', 'Mar 22']);
+  });
+});
+
+describe('etiquetaDeDia', () => {
+  it('un domingo, «Rutas de hoy» dice «Hoy, dom 20» y no «Mañana, lun 21»', () => {
+    expect(etiquetaDeDia('2026-12-20', '2026-12-20')).toBe('Hoy, dom 20');
+  });
+
+  it('mañana y los días siguientes', () => {
+    expect(etiquetaDeDia('2026-12-21', '2026-12-20')).toBe('Mañana, lun 21');
+    expect(etiquetaDeDia('2026-12-23', '2026-12-20')).toBe('Mié 23');
+  });
+
+  it('cruza el fin de mes', () => {
+    expect(etiquetaDeDia('2027-01-01', '2026-12-31')).toBe('Mañana, vie 1');
   });
 });
 

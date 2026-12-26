@@ -75,6 +75,7 @@ describe('textoPiezasHoja', () => {
     expect(textoPiezasHoja([pieza({ fabricada_en: '2026-12-09T14:18:00Z' })])).toBe('2 × 128 × 82 cm · fabricadas');
     expect(textoPiezasHoja([pieza({ sin_medida: true, alto_cm: null, ancho_cm: null })])).toBe('2 × falta la medida · por fabricar');
     expect(textoPiezasHoja([pieza({ ganchos: 3 })])).toBe('2 × 128 × 82 cm, 3 ganchos · por fabricar');
+    expect(textoPiezasHoja([pieza({ ganchos: 1 })])).toBe('2 × 128 × 82 cm, 1 gancho · por fabricar');
   });
 
   it('varias, en orden de id, separadas por punto y coma', () => {

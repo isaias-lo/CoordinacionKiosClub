@@ -61,6 +61,11 @@ describe('estadoEquipo', () => {
     expect(r.texto).toMatch(/Quedan 3 tiendas sin supervisor/);
   });
 
+  it('si queda una sola tienda sin supervisor, en singular', () => {
+    const asignadas = ['05LP', '26ALC', '02SCL'].map(codigoTienda => ({ supervisorId: S1.id, codigoTienda }));
+    expect(estadoEquipo(armarEquipo([S1], asignadas, TIENDAS), 2).texto).toMatch(/^Queda 1 tienda sin supervisor/);
+  });
+
   it('todos con tiendas pero sin técnicos: avisa que no se pueden armar rutas', () => {
     const r = estadoEquipo(armarEquipo([S1], [{ supervisorId: S1.id, codigoTienda: '05LP' }], TIENDAS), 0);
     expect(r.tono).toBe('aviso');

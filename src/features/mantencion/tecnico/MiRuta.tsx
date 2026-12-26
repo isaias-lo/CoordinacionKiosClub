@@ -17,6 +17,7 @@ import {
 import { conPendientes, rutasPorDia, siguienteParada } from '../utils/miRuta';
 import { horaChile, nombresTecnicos } from '../utils/rutasHoy';
 import { llevaDeSolicitud } from '../utils/armarRuta';
+import { contar } from '../utils/plural';
 
 type Pantalla = { tipo: 'ruta' } | { tipo: 'parada'; paradaId: number } | { tipo: 'listo' | 'no'; paradaId: number; trabajoId: number };
 interface Material { id: string; material: string; cantidad: string }
@@ -92,7 +93,7 @@ export function MiRuta() {
   const titulo = pantalla.tipo === 'ruta' ? 'Mi ruta de hoy' : pantalla.tipo === 'listo' ? 'Listo' : pantalla.tipo === 'no' ? 'No se pudo' : parada?.nombreTienda ?? 'Parada';
   const subtitulo = pantalla.tipo === 'ruta'
     ? `${fechaLarga(hoy)}${deHoy.length ? ` · ${nombresTecnicos(deHoy[0].tecnicos.map(t => t.nombre))}` : ''}`
-    : parada ? `${parada.orden} de ${paradas.length} paradas` : undefined;
+    : parada ? `${parada.orden} de ${contar(paradas.length, 'parada')}` : undefined;
   const atras = pantalla.tipo === 'ruta' ? undefined
     : () => setPantalla(pantalla.tipo === 'parada' ? { tipo: 'ruta' } : { tipo: 'parada', paradaId: pantalla.paradaId });
 

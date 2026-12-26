@@ -8,7 +8,7 @@ import type { RutaMant, SolicitudMant } from '../tipos';
 import { tituloDeSolicitud } from '../utils/formulario';
 import { ETIQUETA_NO_SE_PUDO, avanceRuta, sePuedeBorrarRuta, urlRutaGoogle, type EstadoParada } from '../utils/rutas';
 import { detalleDeParada, nombresTecnicos } from '../utils/rutasHoy';
-import { opcionesDeDia, textoManejo, type Manejo } from '../utils/armarRuta';
+import { etiquetaDeDia, textoManejo, type Manejo } from '../utils/armarRuta';
 import { Aviso, Tarjeta } from '../ui';
 import { MapaRuta, type PinMapa } from './MapaRuta';
 
@@ -56,7 +56,7 @@ export function RutasHoy({ solicitudes }: { solicitudes: SolicitudMant[] }) {
     [solicitudes, textos],
   );
   const ruta = rutas?.find(r => r.id === elegida) ?? rutas?.[0] ?? null;
-  const textoDia = dia === hoy ? opcionesDeDia(hoy, 1)[0]?.texto ?? 'Hoy'
+  const textoDia = dia === hoy ? etiquetaDeDia(hoy, hoy)
     : new Date(`${dia}T12:00:00Z`).toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
 
   const borrar = async () => {

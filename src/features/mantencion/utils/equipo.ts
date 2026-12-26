@@ -80,7 +80,7 @@ export function estadoEquipo(e: Equipo, tecnicos: number): { tono: 'ok' | 'aviso
   return {
     tono: tecnicos === 0 ? 'aviso' : 'ok',
     titulo: 'Todos los supervisores tienen tiendas',
-    texto: `${e.sinSupervisor.length ? `Quedan ${e.sinSupervisor.length} tiendas sin supervisor: sus arreglos entran por WhatsApp o en visita.` : 'Todas las tiendas tienen supervisor.'}${tec}`,
+    texto: `${e.sinSupervisor.length ? `${e.sinSupervisor.length === 1 ? 'Queda 1 tienda' : `Quedan ${e.sinSupervisor.length} tiendas`} sin supervisor: sus arreglos entran por WhatsApp o en visita.` : 'Todas las tiendas tienen supervisor.'}${tec}`,
   };
 }
 
