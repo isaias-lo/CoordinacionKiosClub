@@ -12,20 +12,23 @@
 //   2. Se borran las filas que ya son de esa fecha: registrar dos veces el mismo día no duplica.
 //   3. Se agregan las filas nuevas al final, con `USER_ENTERED`: así la fecha, las horas y los
 //      números quedan como fecha, hora y número, y no como texto.
-//   4. Se pintan con el color del día y se ordena todo por fecha (un día re-registrado no queda
-//      al final, después de los siguientes).
+//   4. Se ordena todo por fecha (un día re-registrado no queda al final, después de los siguientes).
+//   5. Se relee la columna «Fecha» y se pinta la pestaña entera POR BLOQUE: cada día toma el color
+//      siguiente al de arriba (desde el 26/12/2026; antes iba por fecha par o impar, y una pestaña
+//      sin un día en el medio dejaba dos días seguidos del mismo color). Se pinta todo y no solo lo
+//      agregado: un día que entra en el medio corre el color de los de abajo.
 //
 // Desde el 26/12/2026 (planilla nueva), antes del paso 1: si la pestaña no existe se crea con sus
 // columnas, y si existe se ponen sus encabezados al día —los nombres nuevos en su lugar, lo que falta
 // al final— en la MISMA pasada en que se escribe. Y se pueden escribir varios días de una vez: el
-// cierre nocturno copia tres, con una sola pasada por pestaña (así son unas 18 escrituras y no 54, y
+// cierre nocturno copia tres, con una sola pasada por pestaña (así son unas 24 escrituras y no 72, y
 // Sheets permite 60 por minuto).
 
 import { google, type sheets_v4 } from 'googleapis';
 import { aColorSheets } from '@/lib/coloresZona';
 import {
-  COLUMNAS, PESTANAS, alinear, claveDeEncabezado, colorDeFecha, columnasQueFaltan, encabezadosAlDia,
-  tramosDeLasFechas, tramosPorFecha, type FilaRespaldo, type PestanaRespaldo,
+  COLUMNAS, PESTANAS, alinear, claveDeEncabezado, coloresPorBloque, columnasQueFaltan, encabezadosAlDia,
+  tramosDeLasFechas, type FilaRespaldo, type PestanaRespaldo,
 } from '@/features/picking/seguimiento/respaldoProductividad';
 import {
   PESTANAS_DE_FORMULAS, cambiosDiasEspeciales, contenidoBono, contenidoDiasHabiles, contenidoLeeme, contenidoTodo,
@@ -72,14 +75,6 @@ function letra(i: number): string {
   let s = '';
   for (let n = i + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s;
   return s;
-}
-
-/** Las filas que ocupa un `updatedRange` como «'Seco'!A12:N40»: `[11, 40)`. */
-function filasDelRango(r: string): { desde: number; hasta: number } | null {
-  const m = /!\$?[A-Z]+\$?(\d+)(?::\$?[A-Z]+\$?(\d+))?$/.exec(r);
-  if (!m) return null;
-  const desde = Number(m[1]) - 1;
-  return { desde, hasta: m[2] ? Number(m[2]) : desde + 1 };
 }
 
 export interface ResultadoPestana {
@@ -167,10 +162,11 @@ export async function escribirRespaldo(
 
       // 2. Lo que ya había de esos días. Sin formato: una fecha llega como su serial.
       const col = letra(iFecha);
-      const leida = await sheets.spreadsheets.values.get({
+      const leerFechas = () => sheets.spreadsheets.values.get({
         spreadsheetId: RESPALDO_ID, range: rango(titulo, `${col}:${col}`), majorDimension: 'COLUMNS',
         valueRenderOption: 'UNFORMATTED_VALUE', dateTimeRenderOption: 'SERIAL_NUMBER',
       });
+      const leida = await leerFechas();
       const tramos = tramosDeLasFechas(leida.data.values?.[0] ?? [], dias);
       if (tramos.length > 0) {
         await sheets.spreadsheets.batchUpdate({
@@ -183,34 +179,35 @@ export async function escribirRespaldo(
 
       // 3. Las filas nuevas, al final.
       if (filas.length > 0) {
-        const agregado = await sheets.spreadsheets.values.append({
+        await sheets.spreadsheets.values.append({
           spreadsheetId: RESPALDO_ID, range: rango(titulo, 'A1'),
           valueInputOption: 'USER_ENTERED', insertDataOption: 'INSERT_ROWS',
           requestBody: { values: filas.map(f => alinear(encabezados, f)) },
         });
 
-        // 4. El color de cada día y el orden por fecha.
-        const pedidos: sheets_v4.Schema$Request[] = [];
-        const donde = filasDelRango(agregado.data.updates?.updatedRange ?? '');
-        if (donde) {
-          for (const t of tramosPorFecha(filas)) {
-            pedidos.push({
-              repeatCell: {
-                range: { sheetId, startRowIndex: donde.desde + t.desde, endRowIndex: donde.desde + t.hasta,
-                         startColumnIndex: 0, endColumnIndex: encabezados.length },
-                cell: { userEnteredFormat: { backgroundColor: aColorSheets(colorDeFecha(t.fecha)) } },
-                fields: 'userEnteredFormat.backgroundColor',
-              },
-            });
-          }
-        }
-        pedidos.push({
+        // 4. El orden por fecha.
+        await sheets.spreadsheets.batchUpdate({ spreadsheetId: RESPALDO_ID, requestBody: { requests: [{
           sortRange: {
             range: { sheetId, startRowIndex: 1, startColumnIndex: 0, endColumnIndex: encabezados.length },
             sortSpecs: [{ dimensionIndex: iFecha, sortOrder: 'ASCENDING' }],
           },
-        });
-        await sheets.spreadsheets.batchUpdate({ spreadsheetId: RESPALDO_ID, requestBody: { requests: pedidos } });
+        }] } });
+      }
+
+      // 5. Los colores por bloque, sobre la pestaña ya ordenada. Se relee la columna en vez de calcular
+      //    el orden acá: así se pinta lo que Sheets dejó, aunque haya filas escritas a mano.
+      if (filas.length > 0 || tramos.length > 0) {
+        const ordenada = await leerFechas();
+        const pintar: sheets_v4.Schema$Request[] = coloresPorBloque(ordenada.data.values?.[0] ?? []).map(b => ({
+          repeatCell: {
+            range: { sheetId, startRowIndex: b.desde, endRowIndex: b.hasta, startColumnIndex: 0, endColumnIndex: encabezados.length },
+            cell: { userEnteredFormat: { backgroundColor: aColorSheets(b.color) } },
+            fields: 'userEnteredFormat.backgroundColor',
+          },
+        }));
+        if (pintar.length > 0) {
+          await sheets.spreadsheets.batchUpdate({ spreadsheetId: RESPALDO_ID, requestBody: { requests: pintar } });
+        }
       }
 
       res[pestana] = {
