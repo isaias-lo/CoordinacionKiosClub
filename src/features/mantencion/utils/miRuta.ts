@@ -75,3 +75,60 @@ export function siguienteParada(paradas: readonly ParadaMant[]): number {
     return e !== 'lista' && e !== 'no_se_pudo';
   });
 }
+
+// ── Tablero 15: la siguiente parada al frente ──────────────────────────────────────────────────
+
+/**
+ * Las paradas del día en una sola fila. Casi siempre hay una ruta por técnico y día; si Jesús le
+ * armó dos (una en Bodega y otra en tiendas, por ejemplo), van una detrás de la otra en el orden
+ * en que se crearon, que es como llegan de `rutasDeFilas`.
+ */
+export function paradasDelDia(rutas: readonly RutaMant[]): ParadaMant[] {
+  return rutas.flatMap(r => r.paradas);
+}
+
+/** «1 de 3 paradas · Pedro y Luis». */
+export function textoAvance(hechas: number, total: number, tecnicos: string): string {
+  const base = `${hechas} de ${total} ${total === 1 ? 'parada' : 'paradas'}`;
+  return tecnicos ? `${base} · ${tecnicos}` : base;
+}
+
+export type TonoFila = 'hecha' | 'fallida' | 'actual' | 'pendiente';
+
+/** Cómo se ve una parada en «La ruta», debajo de la tarjeta grande. */
+export function filaDeLaRuta(
+  p: ParadaMant, esSiguiente: boolean, lleva: readonly string[] = [],
+): { marca: string; tono: TonoFila; detalle: string } {
+  const e = estadoParada(p);
+  if (e === 'lista') return { marca: '✓', tono: 'hecha', detalle: 'Lista' };
+  if (e === 'no_se_pudo') return { marca: '✕', tono: 'fallida', detalle: 'Hecha · algo no se pudo' };
+  const cuantos = `${p.trabajos.length} ${p.trabajos.length === 1 ? 'trabajo' : 'trabajos'}`;
+  if (e === 'en_tienda') return { marca: String(p.orden), tono: 'actual', detalle: `En la tienda · ${cuantos}` };
+  const conLleva = lleva.length ? `${cuantos} · lleva ${lleva.join(' y ')}` : cuantos;
+  return { marca: String(p.orden), tono: esSiguiente ? 'actual' : 'pendiente', detalle: esSiguiente ? `Siguiente · ${conLleva}` : conLleva };
+}
+
+/** Lo que más se escribe al cerrar un trabajo: un toque en vez de teclear en terreno. */
+export const FRASES_LISTO = ['Reparado y probado', 'Cambié la pieza', 'Ajustado', 'Limpié y quedó funcionando'] as const;
+
+/**
+ * Tocar una frase rápida. Si el texto está vacío o es otra frase rápida, la reemplaza (se cambió de
+ * idea); si el técnico ya escribió algo suyo, la suma al final sin borrarle nada; si ya está, no la repite.
+ */
+export function aplicarFrase(texto: string, frase: string): string {
+  const t = texto.trim();
+  if (!t || (FRASES_LISTO as readonly string[]).includes(t)) return frase;
+  if (t.includes(frase)) return texto;
+  return `${t.replace(/[\s.]+$/, '')}. ${frase}`;
+}
+
+/**
+ * El aviso al pasar sola a la siguiente: «✓ Las Brujas lista. Sigue Florida.». Si algo no se pudo,
+ * sin el ✓: la parada se terminó, pero no quedó «lista».
+ */
+export function avisoDeParadaTerminada(terminada: ParadaMant, siguiente: ParadaMant | null): string {
+  const base = estadoParada(terminada) === 'no_se_pudo'
+    ? `${terminada.nombreTienda} terminada: algo no se pudo y Jesús ya lo ve.`
+    : `✓ ${terminada.nombreTienda} lista.`;
+  return siguiente ? `${base} Sigue ${siguiente.nombreTienda}.` : base;
+}

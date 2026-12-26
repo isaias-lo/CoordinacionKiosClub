@@ -48,3 +48,35 @@ describe('/api/mantencion/equipo', () => {
     expect(tocoLaBase).toBe(true);
   });
 });
+
+describe('/api/mantencion/equipo · PATCH (el teléfono de «☎ Jesús»)', () => {
+  it('sin sesión: 401', async () => {
+    persona = null;
+    expect((await equipo.PATCH(req('PATCH', { telefono: '9 1234 5678' }))).status).toBe(401);
+    expect(tocoLaBase).toBe(false);
+  });
+
+  it('un técnico o un supervisor no lo cambia: 403', async () => {
+    for (const role of ['tecnico-mantencion', 'supervisor-tienda']) {
+      persona = { id: 'u', role, name: 'X' };
+      expect((await equipo.PATCH(req('PATCH', { telefono: '9 1234 5678' }))).status).toBe(403);
+    }
+    expect(tocoLaBase).toBe(false);
+  });
+
+  it('lo que no es un número: 400 sin tocar la base', async () => {
+    persona = { id: 'j', role: 'encargado-mantencion', name: 'Jesus' };
+    expect((await equipo.PATCH(req('PATCH', { telefono: 'llámame' }))).status).toBe(400);
+    expect((await equipo.PATCH(req('PATCH', { telefono: 912345678 }))).status).toBe(400);
+    expect(tocoLaBase).toBe(false);
+  });
+
+  it('un número válido, o vacío para borrarlo, sí llega a la base', async () => {
+    persona = { id: 'j', role: 'encargado-mantencion', name: 'Jesus' };
+    await equipo.PATCH(req('PATCH', { telefono: '9 1234 5678' }));
+    expect(tocoLaBase).toBe(true);
+    tocoLaBase = false;
+    await equipo.PATCH(req('PATCH', { telefono: '' }));
+    expect(tocoLaBase).toBe(true);
+  });
+});

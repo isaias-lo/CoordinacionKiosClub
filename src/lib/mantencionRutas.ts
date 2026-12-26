@@ -7,6 +7,7 @@ import {
   type FilaParada, type FilaRuta, type FilaTrabajo, type LugarRuta,
 } from '@/features/mantencion/utils/filasRuta';
 import type { RutaMant, TecnicoMant } from '@/features/mantencion/tipos';
+import { telefonoDeTienda } from '@/features/mantencion/utils/telefono';
 
 // Lectura de las rutas de Mantención (Fase 2), con service role. Las reglas están en
 // `features/mantencion/utils/rutas.ts`; el armado de filas, en `utils/filasRuta.ts`.
@@ -35,21 +36,28 @@ export async function usuariosConRol(sb: SupabaseClient, rol: string): Promise<A
   return out.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
 }
 
-/** Nombre, dirección y coordenadas de cada tienda (o lugar de Mantención, como el CD). */
+/** Nombre, dirección, coordenadas y teléfono de cada tienda (o lugar de Mantención, como el CD). */
 export async function ubicacionesDe(sb: SupabaseClient, codigos: readonly string[]): Promise<Map<string, LugarRuta>> {
   const out = new Map<string, LugarRuta>();
   const unicos = [...new Set(codigos)];
   for (const tanda of enTandas(unicos)) {
-    const { data, error } = await sb.from('tiendas').select('codigo, nombre, direccion, lat, lon').in('codigo', tanda);
+    const { data, error } = await sb.from('tiendas')
+      .select('codigo, nombre, direccion, lat, lon, tel_encargado, tel_supervisor').in('codigo', tanda);
     if (error) throw new Error(`tiendas: ${error.message}`);
-    for (const t of (data ?? []) as Array<{ codigo: string; nombre: string; direccion: string | null; lat: number | null; lon: number | null }>) {
-      out.set(t.codigo.toUpperCase(), { nombre: t.nombre, direccion: t.direccion, lat: t.lat, lon: t.lon });
+    for (const t of (data ?? []) as Array<{
+      codigo: string; nombre: string; direccion: string | null; lat: number | null; lon: number | null;
+      tel_encargado: string | null; tel_supervisor: string | null;
+    }>) {
+      out.set(t.codigo.toUpperCase(), {
+        nombre: t.nombre, direccion: t.direccion, lat: t.lat, lon: t.lon,
+        telefono: telefonoDeTienda(t.tel_encargado, t.tel_supervisor),
+      });
     }
     const faltan = tanda.filter(c => !out.has(c.toUpperCase()));
     if (faltan.length) {
       const { data: lugares } = await sb.from('mant_lugares').select('codigo, nombre').in('codigo', faltan);
       for (const l of (lugares ?? []) as Array<{ codigo: string; nombre: string }>) {
-        out.set(l.codigo.toUpperCase(), { nombre: l.nombre, direccion: null, lat: null, lon: null });
+        out.set(l.codigo.toUpperCase(), { nombre: l.nombre, direccion: null, lat: null, lon: null, telefono: null });
       }
     }
   }
