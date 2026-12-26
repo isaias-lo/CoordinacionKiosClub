@@ -84,8 +84,9 @@ export function contenidoTodo(encResumen: readonly string[]): Contenido {
   const enRango = `${fecha};">="&$B$1;${fecha};"<="&$D$1`;
 
   const valores: Celda[][] = [
-    // Desde el 24/12/2026 (la marcha blanca); a partir de enero, el mes en curso solo.
-    ['Desde', '=MAX(DATE(2026;12;24);EOMONTH(TODAY();-1)+1)', 'Hasta', '=EOMONTH(B1;0)',
+    // Desde el 24/12/2026 (la marcha blanca); a partir de enero, el mes en curso solo. Con `TO_DATE`: `MAX`
+    // devuelve el número sin formato y la hoja mostraba «46380» en vez de la fecha (visto el 26/12/2026).
+    ['Desde', '=TO_DATE(MAX(DATE(2026;12;24);EOMONTH(TODAY();-1)+1))', 'Hasta', '=TO_DATE(EOMONTH(B1;0))',
       'Cambia «Desde» y «Hasta» para ver otro período. Todo sale de «Resumen diario».'],
     ['', 'Seco', '', '', 'Chocolates', '', '', 'Congelados', '', '', 'Total'],
     ['Persona', 'SKU', 'Unidades', 'Horas', 'SKU', 'Unidades', 'Horas', 'SKU', 'Unidades', 'Horas',
@@ -210,7 +211,7 @@ export function contenidoBono(): Contenido {
   const t = (c: string) => `${c}${PRIMERA_FILA_BONO}:${c}${ultima}`;
   const DH = "'Días hábiles'";
   const valores: Celda[][] = [
-    ['Desde', "='Todo'!B1", 'Hasta', "='Todo'!D1"],
+    ['Desde', "=TO_DATE('Todo'!B1)", 'Hasta', "=TO_DATE('Todo'!D1)"],
     ['$ por punto', 2, 'como la hoja de Mario (B1)'],
     ['Tope por persona', '', 'vacío = sin tope, como la hoja de Mario (G2)'],
     ['Meta: horas por día hábil', 6.5, 'decidido el 24/12/2026; vacaciones y licencias no se descuentan (26/12)'],

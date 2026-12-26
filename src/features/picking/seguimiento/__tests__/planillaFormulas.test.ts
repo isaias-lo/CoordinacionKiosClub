@@ -75,9 +75,9 @@ describe('Todo', () => {
     expect(fila(2).slice(1, 11)).toEqual(['Seco', '', '', 'Chocolates', '', '', 'Congelados', '', '', 'Total']);
   });
 
-  it('desde el 24/12/2026, y después el mes en curso', () => {
-    expect(fila(1)[1]).toBe('=MAX(DATE(2026;12;24);EOMONTH(TODAY();-1)+1)');
-    expect(fila(1)[3]).toBe('=EOMONTH(B1;0)');
+  it('desde el 24/12/2026, y después el mes en curso, con formato de fecha (MAX solo daba «46380»)', () => {
+    expect(fila(1)[1]).toBe('=TO_DATE(MAX(DATE(2026;12;24);EOMONTH(TODAY();-1)+1))');
+    expect(fila(1)[3]).toBe('=TO_DATE(EOMONTH(B1;0))');
   });
 
   it('la lista de personas es una sola fórmula que se derrama; las celdas de abajo quedan libres', () => {
@@ -150,6 +150,10 @@ describe('Bono', () => {
     const f = String(b.valores[4][1]);
     expect(f).toContain("NETWORKDAYS(B1;D1;IFERROR(FILTER('Días hábiles'!A2:A;'Días hábiles'!C2:C=\"Sí\")");
     expect(f).toContain("('Días hábiles'!D2:D=\"Sí\")*(1-IFERROR('Días hábiles'!J2:J*1;1))");
+  });
+
+  it('el período viene de «Todo», como fecha', () => {
+    expect(b.valores[0]).toEqual(['Desde', "=TO_DATE('Todo'!B1)", 'Hasta', "=TO_DATE('Todo'!D1)"]);
   });
 
   it('la fila 14 del bono es la fila 4 de «Todo»', () => {
