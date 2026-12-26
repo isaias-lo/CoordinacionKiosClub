@@ -27,6 +27,10 @@ import {
   COLUMNAS, PESTANAS, alinear, claveDeEncabezado, colorDeFecha, columnasQueFaltan, encabezadosAlDia,
   tramosDeLasFechas, tramosPorFecha, type FilaRespaldo, type PestanaRespaldo,
 } from '@/features/picking/seguimiento/respaldoProductividad';
+import {
+  PESTANAS_DE_FORMULAS, cambiosDiasEspeciales, contenidoBono, contenidoDiasHabiles, contenidoLeeme, contenidoTodo,
+  paraLocale, type Contenido, type PestanaDeFormulas,
+} from '@/features/picking/seguimiento/planillaFormulas';
 
 /** El id de la planilla. Con valor por defecto, como la de olas: es un documento fijo. */
 const RESPALDO_ID = process.env.GOOGLE_RESPALDO_PRODUCTIVIDAD_ID
@@ -216,6 +220,106 @@ export async function escribirRespaldo(
       };
     }
     return res;
+  } catch (e) {
+    const codigo = (e as { code?: number; status?: number })?.code ?? (e as { status?: number })?.status;
+    if (codigo === 403) throw new SinPermisoEnRespaldo(correoDeServicio());
+    throw e;
+  }
+}
+
+export interface PlanillaCompletada {
+  /** Las pestañas de fórmulas que no existían y se crearon. */
+  creadas: PestanaDeFormulas[];
+  /** Cuántos días especiales recibieron su último validado (y su salida, si era de la app). */
+  especiales: number;
+}
+
+/**
+ * Las pestañas de fórmulas y los días especiales (planilla nueva, aprobada el 26/12/2026).
+ *
+ * 1. Crea las que falten de «Todo», «Días hábiles», «Bono» y «Léeme», UNA vez y en ese orden: «Bono»
+ *    usa a las dos primeras. Una que ya existe no se toca, para no pisar lo que la jefatura cambie (los
+ *    parámetros, quién es indefinido, la hora real de salida). Para rehacer una, se borra la pestaña
+ *    y la app la vuelve a crear en la copia siguiente.
+ * 2. En los días especiales de los que hay dato escribe el último validado y, si la hora de salida es
+ *    de la app, la salida: el último validado más 45 minutos. Ver `cambiosDiasEspeciales`.
+ *
+ * Va DESPUÉS de `escribirRespaldo`: «Todo» apunta a las columnas que esa pasada deja en «Resumen
+ * diario» («Clave», «Unidades hoja»…).
+ */
+export async function completarPlanilla(ultimosPorDia: ReadonlyMap<string, string>): Promise<PlanillaCompletada> {
+  const sheets = cliente();
+  try {
+    const meta = await sheets.spreadsheets.get({
+      spreadsheetId: RESPALDO_ID, fields: 'properties(locale),sheets(properties(sheetId,title))',
+    });
+    const locale = meta.data.properties?.locale ?? 'es_ES';
+    const hay = new Set((meta.data.sheets ?? []).map(s => claveDeEncabezado(s.properties?.title ?? '')));
+    const faltan = PESTANAS_DE_FORMULAS.filter(p => !hay.has(claveDeEncabezado(p)));
+
+    if (faltan.length > 0) {
+      const enc = await sheets.spreadsheets.values.get({ spreadsheetId: RESPALDO_ID, range: rango('Resumen diario', '1:1') });
+      const encResumen = (enc.data.values?.[0] ?? []).map(v => String(v ?? ''));
+      const contenidos: Record<PestanaDeFormulas, () => Contenido> = {
+        'Todo': () => contenidoTodo(encResumen),
+        'Días hábiles': contenidoDiasHabiles,
+        'Bono': contenidoBono,
+        'Léeme': contenidoLeeme,
+      };
+      for (const pestana of faltan) {
+        const c = contenidos[pestana]();
+        const ancho = Math.max(26, ...c.valores.map(f => f.length));
+        const creada = await sheets.spreadsheets.batchUpdate({
+          spreadsheetId: RESPALDO_ID,
+          requestBody: { requests: [{ addSheet: { properties: {
+            title: pestana, gridProperties: { frozenRowCount: c.fijas ?? 0, columnCount: ancho },
+          } } }] },
+        });
+        const sheetId = creada.data.replies?.[0]?.addSheet?.properties?.sheetId;
+        if (sheetId === null || sheetId === undefined) throw new Error(`No se pudo crear la pestaña «${pestana}».`);
+        await sheets.spreadsheets.values.update({
+          spreadsheetId: RESPALDO_ID, range: rango(pestana, 'A1'), valueInputOption: 'USER_ENTERED',
+          requestBody: { values: c.valores.map(f => f.map(v => (typeof v === 'string' ? paraLocale(v, locale) : v))) },
+        });
+        const formato: sheets_v4.Schema$Request[] = [
+          ...(c.combinar ?? []).map(m => ({ mergeCells: {
+            range: { sheetId, startRowIndex: m.fila, endRowIndex: m.fila + 1, startColumnIndex: m.desde, endColumnIndex: m.hasta },
+            mergeType: 'MERGE_ALL',
+          } })),
+          ...(c.negrita ?? []).map(f => ({ repeatCell: {
+            range: { sheetId, startRowIndex: f, endRowIndex: f + 1 },
+            cell: { userEnteredFormat: { textFormat: { bold: true } } },
+            fields: 'userEnteredFormat.textFormat.bold',
+          } })),
+        ];
+        if (formato.length > 0) {
+          await sheets.spreadsheets.batchUpdate({ spreadsheetId: RESPALDO_ID, requestBody: { requests: formato } });
+        }
+      }
+    }
+
+    // Los días especiales.
+    let especiales = 0;
+    if (ultimosPorDia.size > 0) {
+      const leidas = await sheets.spreadsheets.values.get({
+        spreadsheetId: RESPALDO_ID, range: rango('Días hábiles', 'A2:G'), valueRenderOption: 'FORMATTED_VALUE',
+      });
+      const cambios = cambiosDiasEspeciales(leidas.data.values ?? [], ultimosPorDia);
+      if (cambios.length > 0) {
+        await sheets.spreadsheets.values.batchUpdate({
+          spreadsheetId: RESPALDO_ID,
+          requestBody: {
+            valueInputOption: 'USER_ENTERED',
+            data: cambios.flatMap(c => [
+              { range: rango('Días hábiles', `F${c.fila}`), values: [[c.ultimo]] },
+              ...(c.salida !== undefined ? [{ range: rango('Días hábiles', `G${c.fila}`), values: [[c.salida]] }] : []),
+            ]),
+          },
+        });
+      }
+      especiales = cambios.length;
+    }
+    return { creadas: [...faltan], especiales };
   } catch (e) {
     const codigo = (e as { code?: number; status?: number })?.code ?? (e as { status?: number })?.status;
     if (codigo === 403) throw new SinPermisoEnRespaldo(correoDeServicio());

@@ -9,12 +9,13 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyActor } from '@/lib/apiAuth';
-import { SinPermisoEnRespaldo, URL_RESPALDO, escribirRespaldo } from '@/lib/respaldoSheet';
+import { SinPermisoEnRespaldo, URL_RESPALDO, completarPlanilla, escribirRespaldo } from '@/lib/respaldoSheet';
 import type { PedidoDeEstadisticas } from '@/features/picking/picking-types';
 import type { Especialidad } from '@/features/picking/seguimiento/especialidad';
 import type { RendimientoPicker } from '@/features/picking/seguimiento/rendimiento';
 import type { TandaNoValidada } from '@/features/picking/seguimiento/noValidadasATiempo';
 import { armarRespaldo, registradoEl } from '@/features/picking/seguimiento/respaldoProductividad';
+import { ultimosPorDia } from '@/features/picking/seguimiento/planillaFormulas';
 import { leerDatosDeControl } from './datosDeControl';
 
 export async function POST(request: NextRequest) {
@@ -32,8 +33,9 @@ export async function POST(request: NextRequest) {
 
   const cuando = registradoEl(new Date());
   const control = await leerDatosDeControl();
+  const pedidos = body.pedidos as PedidoDeEstadisticas[];
   const filas = armarRespaldo(fecha, {
-    pedidos: body.pedidos as PedidoDeEstadisticas[],
+    pedidos,
     porEspecialidad: body.porEspecialidad as Partial<Record<Especialidad, RendimientoPicker[]>>,
     noValidadasATiempo: Array.isArray(body.noValidadasATiempo) ? body.noValidadasATiempo as TandaNoValidada[] : [],
     total: typeof body.total === 'number' ? body.total : null,
@@ -41,7 +43,13 @@ export async function POST(request: NextRequest) {
 
   try {
     const escritas = await escribirRespaldo(fecha, filas);
-    return NextResponse.json({ ok: true, fecha, escritas, url: URL_RESPALDO });
+    // Las pestañas de fórmulas y, si el día es especial, su último validado. Va aparte: si falla, el
+    // día ya quedó copiado y la respuesta lo dice.
+    const planilla = await completarPlanilla(ultimosPorDia([[fecha, pedidos]])).catch((e: unknown) => {
+      console.error('[respaldo-productividad] pestañas de fórmulas', e);
+      return { error: e instanceof Error ? e.message : 'No se pudieron completar las pestañas de fórmulas' };
+    });
+    return NextResponse.json({ ok: true, fecha, escritas, url: URL_RESPALDO, planilla });
   } catch (e) {
     if (e instanceof SinPermisoEnRespaldo) {
       return NextResponse.json({ ok: false, error: e.message, motivo: 'sin-permiso' }, { status: 403 });
