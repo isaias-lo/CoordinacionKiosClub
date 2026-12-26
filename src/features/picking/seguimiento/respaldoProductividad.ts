@@ -21,20 +21,102 @@
 // La app escribe por el nombre de la columna, no por su posición (acordado el 21/11): la hoja se
 // puede reordenar. Registrar dos veces el mismo día no duplica: se borran las filas de esa fecha y
 // se escriben de nuevo (`filasDeLaFecha`). Los colores alternan por fecha (`colorDeFecha`).
+//
+// ── LA PLANILLA NUEVA (aprobada el 26/12/2026) ───────────────────────────────────────────────
+//
+// «SKU» en los encabezados (una sola palabra en pantalla, papel y planilla, decisión del 24/12), las
+// unidades de Odoo dichas como tales y al lado las unidades como la hoja del bono, «Parte» en las
+// tres áreas, y dos pestañas nuevas: «No validadas a tiempo» (las tandas abiertas más de 7 h, #935)
+// y «Control» (un día por fila: cuánto se copió y cuánto de lo atribuido es dudoso). Como se escribe
+// por nombre, el cambio de nombre de una columna se hace EN LA HOJA en la misma pasada en que se
+// escribe (`encabezadosAlDia`): si el código cambiara antes que la hoja, esas columnas quedarían
+// vacías. El cierre nocturno vuelve a copiar los últimos 3 días (`diasDelCierre`).
 
 import type { PedidoDeEstadisticas } from '../picking-types';
 import { odooDateToISO } from '@/lib/fechaChile';
 import { etiquetaAbastecimientoEspecial } from '@/features/despacho/shared/aperturaOdoo';
 import { serialDeFecha } from '../planilla/registroOlas';
+import { comoEnElBono } from '../planilla/nombresDelBono';
 import { textoComoSeSupo } from './desgloseDePedidos';
 import { ESPECIALIDADES, NOMBRE_ESPECIALIDAD, especialidadDeOrigin, type Especialidad } from './especialidad';
 import { chipsDeAtribucion } from './puestosTabla';
 import type { RendimientoPicker } from './rendimiento';
+import type { TandaNoValidada } from './noValidadasATiempo';
+import type { Via } from './atribucion';
 
 export type ValorCelda = string | number;
 export type FilaRespaldo = Readonly<Record<string, ValorCelda>>;
-export type PestanaRespaldo = 'Seco' | 'Chocolates' | 'Congelados' | 'Resumen diario';
-export const PESTANAS: readonly PestanaRespaldo[] = ['Seco', 'Chocolates', 'Congelados', 'Resumen diario'];
+export type PestanaRespaldo = 'Seco' | 'Chocolates' | 'Congelados' | 'Resumen diario' | 'No validadas a tiempo' | 'Control';
+export const PESTANAS: readonly PestanaRespaldo[] = [
+  'Seco', 'Chocolates', 'Congelados', 'Resumen diario', 'No validadas a tiempo', 'Control',
+];
+
+const COLUMNAS_DE_AREA = ['Fecha', 'Movimiento', 'Tienda', 'Sección', 'Cuenta', 'Persona', 'Cómo se atribuyó', 'Parte',
+  'SKU', 'Unidades Odoo', 'Unidades hoja', 'Asignado', 'Validado', 'Tipo', 'Origen en Odoo', 'Registrado el'] as const;
+
+/**
+ * Las columnas de cada pestaña, en el orden con que se CREA. Una pestaña que ya existe conserva su
+ * orden —la hoja se puede reordenar—; lo que le falta se agrega al final (`encabezadosAlDia`).
+ */
+export const COLUMNAS: Readonly<Record<PestanaRespaldo, readonly string[]>> = {
+  'Seco': COLUMNAS_DE_AREA,
+  'Chocolates': COLUMNAS_DE_AREA,
+  'Congelados': ['Fecha', 'Movimiento', 'Tienda', 'Sección', 'Cuenta', 'Persona', 'Cómo se atribuyó', 'Parte',
+    'SKU', 'Unidades Odoo', 'Unidades hoja', 'SKU de la parte', 'Unidades Odoo de la parte', 'Unidades hoja de la parte',
+    'Asignado', 'Validado', 'Tipo', 'Origen en Odoo', 'Registrado el'],
+  'Resumen diario': ['Fecha', 'Persona', 'Área', 'Cuenta', 'Movimientos', 'SKU', 'Unidades Odoo', 'Unidades hoja',
+    'Horas reales', 'SKU / h', 'Seg / SKU', 'Unidades Odoo / h', 'Unidades hoja / h', 'No validadas a tiempo',
+    'Cómo se atribuyó', 'Clave', 'Registrado el'],
+  'No validadas a tiempo': ['Fecha', 'Tanda', 'Persona', 'Cuenta', 'Área', 'Tienda', 'Asignada', 'Validada',
+    'Horas abierta', 'De un día a otro', 'SKU', 'Unidades Odoo', 'Registrado el'],
+  'Control': ['Fecha', 'Copiado', 'Mov. en Odoo', 'En el respaldo', 'Persona segura', 'Repartidos', 'Por dueño',
+    'Cuenta con 2 personas', 'Fuera de la hoja del bono', 'No validadas a tiempo', 'Estado', 'Detalle'],
+};
+
+/**
+ * Los encabezados que cambiaron de nombre el 26/12/2026. Se renombran en la hoja, en su lugar, y no
+ * se agregan columnas nuevas al lado: la historia de cada columna sigue en la misma columna.
+ */
+export const RENOMBRES: Readonly<Record<string, string>> = {
+  'Productos': 'SKU',
+  'Productos de la parte': 'SKU de la parte',
+  'Unidades': 'Unidades Odoo',
+  'Unidades de la parte': 'Unidades Odoo de la parte',
+  'Productos / h': 'SKU / h',
+  'Seg / producto': 'Seg / SKU',
+  'Unidades / h': 'Unidades Odoo / h',
+  'Especialidad': 'Área',
+};
+
+/**
+ * Los encabezados que la pestaña tiene que tener: los de siempre con su nombre nuevo, en su lugar,
+ * y al final los que le faltan. `cambio` dice si hay que escribir la fila 1.
+ */
+export function encabezadosAlDia(actuales: readonly string[], pestana: PestanaRespaldo): { encabezados: string[]; cambio: boolean } {
+  const renombres = new Map(Object.entries(RENOMBRES).map(([v, n]) => [claveDeEncabezado(v), n]));
+  const hay = new Set(actuales.map(claveDeEncabezado));
+  let cambio = false;
+  const encabezados = actuales.map(h => {
+    const nuevo = renombres.get(claveDeEncabezado(h));
+    // Solo si el nombre nuevo no está ya: dos columnas con el mismo nombre no se sabrían escribir.
+    if (nuevo && !hay.has(claveDeEncabezado(nuevo))) { cambio = true; return nuevo; }
+    return h;
+  });
+  const ahora = new Set(encabezados.map(claveDeEncabezado));
+  for (const c of COLUMNAS[pestana]) {
+    if (!ahora.has(claveDeEncabezado(c))) { encabezados.push(c); ahora.add(claveDeEncabezado(c)); cambio = true; }
+  }
+  return { encabezados, cambio };
+}
+
+/**
+ * La persona sin tildes, mayúsculas ni «(Apoyo)»: «Josué Suazo», «Josue Suazo» y «Josué Suazo
+ * (Apoyo)» son la misma fila de «Todo». Va en la columna «Clave» del resumen.
+ */
+export function claveDePersona(nombre: string): string {
+  return String(nombre ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/\(\s*apoyo\s*\)/gi, '').replace(/\s+/g, ' ').trim().toLowerCase();
+}
 
 const PESTANA_DE: Record<Especialidad, PestanaRespaldo> = {
   seco: 'Seco', chocolates: 'Chocolates', congelados: 'Congelados',
@@ -92,7 +174,11 @@ export function fechaHoraDeOdoo(crudo: string | null | undefined): string {
  * Congelados lleva la PARTE aparte: el pedido entero y lo que le toca a cada una. En Seco y
  * Chocolates un reparto es raro y la hoja no tiene esas columnas, así que los números ya van
  * multiplicados por la parte y «Cómo se atribuyó» lo dice («repartido ½»): sumar la columna no
- * cuenta dos veces el mismo pedido.
+ * cuenta dos veces el mismo pedido. Desde el 26/12/2026 la «Parte» se escribe también ahí (casi
+ * siempre 1), para que las tres pestañas se lean igual.
+ *
+ * Las «Unidades hoja» van solo si Estadísticas las mandó (`conPacks`): sin el dato la celda queda
+ * vacía, nunca un cero que parezca medido.
  */
 export function filasDeMovimientos(
   pedidos: readonly PedidoDeEstadisticas[], fecha: string, cuando: string,
@@ -118,16 +204,25 @@ export function filasDeMovimientos(
       'Tipo': tipoDeOrigen(p.origen),
       'Origen en Odoo': p.origen,
     };
+    const hoja = typeof p.unidadesHoja === 'number' ? p.unidadesHoja : null;
     res[pestana].push(pestana === 'Congelados'
       ? {
           ...base,
           'Parte': redondear(parte, 2),
-          'Productos': p.lineas,
-          'Unidades': p.unidades,
-          'Productos de la parte': redondear(p.lineas * parte, 1),
-          'Unidades de la parte': redondear(p.unidades * parte, 1),
+          'SKU': p.lineas,
+          'Unidades Odoo': p.unidades,
+          'Unidades hoja': hoja ?? '',
+          'SKU de la parte': redondear(p.lineas * parte, 1),
+          'Unidades Odoo de la parte': redondear(p.unidades * parte, 1),
+          'Unidades hoja de la parte': hoja === null ? '' : redondear(hoja * parte, 1),
         }
-      : { ...base, 'Productos': redondear(p.lineas * parte, 1), 'Unidades': redondear(p.unidades * parte, 1) });
+      : {
+          ...base,
+          'Parte': redondear(parte, 2),
+          'SKU': redondear(p.lineas * parte, 1),
+          'Unidades Odoo': redondear(p.unidades * parte, 1),
+          'Unidades hoja': hoja === null ? '' : redondear(hoja * parte, 1),
+        });
   }
   return res;
 }
@@ -140,8 +235,12 @@ export function textoAtribucion(a: RendimientoPicker['atribucion']): string {
 /**
  * Una fila por persona y especialidad: las mismas de Estadísticas para ese día.
  *
- * «Seg / producto» va en SEGUNDOS y como número: con `USER_ENTERED`, Sheets lee «0:56» como 56
- * MINUTOS. Las horas van en horas con dos decimales por lo mismo.
+ * «Seg / SKU» va en SEGUNDOS y como número: con `USER_ENTERED`, Sheets lee «0:56» como 56
+ * MINUTOS. Las horas van en horas con dos decimales por lo mismo. Las horas ya vienen sin las
+ * tandas abiertas más de 7 h (#935); cuántas fueron va en «No validadas a tiempo».
+ *
+ * «Clave» es la persona sin tildes, mayúsculas ni «(Apoyo)»: es con lo que «Todo» junta a cada
+ * persona una sola vez (`claveDePersona`).
  */
 export function filasDeResumen(
   porEspecialidad: Partial<Record<Especialidad, readonly RendimientoPicker[]>>, fecha: string, cuando: string,
@@ -151,24 +250,180 @@ export function filasDeResumen(
     const delGrupo = [...(porEspecialidad[esp] ?? [])].sort((a, b) => a.name.localeCompare(b.name));
     for (const f of delGrupo) {
       const horas = f.totalMinutes / 60;
+      const hoja = typeof f.unidadesHoja === 'number' ? f.unidadesHoja : null;
       filas.push({
         'Fecha': fecha,
         'Persona': f.apoyo ? `${f.name} (Apoyo)` : f.name,
-        'Especialidad': NOMBRE_ESPECIALIDAD[esp],
+        'Área': NOMBRE_ESPECIALIDAD[esp],
         'Cuenta': (f.cuentas ?? []).join(', '),
         'Movimientos': redondear(f.ops, 1),
-        'Productos': redondear(f.lineCount, 1),
-        'Unidades': redondear(f.units, 1),
+        'SKU': redondear(f.lineCount, 1),
+        'Unidades Odoo': redondear(f.units, 1),
+        'Unidades hoja': hoja ?? '',
         'Horas reales': redondear(horas, 2),
-        'Productos / h': f.lph !== undefined ? redondear(f.lph, 1) : horas > 0 ? redondear(f.lineCount / horas, 1) : '',
-        'Seg / producto': redondear(f.avgSecondsPerLine, 0),
-        'Unidades / h': redondear(f.cph, 0),
+        'SKU / h': f.lph !== undefined ? redondear(f.lph, 1) : horas > 0 ? redondear(f.lineCount / horas, 1) : '',
+        'Seg / SKU': redondear(f.avgSecondsPerLine, 0),
+        'Unidades Odoo / h': redondear(f.cph, 0),
+        // Como el CPH de la hoja del bono: sus unidades sobre las horas.
+        'Unidades hoja / h': hoja !== null && horas > 0 ? redondear(hoja / horas, 0) : '',
+        'No validadas a tiempo': f.noValidadasATiempo ?? 0,
         'Cómo se atribuyó': textoAtribucion(f.atribucion),
+        'Clave': claveDePersona(f.name),
         'Registrado el': cuando,
       });
     }
   }
   return filas;
+}
+
+/** Un instante ISO como «2026-12-14 13:42» de Chile, o vacío. */
+function fechaHoraDeISO(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : registradoEl(d);
+}
+
+/**
+ * Una fila por tanda que quedó abierta más de 7 h (#935), en «No validadas a tiempo». Va con la
+ * fecha del día en que se validó —ahí suman sus SKU, como en Estadísticas— y con las dos horas a la
+ * vista, para que se lea que el trabajo empezó antes.
+ */
+export function filasDeNoValidadas(lista: readonly TandaNoValidada[], fecha: string, cuando: string): FilaRespaldo[] {
+  return [...lista].sort((a, b) => a.asignada.localeCompare(b.asignada)).map(t => ({
+    'Fecha': fecha,
+    'Tanda': t.tanda,
+    'Persona': t.personas.join(', '),
+    'Cuenta': t.cuentas.join(', '),
+    'Área': t.especialidad ? NOMBRE_ESPECIALIDAD[t.especialidad] : '',
+    'Tienda': t.tiendas.join(', '),
+    'Asignada': fechaHoraDeISO(t.asignada),
+    'Validada': fechaHoraDeISO(t.validada),
+    'Horas abierta': redondear(t.minutos / 60, 2),
+    'De un día a otro': t.cruzaDia ? 'Sí' : 'No',
+    'SKU': t.sku,
+    'Unidades Odoo': t.unidades,
+    'Registrado el': cuando,
+  }));
+}
+
+/**
+ * Las vías que dicen quién fue de verdad: lo anotado en Picking o la Planilla, la fila del registro
+ * de olas y la única persona que usó esa cuenta ese día. Repartido, día vecino y dueño de la cuenta
+ * son suposiciones. Ver `atribucion.ts`.
+ */
+const VIAS_SEGURAS: ReadonlySet<Via> = new Set<Via>(['anotado', 'registro', 'misma-cuenta']);
+
+export interface DatosDeControl {
+  /** Los movimientos que Estadísticas midió ese día (`total` de `picking_stats_range`). */
+  total: number | null;
+  pedidos: readonly PedidoDeEstadisticas[];
+  /** Cuántas tandas quedaron abiertas más de 7 h. */
+  noValidadas: number;
+  /** Los nombres de las filas de «Bono Picking»; `null` si no se pudo leer la hoja. */
+  nombresBono: readonly string[] | null;
+  /**
+   * El nombre con que la hoja de olas escribe a una persona de la app. Hace falta para comparar con
+   * «Bono Picking»: 15 de 30 nombres de la app difieren del de olas (medido en noviembre), y sin
+   * traducir la mitad saldría «fuera» en falso.
+   */
+  nombreOlas?: (persona: string) => string;
+  /** Es la última copia de ese día: sin nada que revisar queda «Cerrado». */
+  cierre: boolean;
+}
+
+/**
+ * La fila del día en «Control»: cuánto se copió y cuánto de lo atribuido es dudoso. Es lo que se
+ * revisa antes de cerrar el mes (mockup aprobado el 26/12/2026). «Revisar» si hubo movimientos
+ * puestos al dueño de la cuenta sin nada que lo diga, una cuenta con dos personas o alguien sin fila
+ * en la hoja del bono; el detalle dice quiénes.
+ */
+export function filaDeControl(fecha: string, cuando: string, d: DatosDeControl): FilaRespaldo {
+  const movs = new Map<string, PedidoDeEstadisticas[]>();
+  for (const p of d.pedidos) movs.set(p.pedido, [...(movs.get(p.pedido) ?? []), p]);
+  const peso = (p: PedidoDeEstadisticas) => (p.peso > 0 ? p.peso : 1);
+  const pesoTotal = d.pedidos.reduce((s, p) => s + peso(p), 0);
+  const pesoSeguro = d.pedidos.filter(p => VIAS_SEGURAS.has(p.via)).reduce((s, p) => s + peso(p), 0);
+  const repartidos = [...movs.values()].filter(ps => ps.some(p => p.peso > 0 && p.peso < 1)).length;
+  const porDueno = [...movs.values()].filter(ps => ps.some(p => p.via === 'cuenta')).length;
+
+  const personasPorCuenta = new Map<string, Set<string>>();
+  for (const p of d.pedidos) {
+    const s = personasPorCuenta.get(p.cuenta) ?? new Set<string>();
+    s.add(p.persona);
+    personasPorCuenta.set(p.cuenta, s);
+  }
+  const compartidas = [...personasPorCuenta].filter(([, s]) => s.size > 1).sort(([a], [b]) => a.localeCompare(b));
+
+  // Los apoyos no van en el bono (decidido el 01/12/2026): no tener fila es lo esperado.
+  const bono = d.nombresBono;
+  const fuera = bono === null ? null
+    : [...new Set(d.pedidos.filter(p => !p.apoyo).map(p => p.persona))]
+        .filter(persona => !comoEnElBono(d.nombreOlas?.(persona) ?? persona, bono).enBono)
+        .sort((a, b) => a.localeCompare(b));
+
+  const dudoso = porDueno > 0 || compartidas.length > 0 || (fuera?.length ?? 0) > 0;
+  const detalle = [
+    porDueno > 0 ? `Por dueño: ${porDueno} ${porDueno === 1 ? 'movimiento' : 'movimientos'}` : '',
+    compartidas.length > 0
+      ? `Cuenta con 2 personas: ${compartidas.map(([c, s]) => `${c} (${[...s].sort().join(', ')})`).join('; ')}` : '',
+    fuera && fuera.length > 0 ? `Fuera de la hoja del bono: ${fuera.join(', ')}` : '',
+  ].filter(Boolean).join(' · ');
+
+  return {
+    'Fecha': fecha,
+    'Copiado': cuando,
+    'Mov. en Odoo': d.total ?? '',
+    'En el respaldo': movs.size,
+    'Persona segura': pesoTotal > 0 ? `${Math.round((pesoSeguro / pesoTotal) * 100)}%` : '',
+    'Repartidos': repartidos,
+    'Por dueño': porDueno,
+    'Cuenta con 2 personas': compartidas.length,
+    // «·» = no se pudo leer la hoja del bono: no es un cero.
+    'Fuera de la hoja del bono': fuera === null ? '·' : fuera.length,
+    'No validadas a tiempo': d.noValidadas,
+    'Estado': dudoso ? 'Revisar' : d.cierre ? 'Cerrado' : 'Abierto',
+    'Detalle': detalle,
+  };
+}
+
+/** Lo que devuelve `picking_stats_range` con `detalle` y lo que el respaldo necesita de eso. */
+export interface DatosDelDia {
+  pedidos: readonly PedidoDeEstadisticas[];
+  porEspecialidad: Partial<Record<Especialidad, readonly RendimientoPicker[]>>;
+  noValidadasATiempo?: readonly TandaNoValidada[];
+  total?: number | null;
+}
+
+/** Todas las pestañas de un día. La usan el botón de la Planilla y el cierre nocturno: una sola cuenta. */
+export function armarRespaldo(
+  fecha: string, d: DatosDelDia, cuando: string,
+  control: Pick<DatosDeControl, 'nombresBono' | 'nombreOlas' | 'cierre'>,
+): Record<PestanaRespaldo, FilaRespaldo[]> {
+  const mov = filasDeMovimientos(d.pedidos, fecha, cuando);
+  const nv = d.noValidadasATiempo ?? [];
+  return {
+    'Seco': mov.Seco, 'Chocolates': mov.Chocolates, 'Congelados': mov.Congelados,
+    'Resumen diario': filasDeResumen(d.porEspecialidad, fecha, cuando),
+    'No validadas a tiempo': filasDeNoValidadas(nv, fecha, cuando),
+    'Control': [filaDeControl(fecha, cuando, { ...control, total: d.total ?? null, pedidos: d.pedidos, noValidadas: nv.length })],
+  };
+}
+
+/** Varios días en una sola escritura: las filas de cada pestaña, una tras otra. */
+export function juntarPestanas(dias: ReadonlyArray<Record<PestanaRespaldo, FilaRespaldo[]>>): Record<PestanaRespaldo, FilaRespaldo[]> {
+  const out = Object.fromEntries(PESTANAS.map(p => [p, [] as FilaRespaldo[]])) as Record<PestanaRespaldo, FilaRespaldo[]>;
+  for (const dia of dias) for (const p of PESTANAS) out[p].push(...(dia[p] ?? []));
+  return out;
+}
+
+/**
+ * Los días que vuelve a copiar el cierre nocturno: hoy y los dos anteriores, del más viejo al más
+ * nuevo. Del 17 al 20/12/2026 quedaron fuera del respaldo 49 de 588 movimientos que se validaron
+ * después de copiar; tres días alcanzan para lo que se valida al día siguiente o después de un finde.
+ */
+export function diasDelCierre(hoy: string, cuantos = 3): string[] {
+  const [y, m, d] = hoy.split('-').map(Number);
+  return Array.from({ length: cuantos }, (_, i) =>
+    new Date(Date.UTC(y, m - 1, d - (cuantos - 1 - i))).toISOString().slice(0, 10));
 }
 
 /** Un encabezado para comparar: sin mayúsculas, acentos ni espacios de más. */
@@ -216,6 +471,29 @@ export function filasDeLaFecha(columna: readonly unknown[], fecha: string): Arra
     else tramos.push({ desde: i, hasta: i + 1 });
   }
   return tramos.reverse();
+}
+
+/**
+ * Los tramos de VARIOS días, del último al primero: así un solo `batchUpdate` los borra todos sin que
+ * un borrado corra al siguiente. Es lo que deja al cierre nocturno escribir tres días de una vez.
+ */
+export function tramosDeLasFechas(columna: readonly unknown[], fechas: readonly string[]): Array<{ desde: number; hasta: number }> {
+  return [...new Set(fechas)].flatMap(f => filasDeLaFecha(columna, f)).sort((a, b) => b.desde - a.desde);
+}
+
+/**
+ * Las filas seguidas de una misma fecha, como tramos `[desde, hasta)` dentro de lo que se agrega:
+ * cada tramo se pinta con el color de su día.
+ */
+export function tramosPorFecha(filas: readonly FilaRespaldo[]): Array<{ desde: number; hasta: number; fecha: string }> {
+  const out: Array<{ desde: number; hasta: number; fecha: string }> = [];
+  filas.forEach((f, i) => {
+    const fecha = String(f['Fecha'] ?? '');
+    const ultimo = out[out.length - 1];
+    if (ultimo && ultimo.fecha === fecha && ultimo.hasta === i) ultimo.hasta = i + 1;
+    else out.push({ desde: i, hasta: i + 1, fecha });
+  });
+  return out;
 }
 
 /** Los dos colores aprobados el 22/11, alternados por fecha: Niebla los días pares, Arena los impares. */
