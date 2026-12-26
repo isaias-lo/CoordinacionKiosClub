@@ -19,10 +19,11 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { fechaChile } from '@/lib/fechaChile';
-import { SinPermisoEnRespaldo, escribirRespaldo } from '@/lib/respaldoSheet';
+import { SinPermisoEnRespaldo, completarPlanilla, escribirRespaldo } from '@/lib/respaldoSheet';
 import {
   armarRespaldo, diasDelCierre, juntarPestanas, registradoEl, type DatosDelDia,
 } from '@/features/picking/seguimiento/respaldoProductividad';
+import { ultimosPorDia } from '@/features/picking/seguimiento/planillaFormulas';
 import { leerDatosDeControl } from '../datosDeControl';
 
 // Los tres días se piden a la vez (unos segundos cada uno) y se escriben de una pasada.
@@ -82,7 +83,14 @@ export async function GET(req: NextRequest) {
 
   try {
     const escritas = await escribirRespaldo(listos.map(x => x.dia), filas);
-    return NextResponse.json({ ok: fallidos.length === 0, dias, escritos: listos.map(x => x.dia), fallidos, escritas });
+    // Las pestañas de fórmulas (la primera vez) y el último validado de los días especiales. Aparte:
+    // si falla, los días ya quedaron copiados.
+    const planilla = await completarPlanilla(ultimosPorDia(listos.map(x => [x.dia, x.datos.pedidos] as const)))
+      .catch((e: unknown) => {
+        console.error('[respaldo-productividad/cierre] pestañas de fórmulas', e);
+        return { error: e instanceof Error ? e.message : 'No se pudieron completar las pestañas de fórmulas' };
+      });
+    return NextResponse.json({ ok: fallidos.length === 0, dias, escritos: listos.map(x => x.dia), fallidos, escritas, planilla });
   } catch (e) {
     const motivo = e instanceof SinPermisoEnRespaldo ? 'sin-permiso' : undefined;
     console.error('[respaldo-productividad/cierre]', e);
