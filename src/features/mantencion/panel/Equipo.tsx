@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { asignarTienda, quitarTienda, traerEquipo, type DatosEquipo } from '../apiCliente';
+import { asignarTienda, guardarTelefonoMantencion, quitarTienda, traerEquipo, type DatosEquipo } from '../apiCliente';
+import { telefonoLegible } from '../utils/telefono';
 import { armarEquipo, estadoEquipo, type SupervisorConTiendas, type TiendaEquipo } from '../utils/equipo';
 import { buscarTiendas } from '../utils/buscarTienda';
 import { Aviso, Tarjeta, estiloCampo } from '../ui';
@@ -56,6 +57,7 @@ export function Equipo() {
                 </li>
               ))}
             </ul>
+            <TelefonoMantencion actual={datos.telefonoMantencion} alGuardar={cargar} />
           </Tarjeta>
           <Tarjeta className="space-y-2">
             <h2 className="text-base font-bold">
@@ -79,6 +81,37 @@ export function Equipo() {
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** El número del botón «☎ Jesús» en la ruta del técnico (tablero 15). Vacío: el botón no aparece. */
+function TelefonoMantencion({ actual, alGuardar }: { actual: string | null; alGuardar: () => Promise<void> }) {
+  const [texto, setTexto] = useState(actual ? telefonoLegible(actual) : '');
+  const [estado, setEstado] = useState<{ tono: 'ok' | 'error'; texto: string } | null>(null);
+  const [guardando, setGuardando] = useState(false);
+  useEffect(() => { setTexto(actual ? telefonoLegible(actual) : ''); }, [actual]);
+  const cambio = texto.trim() !== (actual ? telefonoLegible(actual) : '');
+  return (
+    <div className="space-y-1.5 border-t pt-3" style={{ borderColor: 'var(--color-border)' }}>
+      <label htmlFor="tel-mantencion" className="block text-sm font-semibold">Tu teléfono para los técnicos</label>
+      <p className="text-xs" style={{ color: 'var(--color-text-sub)' }}>Lo ven en su ruta como «☎ Jesús». Vacío, el botón no aparece.</p>
+      <div className="flex gap-2">
+        <input id="tel-mantencion" type="tel" inputMode="tel" value={texto} placeholder="9 1234 5678"
+          onChange={e => { setTexto(e.target.value); setEstado(null); }} className="min-h-[44px] min-w-0 flex-1 rounded-xl px-3" style={estiloCampo} />
+        <button type="button" disabled={!cambio || guardando}
+          onClick={async () => {
+            setGuardando(true);
+            try { await guardarTelefonoMantencion(texto); setEstado({ tono: 'ok', texto: texto.trim() ? 'Guardado.' : 'Borrado.' }); await alGuardar(); }
+            catch (e) { setEstado({ tono: 'error', texto: e instanceof Error ? e.message : 'No se pudo guardar' }); }
+            finally { setGuardando(false); }
+          }}
+          className="min-h-[44px] shrink-0 rounded-xl px-4 text-sm font-bold disabled:opacity-40"
+          style={{ background: 'var(--color-text)', color: 'var(--color-bg)' }}>
+          {guardando ? 'Guardando…' : 'Guardar'}
+        </button>
+      </div>
+      {estado && <p role="status" className="text-sm" style={{ color: estado.tono === 'ok' ? 'var(--est-ok)' : 'var(--est-error)' }}>{estado.texto}</p>}
     </div>
   );
 }

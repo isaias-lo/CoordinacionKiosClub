@@ -79,8 +79,8 @@ export const AYUDA: Record<PantallaAyuda, AyudaDePantalla> = {
   // El técnico, en el celular (tablero 11).
   tecnico: {
     titulo: 'Mi ruta de hoy', etapa: 4, pasos: [
-      'Las paradas van en el orden que dejó Jesús. «Cómo llegar» abre Google Maps.',
-      'Al llegar, toca «Llegué». En cada trabajo: «Listo» con la foto del después, o «No se pudo» con el motivo.',
+      'Arriba va tu siguiente parada: «Cómo llegar» abre Google Maps y «Llamar a la tienda» marca su teléfono.',
+      'Al llegar, toca «Llegué». En cada trabajo: «Listo» (una frase y la foto del después) o «No se pudo» con el motivo. Al terminar, pasa sola a la siguiente.',
       'Sin señal también funciona: queda guardado en el celular y se envía solo.',
     ],
   },

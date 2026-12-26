@@ -57,7 +57,7 @@ export const COLUMNAS_MATERIAL =
   'id, solicitud_id, trabajo_id, tipo, material, cantidad, estado, reportado_por_nombre, created_at, pedido_en, llego_en';
 
 /** Lo que la ruta necesita de cada tienda: nombre y dónde está. */
-export interface LugarRuta { nombre: string; direccion: string | null; lat: number | null; lon: number | null }
+export interface LugarRuta { nombre: string; direccion: string | null; lat: number | null; lon: number | null; telefono?: string | null }
 
 const uno = <T extends string>(v: string | null, validos: readonly T[]): T | null =>
   v !== null && (validos as readonly string[]).includes(v) ? (v as T) : null;
@@ -115,7 +115,7 @@ export function rutasDeFilas(
     l.push({
       id: p.id, orden: p.orden, codigoTienda: p.codigo_tienda,
       nombreTienda: lugar?.nombre ?? p.codigo_tienda, direccion: lugar?.direccion ?? null,
-      lat: lugar?.lat ?? null, lon: lugar?.lon ?? null, llegadaEn: p.llegada_en,
+      lat: lugar?.lat ?? null, lon: lugar?.lon ?? null, telefono: lugar?.telefono ?? null, llegadaEn: p.llegada_en,
       trabajos: (trabajosPorParada.get(p.id) ?? []).sort((a, b) => a.id - b.id),
     });
     paradasPorRuta.set(p.ruta_id, l);

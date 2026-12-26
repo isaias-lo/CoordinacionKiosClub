@@ -8,7 +8,7 @@ const trabajo = (p: Partial<TrabajoMant> = {}): TrabajoMant => ({
 });
 const parada = (p: Partial<ParadaMant> = {}): ParadaMant => ({
   id: 1, orden: 1, codigoTienda: '48BRU', nombreTienda: 'Las Brujas', direccion: null, lat: -33.44, lon: -70.54,
-  llegadaEn: null, trabajos: [trabajo()], ...p,
+  telefono: null, llegadaEn: null, trabajos: [trabajo()], ...p,
 });
 
 describe('horaChile', () => {
