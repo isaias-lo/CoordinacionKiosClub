@@ -14,12 +14,18 @@
 //      números quedan como fecha, hora y número, y no como texto.
 //   4. Se pintan con el color del día y se ordena todo por fecha (un día re-registrado no queda
 //      al final, después de los siguientes).
+//
+// Desde el 26/12/2026 (planilla nueva), antes del paso 1: si la pestaña no existe se crea con sus
+// columnas, y si existe se ponen sus encabezados al día —los nombres nuevos en su lugar, lo que falta
+// al final— en la MISMA pasada en que se escribe. Y se pueden escribir varios días de una vez: el
+// cierre nocturno copia tres, con una sola pasada por pestaña (así son unas 18 escrituras y no 54, y
+// Sheets permite 60 por minuto).
 
 import { google, type sheets_v4 } from 'googleapis';
 import { aColorSheets } from '@/lib/coloresZona';
 import {
-  PESTANAS, alinear, claveDeEncabezado, colorDeFecha, columnasQueFaltan, filasDeLaFecha,
-  type FilaRespaldo, type PestanaRespaldo,
+  COLUMNAS, PESTANAS, alinear, claveDeEncabezado, colorDeFecha, columnasQueFaltan, encabezadosAlDia,
+  tramosDeLasFechas, tramosPorFecha, type FilaRespaldo, type PestanaRespaldo,
 } from '@/features/picking/seguimiento/respaldoProductividad';
 
 /** El id de la planilla. Con valor por defecto, como la de olas: es un documento fijo. */
@@ -82,41 +88,86 @@ export interface ResultadoPestana {
 }
 
 /**
- * Escribe el día en las cuatro pestañas. Una falla corta todo y se informa: un respaldo a medias
- * que dice estar completo es peor que uno que dice «no se pudo».
+ * Escribe uno o varios días en las pestañas que traiga `porPestana`. Una falla corta todo y se
+ * informa: un respaldo a medias que dice estar completo es peor que uno que dice «no se pudo».
+ *
+ * Solo se borran los días de `fechas`: un día que no se pudo calcular no se pasa, y así no se borra
+ * lo que ya estaba escrito de él.
  */
 export async function escribirRespaldo(
-  fecha: string, porPestana: Readonly<Record<PestanaRespaldo, readonly FilaRespaldo[]>>,
-): Promise<Record<PestanaRespaldo, ResultadoPestana>> {
+  fechas: string | readonly string[],
+  porPestana: Readonly<Partial<Record<PestanaRespaldo, readonly FilaRespaldo[]>>>,
+): Promise<Partial<Record<PestanaRespaldo, ResultadoPestana>>> {
+  const dias = typeof fechas === 'string' ? [fechas] : [...fechas];
   const sheets = cliente();
   try {
     const meta = await sheets.spreadsheets.get({
-      spreadsheetId: RESPALDO_ID, fields: 'sheets(properties(sheetId,title))',
+      spreadsheetId: RESPALDO_ID, fields: 'sheets(properties(sheetId,title,gridProperties(columnCount)))',
     });
     const hojas = new Map((meta.data.sheets ?? []).map(s => [claveDeEncabezado(s.properties?.title ?? ''), s.properties]));
-    const res = {} as Record<PestanaRespaldo, ResultadoPestana>;
+    const res: Partial<Record<PestanaRespaldo, ResultadoPestana>> = {};
 
     for (const pestana of PESTANAS) {
-      const props = hojas.get(claveDeEncabezado(pestana));
-      if (!props?.title || props.sheetId === null || props.sheetId === undefined) {
-        throw new Error(`La planilla del respaldo no tiene la pestaña «${pestana}».`);
-      }
-      const titulo = props.title;
-      const sheetId = props.sheetId;
+      const filas = porPestana[pestana];
+      if (filas === undefined) continue;
 
-      // 1. El encabezado.
+      // 0. La pestaña. «No validadas a tiempo» y «Control» nacieron el 26/12/2026: la primera vez se
+      //    crean, con el encabezado fijo.
+      let props = hojas.get(claveDeEncabezado(pestana));
+      if (!props?.title || props.sheetId === null || props.sheetId === undefined) {
+        const creada = await sheets.spreadsheets.batchUpdate({
+          spreadsheetId: RESPALDO_ID,
+          requestBody: { requests: [{ addSheet: { properties: {
+            title: pestana, gridProperties: { frozenRowCount: 1, columnCount: Math.max(26, COLUMNAS[pestana].length) },
+          } } }] },
+        });
+        const nueva = creada.data.replies?.[0]?.addSheet?.properties;
+        if (!nueva?.title || nueva.sheetId === null || nueva.sheetId === undefined) {
+          throw new Error(`No se pudo crear la pestaña «${pestana}» en la planilla del respaldo.`);
+        }
+        props = nueva;
+        hojas.set(claveDeEncabezado(pestana), nueva);
+      }
+      const titulo = props.title as string;
+      const sheetId = props.sheetId as number;
+
+      // 1. El encabezado, al día: «SKU» en vez de «Productos» en su lugar, lo que falta al final.
       const enc = await sheets.spreadsheets.values.get({ spreadsheetId: RESPALDO_ID, range: rango(titulo, '1:1') });
-      const encabezados = (enc.data.values?.[0] ?? []).map(v => String(v ?? ''));
+      const actuales = (enc.data.values?.[0] ?? []).map(v => String(v ?? ''));
+      const { encabezados, cambio } = encabezadosAlDia(actuales, pestana);
+      if (cambio) {
+        const columnas = props.gridProperties?.columnCount ?? 26;
+        const previos: sheets_v4.Schema$Request[] = [];
+        if (encabezados.length > columnas) {
+          previos.push({ appendDimension: { sheetId, dimension: 'COLUMNS', length: encabezados.length - columnas } });
+        }
+        if (actuales.length === 0) {
+          previos.push({
+            repeatCell: {
+              range: { sheetId, startRowIndex: 0, endRowIndex: 1 },
+              cell: { userEnteredFormat: { textFormat: { bold: true } } },
+              fields: 'userEnteredFormat.textFormat.bold',
+            },
+          });
+        }
+        if (previos.length > 0) {
+          await sheets.spreadsheets.batchUpdate({ spreadsheetId: RESPALDO_ID, requestBody: { requests: previos } });
+        }
+        await sheets.spreadsheets.values.update({
+          spreadsheetId: RESPALDO_ID, range: rango(titulo, `A1:${letra(encabezados.length - 1)}1`),
+          valueInputOption: 'RAW', requestBody: { values: [encabezados] },
+        });
+      }
       const iFecha = encabezados.findIndex(h => claveDeEncabezado(h) === 'fecha');
       if (iFecha < 0) throw new Error(`La pestaña «${titulo}» no tiene la columna «Fecha».`);
 
-      // 2. Lo que ya había de ese día. Sin formato: una fecha llega como su serial.
+      // 2. Lo que ya había de esos días. Sin formato: una fecha llega como su serial.
       const col = letra(iFecha);
       const leida = await sheets.spreadsheets.values.get({
         spreadsheetId: RESPALDO_ID, range: rango(titulo, `${col}:${col}`), majorDimension: 'COLUMNS',
         valueRenderOption: 'UNFORMATTED_VALUE', dateTimeRenderOption: 'SERIAL_NUMBER',
       });
-      const tramos = filasDeLaFecha(leida.data.values?.[0] ?? [], fecha);
+      const tramos = tramosDeLasFechas(leida.data.values?.[0] ?? [], dias);
       if (tramos.length > 0) {
         await sheets.spreadsheets.batchUpdate({
           spreadsheetId: RESPALDO_ID,
@@ -127,7 +178,6 @@ export async function escribirRespaldo(
       }
 
       // 3. Las filas nuevas, al final.
-      const filas = porPestana[pestana] ?? [];
       if (filas.length > 0) {
         const agregado = await sheets.spreadsheets.values.append({
           spreadsheetId: RESPALDO_ID, range: rango(titulo, 'A1'),
@@ -135,18 +185,20 @@ export async function escribirRespaldo(
           requestBody: { values: filas.map(f => alinear(encabezados, f)) },
         });
 
-        // 4. El color del día y el orden por fecha.
+        // 4. El color de cada día y el orden por fecha.
         const pedidos: sheets_v4.Schema$Request[] = [];
         const donde = filasDelRango(agregado.data.updates?.updatedRange ?? '');
         if (donde) {
-          pedidos.push({
-            repeatCell: {
-              range: { sheetId, startRowIndex: donde.desde, endRowIndex: donde.hasta,
-                       startColumnIndex: 0, endColumnIndex: encabezados.length },
-              cell: { userEnteredFormat: { backgroundColor: aColorSheets(colorDeFecha(fecha)) } },
-              fields: 'userEnteredFormat.backgroundColor',
-            },
-          });
+          for (const t of tramosPorFecha(filas)) {
+            pedidos.push({
+              repeatCell: {
+                range: { sheetId, startRowIndex: donde.desde + t.desde, endRowIndex: donde.desde + t.hasta,
+                         startColumnIndex: 0, endColumnIndex: encabezados.length },
+                cell: { userEnteredFormat: { backgroundColor: aColorSheets(colorDeFecha(t.fecha)) } },
+                fields: 'userEnteredFormat.backgroundColor',
+              },
+            });
+          }
         }
         pedidos.push({
           sortRange: {

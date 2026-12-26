@@ -227,6 +227,8 @@ export interface PedidoDeEstadisticas {
   cuenta: string;
   lineas: number;
   unidades: number;
+  /** Las unidades como la hoja del bono (cada pack cerrado vale 1). Solo si se pidió `conPacks`. */
+  unidadesHoja?: number;
   /** Naive UTC, como los manda Odoo. */
   asignadoEn: string | null;
   validadoEn: string | null;

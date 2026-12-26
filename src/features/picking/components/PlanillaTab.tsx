@@ -571,17 +571,20 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
   const respaldar = useCallback(async (dia: string) => {
     setRespaldo({ estado: 'copiando' });
     try {
+      // `conPacks`: la planilla nueva (26/12/2026) lleva al lado las unidades como la hoja del bono. Un
+      // día son unos segundos más.
       const rs = await fetch('/api/odoo', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'picking_stats_range', dateFrom: dia, dateTo: dia,
-                               detalle: true, registroFresco: true }),
+                               detalle: true, registroFresco: true, conPacks: true }),
       });
       const s = await rs.json().catch(() => null) as
-        { pedidos?: unknown; porEspecialidad?: unknown; error?: string } | null;
+        { pedidos?: unknown; porEspecialidad?: unknown; noValidadasATiempo?: unknown; total?: unknown; error?: string } | null;
       if (!rs.ok || !s || !Array.isArray(s.pedidos)) throw new Error(s?.error ?? 'Estadísticas no respondió.');
       const rr = await fetch('/api/respaldo-productividad', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fecha: dia, pedidos: s.pedidos, porEspecialidad: s.porEspecialidad }),
+        body: JSON.stringify({ fecha: dia, pedidos: s.pedidos, porEspecialidad: s.porEspecialidad,
+                               noValidadasATiempo: s.noValidadasATiempo, total: s.total }),
       });
       const j = await rr.json().catch(() => null) as { ok?: boolean; error?: string; url?: string;
         escritas?: Partial<Record<PestanaRespaldo, EscritasPorPestana>> } | null;

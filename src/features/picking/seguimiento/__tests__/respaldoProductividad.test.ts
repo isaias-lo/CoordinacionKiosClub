@@ -2,9 +2,12 @@ import { describe, it, expect } from 'vitest';
 import type { PedidoDeEstadisticas } from '../../picking-types';
 import type { RendimientoPicker } from '../rendimiento';
 import {
-  ARENA, NIEBLA, alinear, colorDeFecha, columnasFaltantes, columnasQueFaltan, fechaHoraDeOdoo, filasDeLaFecha, filasDeMovimientos,
-  filasDeResumen, filasReemplazadas, registradoEl, textoAtribucion, textoRespaldoListo, tipoDeOrigen,
+  ARENA, COLUMNAS, NIEBLA, alinear, armarRespaldo, claveDePersona, colorDeFecha, columnasFaltantes, columnasQueFaltan,
+  diasDelCierre, encabezadosAlDia, fechaHoraDeOdoo, filaDeControl, filasDeLaFecha, filasDeMovimientos, filasDeNoValidadas,
+  filasDeResumen, filasReemplazadas, juntarPestanas, registradoEl, textoAtribucion, textoRespaldoListo, tipoDeOrigen,
+  tramosDeLasFechas, tramosPorFecha,
 } from '../respaldoProductividad';
+import type { TandaNoValidada } from '../noValidadasATiempo';
 
 const CUANDO = '2026-12-16 18:05';
 function pedido(p: Partial<PedidoDeEstadisticas> & { pedido: string; origen: string }): PedidoDeEstadisticas {
@@ -74,8 +77,17 @@ describe('filasDeMovimientos', () => {
       'Fecha': '2026-12-16', 'Movimiento': '99REC/DT/160300', 'Tienda': '42ANP', 'Sección': 'Comida',
       'Cuenta': 'Pickers 12', 'Persona': 'Marcela Ulloa', 'Cómo se atribuyó': 'registro de olas',
       'Asignado': '2026-12-16 08:13', 'Validado': '2026-12-16 09:48', 'Registrado el': CUANDO, 'Tipo': 'Abastecimiento',
-      'Origen en Odoo': 'Abastecimiento Comida 42ANP 16/12/2026', 'Productos': 104, 'Unidades': 1310,
+      'Origen en Odoo': 'Abastecimiento Comida 42ANP 16/12/2026',
+      // Planilla nueva (26/12/2026): «SKU», las unidades de Odoo dichas, la parte y las de la hoja.
+      // Sin `conPacks` las de la hoja quedan vacías: nunca un cero que parezca medido.
+      'Parte': 1, 'SKU': 104, 'Unidades Odoo': 1310, 'Unidades hoja': '',
     });
+  });
+
+  it('con las unidades como la hoja, van al lado de las de Odoo, por la parte', () => {
+    const s = filasDeMovimientos([pedido({ pedido: 'Z', origen: 'Abastecimiento Comida 42ANP', unidadesHoja: 412, peso: 0.5 })],
+                                 '2026-12-16', CUANDO).Seco[0];
+    expect([s['Parte'], s['SKU'], s['Unidades Odoo'], s['Unidades hoja']]).toEqual([0.5, 52, 655, 206]);
   });
 
   it('un agregado sin sección la deja vacía y dice cómo se supo quién fue, como Estadísticas', () => {
@@ -88,9 +100,9 @@ describe('filasDeMovimientos', () => {
   it('Congelados lleva el pedido entero y la parte de cada persona', () => {
     const joe = f.Congelados.find(x => x['Persona'] === 'Joe Idrovo')!;
     expect(joe['Parte']).toBe(0.5);
-    expect(joe['Productos']).toBe(12);
-    expect(joe['Productos de la parte']).toBe(6);
-    expect(joe['Unidades de la parte']).toBe(45);
+    expect(joe['SKU']).toBe(12);
+    expect(joe['SKU de la parte']).toBe(6);
+    expect(joe['Unidades Odoo de la parte']).toBe(45);
     expect(joe['Cómo se atribuyó']).toBe('repartido ½');
   });
 
@@ -99,7 +111,7 @@ describe('filasDeMovimientos', () => {
       pedido({ pedido: 'X', origen: 'Abastecimiento Hogar 01TPS', persona: 'A', peso: 0.5, via: 'repartido' }),
       pedido({ pedido: 'X', origen: 'Abastecimiento Hogar 01TPS', persona: 'B', peso: 0.5, via: 'repartido' }),
     ], '2026-12-16', CUANDO).Seco;
-    expect(dos.reduce((t, x) => t + Number(x['Productos']), 0)).toBe(104);
+    expect(dos.reduce((t, x) => t + Number(x['SKU']), 0)).toBe(104);
   });
 
   it('un apoyo lleva la marca en el nombre', () => {
@@ -126,18 +138,30 @@ describe('filasDeResumen', () => {
   const r = filasDeResumen({ chocolates: [fila({})], congelados: [fila({ name: 'Joe Idrovo', cuentas: ['Mario Patiño'], ops: 4.5 })] },
                            '2026-12-16', CUANDO);
 
-  it('una fila por persona y especialidad, con la especialidad en palabras', () => {
-    expect(r.map(x => [x['Persona'], x['Especialidad']])).toEqual([
+  it('una fila por persona y especialidad, con el área en palabras', () => {
+    expect(r.map(x => [x['Persona'], x['Área']])).toEqual([
       ['Valentina Conejera', 'Chocolates'], ['Joe Idrovo', 'Congelados'],
     ]);
   });
 
-  it('horas en horas, segundos por producto como número y ritmos redondeados', () => {
+  it('horas en horas, segundos por SKU como número y ritmos redondeados', () => {
     expect(r[0]['Horas reales']).toBe(2.25);
-    expect(r[0]['Seg / producto']).toBe(67);
-    expect(r[0]['Productos / h']).toBe(53.3);
-    expect(r[0]['Unidades / h']).toBe(400);
+    expect(r[0]['Seg / SKU']).toBe(67);
+    expect(r[0]['SKU / h']).toBe(53.3);
+    expect(r[0]['Unidades Odoo / h']).toBe(400);
     expect(r[1]['Movimientos']).toBe(4.5);
+  });
+
+  it('las unidades como la hoja y su ritmo, como el CPH del bono; sin ellas, vacío', () => {
+    const [con] = filasDeResumen({ seco: [fila({ unidadesHoja: 450 })] }, '2026-12-16', CUANDO);
+    expect([con['Unidades hoja'], con['Unidades hoja / h']]).toEqual([450, 200]);
+    expect([r[0]['Unidades hoja'], r[0]['Unidades hoja / h']]).toEqual(['', '']);
+  });
+
+  it('cuántas tandas no validó a tiempo, y la clave con que «Todo» la junta', () => {
+    const [x] = filasDeResumen({ seco: [fila({ name: 'Josué Suazo', apoyo: true, noValidadasATiempo: 2 })] }, '2026-12-16', CUANDO);
+    expect([x['Persona'], x['No validadas a tiempo'], x['Clave']]).toEqual(['Josué Suazo (Apoyo)', 2, 'josue suazo']);
+    expect(r[0]['No validadas a tiempo']).toBe(0);
   });
 
   it('cómo se atribuyó, con las mismas palabras que Estadísticas', () => {
@@ -204,5 +228,165 @@ describe('tipoDeOrigen: las «Urgencia» (19/12/2026)', () => {
   it('el respaldo dice que fue una urgencia', () => {
     expect(tipoDeOrigen('Urgencia Comida - 20CTC 19/12/2026')).toBe('Urgencia');
     expect(tipoDeOrigen('Abastecimiento Comida 20CTC 18/12/2026')).toBe('Abastecimiento');
+  });
+});
+
+// ── La planilla nueva (aprobada el 26/12/2026) ────────────────────────────────────────────────
+
+describe('encabezadosAlDia, con los encabezados reales de la hoja al 26/12/2026', () => {
+  const SECO_HOY = ['Fecha', 'Movimiento', 'Tienda', 'Sección', 'Cuenta', 'Persona', 'Cómo se atribuyó', 'Asignado',
+    'Validado', 'Productos', 'Unidades', 'Registrado el', 'Tipo', 'Origen en Odoo'];
+  const CONGELADOS_HOY = ['Fecha', 'Movimiento', 'Tienda', 'Sección', 'Cuenta', 'Persona', 'Cómo se atribuyó', 'Parte',
+    'Asignado', 'Validado', 'Productos', 'Unidades', 'Productos de la parte', 'Unidades de la parte', 'Registrado el',
+    'Tipo', 'Origen en Odoo'];
+  const RESUMEN_HOY = ['Fecha', 'Persona', 'Especialidad', 'Cuenta', 'Movimientos', 'Productos', 'Unidades',
+    'Horas reales', 'Productos / h', 'Seg / producto', 'Unidades / h', 'Cómo se atribuyó', 'Registrado el'];
+
+  it('Seco: «SKU» y «Unidades Odoo» en su lugar, y al final lo que falta', () => {
+    expect(encabezadosAlDia(SECO_HOY, 'Seco')).toEqual({ cambio: true, encabezados: [
+      'Fecha', 'Movimiento', 'Tienda', 'Sección', 'Cuenta', 'Persona', 'Cómo se atribuyó', 'Asignado', 'Validado',
+      'SKU', 'Unidades Odoo', 'Registrado el', 'Tipo', 'Origen en Odoo', 'Parte', 'Unidades hoja',
+    ] });
+  });
+
+  it('Congelados: las cuatro columnas de la parte con su nombre nuevo, y las de la hoja al final', () => {
+    expect(encabezadosAlDia(CONGELADOS_HOY, 'Congelados').encabezados).toEqual([
+      'Fecha', 'Movimiento', 'Tienda', 'Sección', 'Cuenta', 'Persona', 'Cómo se atribuyó', 'Parte', 'Asignado', 'Validado',
+      'SKU', 'Unidades Odoo', 'SKU de la parte', 'Unidades Odoo de la parte', 'Registrado el', 'Tipo', 'Origen en Odoo',
+      'Unidades hoja', 'Unidades hoja de la parte',
+    ]);
+  });
+
+  it('Resumen diario: el área, los ritmos con SKU, y al final las unidades de la hoja, las no validadas y la clave', () => {
+    expect(encabezadosAlDia(RESUMEN_HOY, 'Resumen diario').encabezados).toEqual([
+      'Fecha', 'Persona', 'Área', 'Cuenta', 'Movimientos', 'SKU', 'Unidades Odoo', 'Horas reales', 'SKU / h',
+      'Seg / SKU', 'Unidades Odoo / h', 'Cómo se atribuyó', 'Registrado el',
+      'Unidades hoja', 'Unidades hoja / h', 'No validadas a tiempo', 'Clave',
+    ]);
+  });
+
+  it('la segunda vez no cambia nada: no se reescribe la fila 1 cada noche', () => {
+    const una = encabezadosAlDia(SECO_HOY, 'Seco').encabezados;
+    expect(encabezadosAlDia(una, 'Seco')).toEqual({ encabezados: una, cambio: false });
+  });
+
+  it('una pestaña nueva nace con todas sus columnas', () => {
+    expect(encabezadosAlDia([], 'Control')).toEqual({ encabezados: [...COLUMNAS['Control']], cambio: true });
+  });
+
+  it('si alguien ya escribió el nombre nuevo, el viejo se deja: dos columnas iguales no se sabrían escribir', () => {
+    expect(encabezadosAlDia(['Fecha', 'Productos', 'SKU'], 'Seco').encabezados.slice(0, 3)).toEqual(['Fecha', 'Productos', 'SKU']);
+  });
+});
+
+describe('claveDePersona', () => {
+  it('sin tildes, mayúsculas, espacios de más ni «(Apoyo)»', () => {
+    expect(['Josué Suazo', 'Josue Suazo', '  JOSUÉ  suazo (Apoyo) '].map(claveDePersona)).toEqual(['josue suazo', 'josue suazo', 'josue suazo']);
+  });
+});
+
+// Las dos tandas reales de diciembre de la lista del mockup.
+const tandaPickers2: TandaNoValidada = {
+  tanda: 'BATCH/DT/76712', cuentas: ['Pickers 2'], personas: ['Pickers 2'], especialidad: 'seco', tiendas: [],
+  asignada: '2026-12-14T16:42:00.000Z', validada: '2026-12-15T12:21:00.000Z', minutos: 1179, cruzaDia: true, sku: 8, unidades: 96,
+};
+
+describe('filasDeNoValidadas', () => {
+  it('una fila por tanda, con la fecha en que se validó y las dos horas de Chile', () => {
+    expect(filasDeNoValidadas([tandaPickers2], '2026-12-15', CUANDO)).toEqual([{
+      'Fecha': '2026-12-15', 'Tanda': 'BATCH/DT/76712', 'Persona': 'Pickers 2', 'Cuenta': 'Pickers 2', 'Área': 'Seco',
+      'Tienda': '', 'Asignada': '2026-12-14 13:42', 'Validada': '2026-12-15 09:21', 'Horas abierta': 19.65,
+      'De un día a otro': 'Sí', 'SKU': 8, 'Unidades Odoo': 96, 'Registrado el': CUANDO,
+    }]);
+  });
+});
+
+describe('filaDeControl', () => {
+  const seguros = [
+    pedido({ pedido: 'A', origen: 'Abastecimiento Comida 42ANP', via: 'registro', persona: 'Marcela Ulloa' }),
+    pedido({ pedido: 'B', origen: 'Abastecimiento Aseo 42ANP', via: 'anotado', persona: 'Marcela Ulloa' }),
+  ];
+  const base = { total: 2, noValidadas: 0, nombresBono: ['Marcela Ulloa'], cierre: false };
+
+  it('un día limpio: todo seguro, nada que revisar; «Abierto» mientras se sigue copiando', () => {
+    const c = filaDeControl('2026-12-24', CUANDO, { ...base, pedidos: seguros });
+    expect(c).toEqual({
+      'Fecha': '2026-12-24', 'Copiado': CUANDO, 'Mov. en Odoo': 2, 'En el respaldo': 2, 'Persona segura': '100%',
+      'Repartidos': 0, 'Por dueño': 0, 'Cuenta con 2 personas': 0, 'Fuera de la hoja del bono': 0,
+      'No validadas a tiempo': 0, 'Estado': 'Abierto', 'Detalle': '',
+    });
+    expect(filaDeControl('2026-12-24', CUANDO, { ...base, pedidos: seguros, cierre: true })['Estado']).toBe('Cerrado');
+  });
+
+  it('lo dudoso se marca «Revisar» y el detalle dice quiénes', () => {
+    // Como el 17/12: Congelados repartido en una cuenta con dos personas y otro movimiento al dueño.
+    const c = filaDeControl('2026-12-17', CUANDO, { ...base, total: 3, cierre: true, pedidos: [
+      pedido({ pedido: 'C', origen: 'Abastecimiento Congelados 42ANP', cuenta: 'Mario Patiño', persona: 'Joe Idrovo', peso: 0.5, via: 'repartido' }),
+      pedido({ pedido: 'C', origen: 'Abastecimiento Congelados 42ANP', cuenta: 'Mario Patiño', persona: 'Haisemberg Garmendia', peso: 0.5, via: 'repartido' }),
+      pedido({ pedido: 'D', origen: 'Abastecimiento Comida 42ANP', via: 'cuenta', persona: 'Marcela Ulloa' }),
+    ] });
+    expect([c['Persona segura'], c['Repartidos'], c['Por dueño'], c['Cuenta con 2 personas'], c['Estado']])
+      .toEqual(['0%', 1, 1, 1, 'Revisar']);
+    expect(c['Detalle']).toBe('Por dueño: 1 movimiento · Cuenta con 2 personas: Mario Patiño (Haisemberg Garmendia, Joe Idrovo) · '
+      + 'Fuera de la hoja del bono: Haisemberg Garmendia, Joe Idrovo');
+  });
+
+  it('compara con el nombre de olas, no con el de la app (15 de 30 difieren)', () => {
+    const p = [pedido({ pedido: 'E', origen: 'Abastecimiento Hogar 01TPS', persona: 'Cristóbal Labra', via: 'registro' })];
+    const sin = filaDeControl('2026-12-24', CUANDO, { ...base, pedidos: p, nombresBono: ['Cristobal Labra Soto'] });
+    const con = filaDeControl('2026-12-24', CUANDO, { ...base, pedidos: p, nombresBono: ['Cristobal Labra Soto'],
+                                                     nombreOlas: () => 'Cristobal Labra Soto' });
+    expect([sin['Fuera de la hoja del bono'], con['Fuera de la hoja del bono']]).toEqual([1, 0]);
+  });
+
+  it('los apoyos no van en el bono: no tener fila no es un aviso', () => {
+    const p = [pedido({ pedido: 'F', origen: 'Abastecimiento Aseo 59EGN', persona: 'Manuel Castillo', apoyo: true })];
+    expect(filaDeControl('2026-12-24', CUANDO, { ...base, pedidos: p })['Fuera de la hoja del bono']).toBe(0);
+  });
+
+  it('sin la hoja del bono dice «·»: no se supo, no es un cero', () => {
+    expect(filaDeControl('2026-12-24', CUANDO, { ...base, pedidos: seguros, nombresBono: null })['Fuera de la hoja del bono']).toBe('·');
+  });
+});
+
+describe('armarRespaldo y juntarPestanas', () => {
+  const dia = (fecha: string) => armarRespaldo(fecha, {
+    pedidos: [pedido({ pedido: `X-${fecha}`, origen: 'Abastecimiento Comida 42ANP' })],
+    porEspecialidad: {}, noValidadasATiempo: [tandaPickers2], total: 1,
+  }, CUANDO, { nombresBono: null, cierre: false });
+
+  it('arma las seis pestañas de un día, con una fila de Control', () => {
+    const r = dia('2026-12-24');
+    expect(Object.keys(r)).toEqual(['Seco', 'Chocolates', 'Congelados', 'Resumen diario', 'No validadas a tiempo', 'Control']);
+    expect([r['Seco'].length, r['No validadas a tiempo'].length, r['Control'].length]).toEqual([1, 1, 1]);
+    expect(r['Control'][0]['No validadas a tiempo']).toBe(1);
+  });
+
+  it('junta varios días pestaña por pestaña, en orden', () => {
+    const j = juntarPestanas([dia('2026-12-24'), dia('2026-12-25')]);
+    expect(j['Seco'].map(f => f['Fecha'])).toEqual(['2026-12-24', '2026-12-25']);
+    expect(j['Control']).toHaveLength(2);
+  });
+});
+
+describe('diasDelCierre', () => {
+  it('hoy y los dos anteriores, del más viejo al más nuevo, cruzando mes y año', () => {
+    expect(diasDelCierre('2026-12-26')).toEqual(['2026-12-24', '2026-12-25', '2026-12-26']);
+    expect(diasDelCierre('2027-01-01')).toEqual(['2026-12-30', '2026-12-31', '2027-01-01']);
+  });
+});
+
+describe('tramosDeLasFechas y tramosPorFecha', () => {
+  // 46378 y 46379 son los seriales de Sheets del 22 y el 23/12/2026.
+  it('borra los tramos de varios días del último al primero, sin que uno corra al otro', () => {
+    const col = ['Fecha', 46377, 46378, 46378, 46379, 46379, 46380];
+    expect(tramosDeLasFechas(col, ['2026-12-22', '2026-12-23'])).toEqual([{ desde: 4, hasta: 6 }, { desde: 2, hasta: 4 }]);
+  });
+
+  it('agrupa las filas que se agregan por día, para pintar cada una con su color', () => {
+    const filas = [{ 'Fecha': '2026-12-24' }, { 'Fecha': '2026-12-24' }, { 'Fecha': '2026-12-25' }];
+    expect(tramosPorFecha(filas)).toEqual([
+      { desde: 0, hasta: 2, fecha: '2026-12-24' }, { desde: 2, hasta: 3, fecha: '2026-12-25' },
+    ]);
   });
 });

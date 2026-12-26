@@ -1538,6 +1538,8 @@ export async function POST(req: NextRequest) {
             pedidos?.push({
               pedido: p.name, cod: op.cod ?? '', seccion: op.seccion ?? null, origen: origin,
               cuenta: base.userName, lineas: base.lines, unidades: base.units,
+              // Para la columna «Unidades hoja» del respaldo, solo si se pidió `conPacks`.
+              ...(typeof base.unitsHoja === 'number' ? { unidadesHoja: base.unitsHoja } : {}),
               asignadoEn: base.asignadoEn,
               validadoEn: typeof base.validadoEn === 'string' ? base.validadoEn : null,
               persona, peso: a.peso, via: a.via,
