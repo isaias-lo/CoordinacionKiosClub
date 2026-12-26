@@ -131,6 +131,8 @@ export interface ParadaMant {
   direccion: string | null;
   lat: number | null;
   lon: number | null;
+  /** Para «Llamar a la tienda», ya listo para `tel:` (ver `telefono.ts`). Null si no hay uno que sirva. */
+  telefono: string | null;
   llegadaEn: string | null;
   trabajos: TrabajoMant[];
 }

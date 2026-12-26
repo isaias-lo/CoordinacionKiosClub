@@ -147,6 +147,8 @@ export interface DatosRutas {
   solicitudes?: SolicitudMant[];
   /** Solo para Mantención: la descripción de cada trabajo, por id de solicitud. */
   descripciones?: Record<string, string>;
+  /** Solo para el técnico: el teléfono de Mantención («☎ Jesús»), o null si no está puesto. */
+  telefonoMantencion?: string | null;
 }
 
 export async function traerRutas(rango: { desde?: string; hasta?: string } = {}): Promise<DatosRutas> {
@@ -218,6 +220,7 @@ export interface DatosEquipo {
   tecnicos: Array<{ id: string; nombre: string; correo: string | null; ultimaRuta: string | null }>;
   asignaciones: Array<{ supervisorId: string; codigoTienda: string }>;
   tiendas: Array<{ codigo: string; nombre: string }>;
+  telefonoMantencion: string | null;
 }
 
 export async function traerEquipo(): Promise<DatosEquipo> {
@@ -230,4 +233,9 @@ export async function asignarTienda(supervisorId: string, codigoTienda: string):
 
 export async function quitarTienda(supervisorId: string, codigoTienda: string): Promise<void> {
   await leer<{ ok: true }>(await fetch('/api/mantencion/equipo', json('DELETE', { supervisorId, codigoTienda })));
+}
+
+/** Guarda el teléfono que ven los técnicos; vacío lo borra. Devuelve cómo quedó guardado. */
+export async function guardarTelefonoMantencion(telefono: string): Promise<string | null> {
+  return (await leer<{ telefonoMantencion: string | null }>(await fetch('/api/mantencion/equipo', json('PATCH', { telefono })))).telefonoMantencion;
 }

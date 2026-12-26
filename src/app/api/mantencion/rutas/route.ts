@@ -39,7 +39,13 @@ export async function GET(request: NextRequest) {
     const ids = [...new Set(rutas.flatMap(r => r.paradas.flatMap(x => x.trabajos.map(t => t.solicitudId))))];
     if (todo) return NextResponse.json({ rutas, desde, hasta, descripciones: await descripcionesDe(sb, ids) });
 
-    return NextResponse.json({ rutas, desde, hasta, solicitudes: await solicitudesCompletas(sb, ids) });
+    // El técnico ve además el teléfono de Mantención («☎ Jesús», tablero 15). Si la lectura falla,
+    // la ruta igual se muestra: sin ese botón, no sin ruta.
+    const { data: config } = await sb.from('mant_config').select('telefono_mantencion').eq('id', 1).maybeSingle();
+    return NextResponse.json({
+      rutas, desde, hasta, solicitudes: await solicitudesCompletas(sb, ids),
+      telefonoMantencion: (config as { telefono_mantencion: string | null } | null)?.telefono_mantencion ?? null,
+    });
   } catch (err) {
     console.error('[mantencion/rutas GET]', err);
     return NextResponse.json({ error: 'No se pudieron cargar las rutas' }, { status: 500 });
