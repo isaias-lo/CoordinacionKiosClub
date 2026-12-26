@@ -2,10 +2,10 @@ import { describe, it, expect } from 'vitest';
 import type { PedidoDeEstadisticas } from '../../picking-types';
 import type { RendimientoPicker } from '../rendimiento';
 import {
-  ARENA, COLUMNAS, NIEBLA, alinear, armarRespaldo, claveDePersona, colorDeFecha, columnasFaltantes, columnasQueFaltan,
+  ARENA, COLUMNAS, NIEBLA, alinear, armarRespaldo, claveDePersona, coloresPorBloque, columnasFaltantes, columnasQueFaltan,
   diasDelCierre, encabezadosAlDia, fechaHoraDeOdoo, filaDeControl, filasDeLaFecha, filasDeMovimientos, filasDeNoValidadas,
   filasDeResumen, filasReemplazadas, juntarPestanas, registradoEl, textoAtribucion, textoRespaldoListo, tipoDeOrigen,
-  tramosDeLasFechas, tramosPorFecha,
+  tramosDeLasFechas,
 } from '../respaldoProductividad';
 import type { TandaNoValidada } from '../noValidadasATiempo';
 
@@ -194,10 +194,33 @@ describe('filasDeLaFecha', () => {
   });
 });
 
-describe('colorDeFecha', () => {
-  it('alterna Niebla y Arena de un día al siguiente', () => {
-    expect(new Set([colorDeFecha('2026-12-16'), colorDeFecha('2026-12-17')])).toEqual(new Set([NIEBLA, ARENA]));
-    expect(colorDeFecha('2026-12-16')).toBe(colorDeFecha('2026-12-18'));
+describe('coloresPorBloque: cada día registrado toma el color siguiente', () => {
+  // 46373, 46377 y 46378 son los seriales de Sheets del 17, el 21 y el 22/12/2026.
+  it('el 17 y el 21 de Congelados ya no salen iguales aunque falten el 18, 19 y 20', () => {
+    expect(coloresPorBloque(['Fecha', 46373, 46373, 46377, 46377, 46378])).toEqual([
+      { desde: 1, hasta: 3, color: NIEBLA }, { desde: 3, hasta: 5, color: ARENA }, { desde: 5, hasta: 6, color: NIEBLA },
+    ]);
+  });
+
+  it('una fecha escrita como texto es el mismo día que su serial', () => {
+    expect(coloresPorBloque(['Fecha', 46377, '2026-12-21', '21/12/2026', 46378])).toEqual([
+      { desde: 1, hasta: 4, color: NIEBLA }, { desde: 4, hasta: 5, color: ARENA },
+    ]);
+  });
+
+  it('una fila sin fecha no se pinta ni cambia el color que sigue', () => {
+    expect(coloresPorBloque(['Fecha', 46377, '', 46378, null, 46379])).toEqual([
+      { desde: 1, hasta: 2, color: NIEBLA }, { desde: 3, hasta: 4, color: ARENA }, { desde: 5, hasta: 6, color: NIEBLA },
+    ]);
+  });
+
+  it('el mismo día en dos lugares son dos bloques, cada uno con su turno', () => {
+    expect(coloresPorBloque(['Fecha', 46377, 46378, 46377]).map(b => b.color)).toEqual([NIEBLA, ARENA, NIEBLA]);
+  });
+
+  it('el encabezado no se pinta, y sin filas no hay nada que pintar', () => {
+    expect(coloresPorBloque(['Fecha'])).toEqual([]);
+    expect(coloresPorBloque([])).toEqual([]);
   });
 });
 
@@ -376,17 +399,10 @@ describe('diasDelCierre', () => {
   });
 });
 
-describe('tramosDeLasFechas y tramosPorFecha', () => {
+describe('tramosDeLasFechas', () => {
   // 46378 y 46379 son los seriales de Sheets del 22 y el 23/12/2026.
   it('borra los tramos de varios días del último al primero, sin que uno corra al otro', () => {
     const col = ['Fecha', 46377, 46378, 46378, 46379, 46379, 46380];
     expect(tramosDeLasFechas(col, ['2026-12-22', '2026-12-23'])).toEqual([{ desde: 4, hasta: 6 }, { desde: 2, hasta: 4 }]);
-  });
-
-  it('agrupa las filas que se agregan por día, para pintar cada una con su color', () => {
-    const filas = [{ 'Fecha': '2026-12-24' }, { 'Fecha': '2026-12-24' }, { 'Fecha': '2026-12-25' }];
-    expect(tramosPorFecha(filas)).toEqual([
-      { desde: 0, hasta: 2, fecha: '2026-12-24' }, { desde: 2, hasta: 3, fecha: '2026-12-25' },
-    ]);
   });
 });

@@ -20,7 +20,8 @@
 //
 // La app escribe por el nombre de la columna, no por su posición (acordado el 21/11): la hoja se
 // puede reordenar. Registrar dos veces el mismo día no duplica: se borran las filas de esa fecha y
-// se escriben de nuevo (`filasDeLaFecha`). Los colores alternan por fecha (`colorDeFecha`).
+// se escriben de nuevo (`filasDeLaFecha`). Los colores alternan por bloque: cada día registrado toma
+// el color siguiente al del día de arriba (`coloresPorBloque`, desde el 26/12/2026).
 //
 // ── LA PLANILLA NUEVA (aprobada el 26/12/2026) ───────────────────────────────────────────────
 //
@@ -481,26 +482,39 @@ export function tramosDeLasFechas(columna: readonly unknown[], fechas: readonly 
   return [...new Set(fechas)].flatMap(f => filasDeLaFecha(columna, f)).sort((a, b) => b.desde - a.desde);
 }
 
-/**
- * Las filas seguidas de una misma fecha, como tramos `[desde, hasta)` dentro de lo que se agrega:
- * cada tramo se pinta con el color de su día.
- */
-export function tramosPorFecha(filas: readonly FilaRespaldo[]): Array<{ desde: number; hasta: number; fecha: string }> {
-  const out: Array<{ desde: number; hasta: number; fecha: string }> = [];
-  filas.forEach((f, i) => {
-    const fecha = String(f['Fecha'] ?? '');
-    const ultimo = out[out.length - 1];
-    if (ultimo && ultimo.fecha === fecha && ultimo.hasta === i) ultimo.hasta = i + 1;
-    else out.push({ desde: i, hasta: i + 1, fecha });
-  });
-  return out;
-}
-
-/** Los dos colores aprobados el 22/11, alternados por fecha: Niebla los días pares, Arena los impares. */
+/** Los dos colores aprobados el 22/11. */
 export const NIEBLA = '#EAF1F8';
 export const ARENA = '#F7F1E6';
-export function colorDeFecha(fecha: string): string {
-  return serialDeFecha(fecha) % 2 === 0 ? NIEBLA : ARENA;
+
+/** El día de una celda de «Fecha» leída sin formato, como serial de Sheets; `null` si no es una fecha. */
+function serialDeCelda(v: unknown): number | null {
+  if (typeof v === 'number') return Number.isFinite(v) && v > 0 ? Math.floor(v) : null;
+  if (typeof v !== 'string') return null;
+  const iso = isoDeTexto(v);
+  return /^\d{4}-\d{2}-\d{2}$/.test(iso) ? serialDeFecha(iso) : null;
+}
+
+/**
+ * Los colores de una pestaña, POR BLOQUE: cada día registrado toma el color siguiente al del día de
+ * arriba, Niebla el primero (decisión del coordinador, 26/12/2026). Hasta entonces iban por fecha
+ * —Niebla los días pares, Arena los impares— y una pestaña a la que le faltaban días dejaba dos días
+ * seguidos del mismo color: Congelados no tiene el 18, 19 ni 20/12, y el 17 y el 21 salían los dos en
+ * Arena.
+ *
+ * `columna` es la columna «Fecha» entera, leída SIN formato y ya ordenada (0 es el encabezado, que no
+ * se pinta). Una fila sin fecha no se pinta ni cambia el color que sigue. Devuelve tramos
+ * `[desde, hasta)` de índices de fila.
+ */
+export function coloresPorBloque(columna: readonly unknown[]): Array<{ desde: number; hasta: number; color: string }> {
+  const bloques: Array<{ desde: number; hasta: number; dia: number }> = [];
+  for (let i = 1; i < columna.length; i++) {
+    const dia = serialDeCelda(columna[i]);
+    if (dia === null) continue;
+    const ultimo = bloques[bloques.length - 1];
+    if (ultimo && ultimo.dia === dia && ultimo.hasta === i) ultimo.hasta = i + 1;
+    else bloques.push({ desde: i, hasta: i + 1, dia });
+  }
+  return bloques.map((b, k) => ({ desde: b.desde, hasta: b.hasta, color: k % 2 === 0 ? NIEBLA : ARENA }));
 }
 
 /** Lo que devuelve `/api/respaldo-productividad` por pestaña. */
