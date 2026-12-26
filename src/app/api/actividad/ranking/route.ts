@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { supabaseServer, hayServiceRole } from '@/lib/supabaseServer';
+import { hayServiceRole } from '@/lib/supabaseServer';
 import { verifyAuth } from '@/lib/apiAuth';
-import { fechaChile, limitesDiaChile } from '@/lib/fechaChile';
+import { fechaChile } from '@/lib/fechaChile';
+import { INICIO_DATOS, leerDatosBono } from '@/lib/rankingBonoDatos';
+import { CLAVE_SHEET_BONO, CLAVE_SHEET_BONO_ULTIMA, correoDeServicioGoogle } from '@/lib/rankingBonoSheet';
 import {
-  CLAVE_PARTICIPANTES, analizarBono, finDeMes, historicoMensual, mesesEntre, parseParticipantes, rangoDePeriodo, rankingDe,
+  analizarBono, finDeMes, historicoMensual, rangoDePeriodo, rankingDe,
   type FilaBono, type Periodo, type RegistroBono,
 } from '@/features/despacho/actividad/utils/rankingBono';
 
@@ -14,38 +16,7 @@ import {
 // PostgREST corta en ~1000 sin avisar (hay que paginar), y el navegador no tiene por qué bajar
 // todo eso para mostrar tres tarjetas.
 
-/**
- * Primer día en el proyecto vivo: empieza el 29/09 (ver CLAUDE.md; lo anterior está en el proyecto
- * viejo y no se trae). Desde ese día todas las filas tienen actor y slot (medido el 10 dic).
- * Septiembre queda como un mes de DOS días: la pantalla lo dice (`inicioDatos`), para que no se
- * lea como un mes flojo. Isaias pidió mostrarlo igual (10 dic).
- */
-const INICIO_DATOS = '2026-09-29';
-const ACCIONES = ['registrar_item', 'eliminar_item', 'revertir', 'unificar', 'sumar'];
-const PAGINA = 1000;
 const PERIODOS = new Set<Periodo>(['hoy', 'semana', 'mes']);
-
-async function leerMes(mes: string): Promise<FilaBono[]> {
-  const sb = supabaseServer();
-  const desde = limitesDiaChile(`${mes}-01`).desde;
-  const hasta = limitesDiaChile(finDeMes(mes)).hasta;
-  const filas: FilaBono[] = [];
-  for (let off = 0; ; off += PAGINA) {
-    const { data, error } = await sb
-      .from('actividad_bodega')
-      .select('id, created_at, actor_id, actor_name, accion, fuente, tienda_cod, tienda_nombre, mensaje, detalle')
-      .in('accion', ACCIONES)
-      .gte('created_at', desde)
-      .lt('created_at', hasta)
-      .order('id', { ascending: true })   // orden estable: sin él una página repite o salta filas
-      .range(off, off + PAGINA - 1);
-    if (error) throw new Error(error.message);
-    const pagina = (data ?? []) as FilaBono[];
-    filas.push(...pagina);
-    if (pagina.length < PAGINA) break;
-  }
-  return filas;
-}
 
 export async function GET(request: NextRequest) {
   if (!await verifyAuth(request)) return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
@@ -64,17 +35,12 @@ export async function GET(request: NextRequest) {
   const limit = Math.min(1000, Math.max(1, Number(sp.get('limit')) || 200));
   const offset = Math.max(0, Number(sp.get('offset')) || 0);
 
-  const meses = mesesEntre(INICIO_DATOS, hoy);
   let filas: FilaBono[];
   let participantes: string[] | null;
+  let meses: string[];
+  let config: Record<string, string>;
   try {
-    // Un mes por consulta, en paralelo: cada uno se pagina solo, y el total no crece en serie.
-    const [porMes, cfg] = await Promise.all([
-      Promise.all(meses.map(leerMes)),
-      supabaseServer().from('config_despacho').select('valor').eq('clave', CLAVE_PARTICIPANTES).maybeSingle(),
-    ]);
-    filas = porMes.flat();
-    participantes = parseParticipantes((cfg.data as { valor?: string } | null)?.valor ?? null);
+    ({ filas, participantes, meses, config } = await leerDatosBono([CLAVE_SHEET_BONO, CLAVE_SHEET_BONO_ULTIMA]));
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 });
   }
@@ -111,6 +77,13 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     hoy, mes, meses, esMesActual, periodo, rango, inicioDatos: INICIO_DATOS,
     participantes, candidatos, resumen,
+    // La copia a Google Sheets: qué planilla, cuándo se copió por última vez, y a qué cuenta hay que
+    // compartírsela como Editor para que la app pueda escribir.
+    planilla: {
+      id: config[CLAVE_SHEET_BONO] || null,
+      ultima: config[CLAVE_SHEET_BONO_ULTIMA] || null,
+      correoServicio: correoDeServicioGoogle(),
+    },
     historico: historicoMensual(unidades, meses, participantes, nombres),
     registros: lista.slice(offset, offset + limit),
     totalRegistros: lista.length,
