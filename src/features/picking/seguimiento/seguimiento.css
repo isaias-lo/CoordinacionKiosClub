@@ -156,3 +156,14 @@
 .pk-tabla tr.pk-sin-puesto td{color:#8A94A6}
 .pk-tabla tr.pk-sin-puesto td b{color:#6B7280}
 .pk-vara{font-size:12px;color:#6B7280;margin:8px 12px 2px}
+
+/* ── No validadas a tiempo (mockup aprobado el 26/12/2026) ───────────────────────────────────── */
+/* En rojo y no en ámbar: es una tanda que alguien dejó abierta más de 7 h, no otra forma de contar.
+   El chip va en la fila de la persona; la lista, debajo de la tabla, con las dos fechas. */
+.pk-seguimiento .pk-novalidada{display:inline-block;font-size:10px;font-weight:700;padding:1px 7px;border-radius:999px;
+  background:#FCE9E7;color:#A3271A;border:1px solid #EFB4AB;margin-left:6px;vertical-align:middle;white-space:nowrap}
+.pk-novalidadas{margin-top:14px;padding:12px 0 6px}
+.pk-novalidadas>.pk-ttl,.pk-novalidadas>.pk-sub{display:block;padding:0 14px}
+.pk-novalidadas>.pk-sub{margin:4px 0 10px;max-width:90ch}
+.pk-nv-scroll{overflow-x:auto}
+.pk-novalidadas .pk-tabla td.pk-nv-fecha{font-family:'IBM Plex Mono',monospace;font-size:12px;white-space:nowrap}

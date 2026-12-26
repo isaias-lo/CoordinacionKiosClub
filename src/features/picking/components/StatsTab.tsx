@@ -3,6 +3,7 @@
 import { useState, useMemo, useCallback, useRef } from 'react';
 import { RotateCcw, Printer, BarChart3 } from 'lucide-react';
 import type { PedidoDeEstadisticas, PickerStatRow, StatsCache } from '../picking-types';
+import type { TandaNoValidada } from '../seguimiento/noValidadasATiempo';
 import { periodoAnterior, previoVigente } from '../seguimiento/tendencia';
 import { STATS_CACHE_KEY } from '../picking-types';
 import { rangoDe, diaLocal } from '../seguimiento/estadisticas';
@@ -129,7 +130,9 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
         stats?: PickerStatRow[]; error?: string; sinMedir?: number; truncado?: boolean;
         unidadesDudosas?: boolean; porEspecialidad?: Record<string, PickerStatRow[]>;
         /** `false` = la hoja de olas no respondió y los nombres son los dueños actuales. */
-        registroOlas?: boolean };
+        registroOlas?: boolean;
+        /** Las tandas abiertas más de 7 h (#935): la lista «No validadas a tiempo». */
+        noValidadasATiempo?: TandaNoValidada[] };
       if (!res.ok || data.error) throw new Error(data.error ?? 'Error Odoo');
       // Si el período anterior falla, la pantalla sigue andando SIN tendencia. Es un dato de
       // contexto: que falte no puede dejar sin ver los números del período que se pidió.
@@ -140,7 +143,7 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
         rowsPrevio: dPrevio?.stats ?? undefined, previoDesde: previo.desde, previoHasta: previo.hasta,
         sinMedir: data.sinMedir, truncado: data.truncado, unidadesDudosas: data.unidadesDudosas,
         porEspecialidad: data.porEspecialidad, porEspecialidadPrevio: dPrevio?.porEspecialidad ?? undefined,
-        registroOlas: data.registroOlas };
+        registroOlas: data.registroOlas, noValidadasATiempo: data.noValidadasATiempo };
       setCache(newCache);
       // Números nuevos: el desglose guardado ya no es el de esta tabla.
       pedidosRef.current = null;
@@ -321,6 +324,7 @@ footer{margin-top:10px;font-size:10px;color:#999;text-align:right}
         cargando={loading} hayDatos={!!cache} actualizado={cachedAt} error={error} sinMedir={cache?.sinMedir ?? 0}
         truncado={cache?.truncado} unidadesDudosas={cache?.unidadesDudosas}
         registroOlas={cache?.registroOlas}
+        noValidadas={cache?.noValidadasATiempo}
         fueraDeLista={reparto}
         sinOdoo={hasOdoo ? null : avisoOdoo(motivoOdoo(odooDesactivado), 'no se pueden cargar las estadísticas')} />
     );

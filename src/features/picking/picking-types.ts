@@ -1,5 +1,6 @@
 // Solo tipo: se borra al compilar, así que no arma un ciclo con `atribucion.ts` → `picking-utils.ts`.
 import type { Via } from './seguimiento/atribucion';
+import type { TandaNoValidada } from './seguimiento/noValidadasATiempo';
 
 export interface PickingOperation {
   id: number; name: string; origin: string; partner: string;
@@ -174,6 +175,9 @@ export interface StatsCache {
   /** Si la hoja de olas respondió. `false` = los nombres son los dueños ACTUALES de cada cuenta y
    *  no los del registro; la pantalla lo avisa. Ausente en los cache anteriores: no se avisa. */
   registroOlas?: boolean;
+  /** Las tandas abiertas más de 7 h del período (#935), para la lista «No validadas a tiempo».
+   *  Ausente en los cache anteriores al 26/12/2026: no se muestra la lista hasta «Actualizar». */
+  noValidadasATiempo?: TandaNoValidada[];
 }
 
 export type PickerType = 'P' | 'C' | 'B' | 'CH' | 'CC' | 'CN';
