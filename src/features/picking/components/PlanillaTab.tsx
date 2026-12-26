@@ -65,7 +65,10 @@ import { CuadroQuienAudito, type PedidoAuditor } from './CuadroQuienAudito';
 import { auditaronEnElDia, celdasDeLaCuenta, conAuditoresCorregidos, type CorreccionAuditor }
   from '../planilla/correccionAuditor';
 import { PRIMER_DIA_DEL_BOTON } from '../planilla/registroAuditoria';
-import { resolvedorDeDuenos, type CambioDueno } from '../ajustes/duenosPorSeccion';
+import { resolvedorDeDuenos, seccionDeLado, type CambioDueno } from '../ajustes/duenosPorSeccion';
+import { alertasDePicking, type AlertasDePicking } from '../planilla/alertasDePicking';
+import { NOMBRE_ESPECIALIDAD, type Especialidad } from '../seguimiento/especialidad';
+import { fmtHoraChile } from '@/lib/fechaChile';
 
 export interface PlanillaTabProps {
   /** Los códigos de las tiendas del día, en el orden del calendario. */
@@ -377,6 +380,21 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
     const r = resolvedorDeDuenos(historialDuenos, nombres);
     return (cuenta: string, dia: string) => r(cuenta, 'seco', dia).persona;
   }, [historialDuenos, nombres]);
+
+  // Las dos alertas de hoy (decididas el 24/12/2026, aprobadas el 26/12): una tanda abierta más de
+  // 2 h 30 y una cuenta sin tanda más de 15 minutos. Salen de los CRUDOS y no de `movimientos`: la
+  // Planilla dibuja solo Seco y la alerta es de las tres áreas. Ver `planilla/alertasDePicking.ts`.
+  const alertas = useMemo(
+    () => (esHoy && ahora && crudos ? alertasDePicking(crudos, ahora) : null),
+    [esHoy, ahora, crudos]);
+  // Quién tiene esa cuenta en el área de la alerta, con su «vale desde»: «Josué Suazo (Pickers 8)».
+  const quienEnAlerta = useMemo(() => {
+    const r = resolvedorDeDuenos(historialDuenos, nombres);
+    return (cuenta: string, esp: Especialidad) => {
+      const persona = r(cuenta, seccionDeLado(esp === 'congelados'), fecha).persona;
+      return persona && persona.toLowerCase() !== cuenta.toLowerCase() ? `${persona} (${cuenta})` : cuenta;
+    };
+  }, [historialDuenos, nombres, fecha]);
 
   // Lo de Odoo con las correcciones de la Planilla, todavía sin el nombre de Picking.
   const movimientosBase: MovimientoPlanilla[] = useMemo(() => {
@@ -987,6 +1005,7 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
             style={{ ...BTN_SEC, borderColor: '#8A4A06', color: '#8A4A06' }}>Volver a hoy</button>
         </div>
       )}
+      {alertas && <AlertasDeTandas alertas={alertas} quien={quienEnAlerta} />}
       <BarraAvance a={avance} onReporte={() => setVerReporte(true)} />
       <BarraEstados porEstado={porEstado} estados={estados} onAlternar={alternarEstado} auditorias={deAuditorias} />
 
@@ -1183,6 +1202,66 @@ const OPCION_CHOCOLATES = { ...OPCION_IMPRIMIR, border: '1px solid #FCD34D', bac
 const OPCION_APAGADA = { opacity: 0.55, cursor: 'default' } as const;
 const TITULO_OPCION = { fontSize: 13.5, fontWeight: 700 } as const;
 const TEXTO_OPCION = { fontSize: 12, color: '#475569', lineHeight: 1.4, fontWeight: 400 } as const;
+
+/** Cuántas alertas se nombran por franja antes de resumir: diez ya es más de lo que se lee de un vistazo. */
+const ALERTAS_A_LA_VISTA = 10;
+
+const FRANJA_ROJA = {
+  margin: '0 0 10px', border: '1.5px solid #A3271A', background: '#FCE9E7', color: '#7F1D1D',
+  borderRadius: 10, padding: '9px 13px', display: 'flex', flexWrap: 'wrap' as const,
+  alignItems: 'baseline', gap: '6px 16px', fontSize: 13.5,
+};
+
+/**
+ * Las dos alertas de hoy, en rojo y arriba de la barra de avance: una tanda abierta más de 2 h 30
+ * y una cuenta sin tanda más de 15 minutos. Es el mockup aprobado el 26/12/2026: cada tanda dice
+ * sus SKU y cuánto lleva, y cada cuenta sin tanda dice su última tienda y a qué hora validó. Un
+ * hueco que puede ser la colación lleva «¿colación?» en gris, para no leerlo como tiempo perdido.
+ * Ver `planilla/alertasDePicking.ts`.
+ */
+function AlertasDeTandas({ alertas, quien }: {
+  alertas: AlertasDePicking;
+  quien: (cuenta: string, esp: Especialidad) => string;
+}) {
+  const { tandasLargas, sinTanda } = alertas;
+  const resto = (n: number) => n > ALERTAS_A_LA_VISTA ? <span>y {n - ALERTAS_A_LA_VISTA} más</span> : null;
+  return (
+    <>
+      {tandasLargas.length > 0 && (
+        <div role="region" aria-label="Tandas abiertas hace más de 2 h 30" style={FRANJA_ROJA}>
+          <b style={{ color: '#A3271A' }}>
+            {tandasLargas.length === 1 ? 'Una tanda abierta' : `${tandasLargas.length} tandas abiertas`} hace más de 2 h 30
+          </b>
+          {tandasLargas.slice(0, ALERTAS_A_LA_VISTA).map(t => (
+            <span key={t.tanda} title={t.tanda}>
+              <b>{quien(t.cuentas[0] ?? '', t.especialidad)}</b>
+              {t.tiendas.length > 0 && <> en {t.tiendas.join(', ')}</>} ({NOMBRE_ESPECIALIDAD[t.especialidad]})
+              {' · '}{t.sku.toLocaleString('es-CL')} SKU · hace {formatearDuracion(t.minutos)}
+            </span>
+          ))}
+          {resto(tandasLargas.length)}
+        </div>
+      )}
+      {sinTanda.length > 0 && (
+        <div role="region" aria-label="Sin tanda hace más de 15 minutos" style={FRANJA_ROJA}>
+          <b style={{ color: '#A3271A' }}>Sin tanda hace más de 15 min</b>
+          {sinTanda.slice(0, ALERTAS_A_LA_VISTA).map(s => (
+            <span key={s.cuenta}>
+              <b>{quien(s.cuenta, s.especialidad)}</b> hace {formatearDuracion(s.minutos)}
+              {s.colacion
+                ? <span style={{ marginLeft: 6, padding: '0 7px', borderRadius: 999, background: '#E2E8F0',
+                                 color: '#475569', fontWeight: 600, fontSize: 12, whiteSpace: 'nowrap' }}>
+                    ¿colación? desde las {fmtHoraChile(s.validadaEn)}
+                  </span>
+                : <> (última: {s.ultimaTienda || '—'}, validada a las {fmtHoraChile(s.validadaEn)})</>}
+            </span>
+          ))}
+          {resto(sinTanda.length)}
+        </div>
+      )}
+    </>
+  );
+}
 
 /**
  * Cuánto del día ya tiene dueño, y qué falta repartir.

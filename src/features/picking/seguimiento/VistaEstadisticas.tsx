@@ -21,6 +21,8 @@ import { buscadorDeNombres } from './nombreDeCuenta';
 import { desacuerdoConLaPlanilla, explicacionDesacuerdo } from './desacuerdoPlanilla';
 import type { RendimientoPicker } from './rendimiento';
 import { chipsDeAtribucion, ordenarConPuestos, textoOperaciones, type Orden } from './puestosTabla';
+import { filasNoValidadas, textoNoches } from './listaNoValidadas';
+import type { TandaNoValidada } from './noValidadasATiempo';
 
 /** `132.2` a partir de los minutos. Una hora con decimal es como la jefatura lee el tiempo. */
 const textoHoras = (min: number): string =>
@@ -106,6 +108,8 @@ interface Props {
   /** Trae los pedidos del período con a quién se contó cada uno: el desglose que se abre tocando un
    *  nombre. Sin esto el nombre no se puede tocar. Ver `PedidosDePersona`. */
   pedirPedidos?: () => Promise<PedidoDeEstadisticas[]>;
+  /** Las tandas abiertas más de 7 h del período (#935). Sin esto —un cache viejo— no hay lista. */
+  noValidadas?: TandaNoValidada[];
 }
 
 /**
@@ -127,7 +131,7 @@ function useHoy(): Date {
 export function VistaEstadisticas({
   rows: rowsTodas, rowsPrevio, canonicalNames, desde, hasta, onPeriodo, onActualizar, onImprimir, cargando, hayDatos, actualizado, error, sinOdoo,
   sinMedir, truncado, unidadesDudosas, fueraDeLista, onAbrirConfig, porEspecialidad, porEspecialidadPrevio,
-  registroOlas, pedirPedidos,
+  registroOlas, pedirPedidos, noValidadas,
 }: Props) {
   /** Qué especialidad se está mirando. `todas` junta el trabajo de cada persona en una fila.
    *  Abre en Seco desde el 24/12/2026 (decisión del coordinador sobre la revisión de Estadísticas):
@@ -174,6 +178,8 @@ export function VistaEstadisticas({
   // Ordenando por un ritmo, quien tiene pocas operaciones queda abajo y sin puesto; los empates
   // comparten puesto. Ver `puestosTabla.ts`.
   const tabla = useMemo(() => ordenarConPuestos(rows, orden, asc), [rows, orden, asc]);
+  // «No validadas a tiempo» del área que se está mirando, como la tabla. Ver `listaNoValidadas.ts`.
+  const filasNV = useMemo(() => filasNoValidadas(noValidadas ?? [], esp), [noValidadas, esp]);
   const porUnidades = useMemo(() => [...rows].sort((a, b) => b.units - a.units), [rows]);
   const t = useMemo(() => totales(rows), [rows]);
   const max = porUnidades[0]?.units || 1;
@@ -239,6 +245,13 @@ export function VistaEstadisticas({
                       onClick={() => setViendo({ nombre: nombre(r), apoyo: !!r.apoyo })}>{nombre(r)}</button>
             : <b style={{ fontWeight: 600 }}>{nombre(r)}</b>}
           {r.apoyo && <span className="pk-apoyo-tag">APOYO</span>}
+          {/* Tandas que dejó abiertas más de 7 h: sus SKU suman, su tiempo no (#935). El detalle va en
+              la lista «No validadas a tiempo», debajo de la tabla. */}
+          {(r.noValidadasATiempo ?? 0) > 0 && (
+            <span className="pk-novalidada" title="Tandas abiertas más de 7 h: sus SKU y unidades suman, su tiempo no. El detalle está debajo de la tabla.">
+              {r.noValidadasATiempo} {r.noValidadasATiempo === 1 ? 'no validada' : 'no validadas'} a tiempo
+            </span>
+          )}
           {/* La etiqueta de lo que se está mirando va encendida y las otras apagadas: así se lee
               que esta fila es «la parte de congelados de Flores» y no todo Flores. */}
           {(espsDe.get(r.name) ?? []).map(e => (
@@ -552,6 +565,42 @@ export function VistaEstadisticas({
               )}
             </div>
           </div>
+          {/* Mockup aprobado el 26/12/2026: una fila por tanda, con las dos fechas, para ver quién se
+              olvidó de validar y cuántas veces sin que ese tiempo le ensucie la productividad. */}
+          {filasNV.length > 0 && (
+            <section className="pk-card pk-novalidadas" aria-labelledby="pk-nv-titulo">
+              <span className="pk-ttl" id="pk-nv-titulo">No validadas a tiempo · {filasNV.length}</span>
+              <p className="pk-sub">
+                Tandas que quedaron abiertas más de 7 h. Sus SKU y unidades suman el día en que se validaron;
+                su tiempo no cuenta en las horas ni en el ritmo.
+              </p>
+              <div className="pk-nv-scroll">
+                <table className="pk-tabla" aria-label="Tandas no validadas a tiempo">
+                  <thead>
+                    <tr>
+                      <th>PERSONA</th><th>CUENTA</th><th>ÁREA</th><th>TIENDA</th><th>ASIGNADA</th>
+                      <th>VALIDADA</th><th className="r">ABIERTA</th><th>DE UN DÍA A OTRO</th><th className="r">SKU</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filasNV.map(f => (
+                      <tr key={f.tanda}>
+                        <td title={f.tanda}>{f.persona}</td>
+                        <td>{f.cuenta}</td>
+                        <td>{f.area}</td>
+                        <td>{f.tienda}</td>
+                        <td className="pk-nv-fecha">{f.asignada}</td>
+                        <td className="pk-nv-fecha">{f.validada}</td>
+                        <td className="pk-n">{f.abierta}</td>
+                        <td>{f.noches > 0 ? <span className="pk-novalidada">{textoNoches(f.noches)}</span> : textoNoches(0)}</td>
+                        <td className="pk-n">{miles(f.sku)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
           </>
         )}
       </div>
