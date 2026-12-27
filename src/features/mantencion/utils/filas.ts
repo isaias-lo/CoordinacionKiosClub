@@ -9,6 +9,7 @@ import {
   type ComentarioMant, type EstadoSolicitud, type FotoMant, type SolicitudMant, type Urgencia,
   type TipoComentario, type Origen, type MotivoEspera, type PiezaMant,
 } from '../tipos';
+import type { VisitaMant } from './visitaTienda';
 
 export interface FilaSolicitud {
   id: string;
@@ -88,6 +89,8 @@ export function solicitudDeFila(
     nombreTienda?: string; fotos?: FotoMant[]; comentarios?: ComentarioMant[]; piezas?: PiezaMant[];
     /** Sale de la bitácora, no de la fila: ver `editadasDe` en lib/mantencionCarga.ts. */
     editadaEn?: string | null;
+    /** Sale de las rutas: ver `visitasDe` en lib/mantencionCarga.ts. */
+    visita?: VisitaMant | null;
   } = {},
 ): SolicitudMant {
   const motivo = de<MotivoEspera>(MOTIVOS_ESPERA, f.espera_motivo);
@@ -109,6 +112,7 @@ export function solicitudDeFila(
     creadaPorNombre: f.creada_por_nombre ?? null,
     creadaEn: f.created_at,
     editadaEn: extra.editadaEn ?? null,
+    visita: extra.visita ?? null,
     retiradaEn: f.retirada_en ?? null,
     fotos: extra.fotos ?? [],
     comentarios: extra.comentarios ?? [],

@@ -13,15 +13,16 @@ import {
 import { haceCuanto, preguntasSinResponder } from '../utils/conversacion';
 import { tituloDeSolicitud } from '../utils/formulario';
 import { contar } from '../utils/plural';
+import { fechaChile } from '@/lib/fechaChile';
 import {
-  cuandoCorto, estadoDelPedido, filasDeTiendas, pedidosDeLaTienda, seCorrigeORetira,
+  filasDeTiendas, lineaDeCerrado, pedidosDeLaTienda, seCorrigeORetira,
 } from '../utils/pedidoTienda';
 import type { ComentarioMant, SolicitudMant } from '../tipos';
 import { Aviso, Insignia, Tarjeta } from '../ui';
 import { BotonComoFunciona, CuadroAyuda, useAyuda } from '../Ayuda';
 import { ListaTiendas } from './ListaTiendas';
 import { Responder } from './Responder';
-import { TarjetaPedido } from './TarjetaPedido';
+import { FotoDespues, TarjetaPedido } from './TarjetaPedido';
 
 /** Cuántos cerrados se ven antes de «Ver todos». */
 const CERRADOS_A_LA_VISTA = 5;
@@ -163,7 +164,7 @@ export function MisSolicitudes() {
   );
 
   const cargando = solicitudes === null && !errorLista;
-  const accionAyuda = ayuda.abierta === false ? <BotonComoFunciona onClick={ayuda.abrir} /> : undefined;
+  const accionAyuda = ayuda.abierta === false ? <BotonComoFunciona onClick={ayuda.abrir} compacto /> : undefined;
 
   // ── La lista de tiendas ──
   if (!elegida) {
@@ -203,6 +204,7 @@ export function MisSolicitudes() {
   const nAbiertos = abiertos.length + colaDeEsta.length;
   const hayRecibidos = !soloLectura && abiertos.some(seCorrigeORetira);
   const cerradosVisibles = verCerrados ? cerrados : cerrados.slice(0, CERRADOS_A_LA_VISTA);
+  const hoy = fechaChile();
 
   return (
     <div className="h-full overflow-y-auto" style={{ background: 'var(--color-bg)' }}>
@@ -255,18 +257,19 @@ export function MisSolicitudes() {
           <section aria-labelledby="cerrados" className="space-y-2">
             <h2 id="cerrados" className="text-base font-bold">Cerrados</h2>
             <ul className="space-y-2">
-              {cerradosVisibles.map(s => {
-                const e = estadoDelPedido(s);
-                return (
-                  <li key={s.id} className="rounded-xl px-4 py-3"
-                    style={{ background: 'var(--color-card)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}>
-                    <p className="font-semibold">{tituloDeSolicitud(s.descripcion)}</p>
-                    <p className="text-sm" style={{ color: 'var(--color-text-sub)' }}>
-                      {s.retiradaEn ? `${e.texto} ${cuandoCorto(s.retiradaEn)}` : e.texto} · pedido {haceCuanto(s.creadaEn)}
-                    </p>
-                  </li>
-                );
-              })}
+              {cerradosVisibles.map(s => (
+                <li key={s.id} className="rounded-xl px-4 py-3"
+                  style={{
+                    background: 'var(--color-card)', border: '1px solid var(--color-border)', color: 'var(--color-text)',
+                    borderLeft: `6px solid ${s.estado === 'cerrada' && !s.retiradaEn ? 'var(--est-ok)' : 'var(--color-border)'}`,
+                  }}>
+                  <p className="font-semibold">{tituloDeSolicitud(s.descripcion)}</p>
+                  <p className="text-sm" style={{ color: 'var(--color-text-sub)' }}>
+                    {lineaDeCerrado(s, hoy)} · pedido {haceCuanto(s.creadaEn)}
+                  </p>
+                  <FotoDespues s={s} />
+                </li>
+              ))}
             </ul>
             {cerrados.length > CERRADOS_A_LA_VISTA && (
               <button type="button" onClick={() => setVerCerrados(v => !v)}

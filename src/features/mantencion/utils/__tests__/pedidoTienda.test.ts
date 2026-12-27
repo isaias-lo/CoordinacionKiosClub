@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
   AccionTiendaSchema, cuandoCorto, efectoDeAccionTienda, estadoDelPedido, filasDeTiendas, filtrarFilas,
-  motivoParaNoTienda, pedidosDeLaTienda, queSigue, quienLoIngreso, seCorrigeORetira, ultimoDeLaTienda,
+  lineaDeCerrado, motivoParaNoTienda, pedidosDeLaTienda, queSigue, quienLoIngreso, seCorrigeORetira, ultimoDeLaTienda,
 } from '../pedidoTienda';
+import type { VisitaMant } from '../visitaTienda';
 import type { ComentarioMant, EstadoSolicitud, SolicitudMant, TiendaMant } from '../../tipos';
 
 let n = 0;
@@ -157,6 +158,76 @@ describe('queSigue', () => {
   it('retirado y unido dicen lo suyo', () => {
     expect(queSigue(sol({ estado: 'descartada', retiradaEn: 'x' }))).toMatch(/^Lo retiraste/);
     expect(queSigue(sol({ estado: 'descartada', duplicadaDe: 'x' }))).toMatch(/unió a otro pedido/);
+  });
+});
+
+describe('queSigue con la visita (tablero 14)', () => {
+  const hoy = '2026-12-27';
+  const visita = (p: Partial<VisitaMant> = {}): VisitaMant => ({
+    fecha: '2026-12-28', tecnicos: ['Pedro Rojas'], llegadaEn: null, resultado: null, resultadoEn: null,
+    resultadoPorNombre: null, cierreEn: null, ...p,
+  });
+
+  it('en ruta: el día y quién viene', () => {
+    expect(queSigue(sol({ estado: 'programada', visita: visita() }), { hoy })).toBe('Vienen mañana · Pedro Rojas.');
+    expect(queSigue(sol({ estado: 'programada', visita: visita({ fecha: '2026-12-30', tecnicos: ['Pedro Rojas', 'Luis Soto'] }) }), { hoy }))
+      .toBe('Vienen el miércoles 30 · Pedro Rojas y Luis Soto.');
+    expect(queSigue(sol({ estado: 'programada', visita: visita({ fecha: hoy, tecnicos: [] }) }), { hoy })).toBe('Vienen hoy.');
+  });
+
+  it('en ruta con el día ya pasado: no promete una visita que no ocurrió', () => {
+    expect(queSigue(sol({ estado: 'programada', visita: visita({ fecha: '2026-12-21' }) }), { hoy }))
+      .toBe('Estaba en la ruta del lunes 21; Mantención lo revisa.');
+  });
+
+  it('en la tienda, con el verbo en singular o plural', () => {
+    expect(queSigue(sol({ estado: 'en_ejecucion', visita: visita() }), { hoy })).toBe('Pedro Rojas está en tu tienda.');
+    expect(queSigue(sol({ estado: 'en_ejecucion', visita: visita({ tecnicos: ['Pedro Rojas', 'Luis Soto'] }) }), { hoy }))
+      .toBe('Pedro Rojas y Luis Soto están en tu tienda.');
+  });
+
+  it('terminado: quién lo marcó', () => {
+    expect(queSigue(sol({ estado: 'por_cerrar', visita: visita({ resultadoPorNombre: 'Luis Soto' }) }), { hoy }))
+      .toBe('Luis Soto terminó; Mantención revisa el trabajo.');
+  });
+
+  it('no se pudo: en qué visita', () => {
+    expect(queSigue(sol({ estado: 'no_resuelta', visita: visita({ fecha: '2026-12-26' }) }), { hoy }))
+      .toBe('No se pudo en la visita de ayer; Mantención lo vuelve a programar.');
+  });
+
+  it('arreglado: el día del cierre, contado en Chile, y quién lo hizo', () => {
+    const v = visita({ fecha: '2026-12-19', resultadoPorNombre: 'Pedro Rojas', resultadoEn: '2026-12-19T15:00:00Z', cierreEn: '2026-12-20T02:00:00Z' });
+    expect(queSigue(sol({ estado: 'cerrada', visita: v }), { hoy })).toBe('Arreglado el 19/12 · lo hizo Pedro Rojas.');
+  });
+
+  it('sin `hoy` o sin visita, lo general de siempre', () => {
+    expect(queSigue(sol({ estado: 'programada', visita: visita() }))).toBe('Está en una ruta de Mantención.');
+    expect(queSigue(sol({ estado: 'cerrada' }), { hoy })).toBe('Mantención lo dio por arreglado.');
+  });
+});
+
+describe('lineaDeCerrado', () => {
+  const hoy = '2026-12-27';
+  const ahora = new Date('2026-12-27T15:00:00Z');
+
+  it('retirado, con la hora', () => {
+    expect(lineaDeCerrado(sol({ estado: 'descartada', retiradaEn: '2026-12-27T14:22:00Z' }), hoy, ahora))
+      .toBe('Retirado por la tienda hoy a las 11:22');
+  });
+
+  it('arreglado con visita: cuándo y quién; sin visita, solo «Arreglado»', () => {
+    const visita: VisitaMant = {
+      fecha: '2026-12-23', tecnicos: ['Pedro Rojas'], llegadaEn: null, resultado: 'listo',
+      resultadoEn: '2026-12-23T15:00:00Z', resultadoPorNombre: null, cierreEn: null,
+    };
+    expect(lineaDeCerrado(sol({ estado: 'cerrada', visita }), hoy, ahora)).toBe('Arreglado el miércoles 23 · lo hizo Pedro Rojas');
+    expect(lineaDeCerrado(sol({ estado: 'cerrada' }), hoy, ahora)).toBe('Arreglado');
+  });
+
+  it('unido y descartado', () => {
+    expect(lineaDeCerrado(sol({ estado: 'descartada', duplicadaDe: 'x' }), hoy, ahora)).toBe('Unido a otro pedido igual');
+    expect(lineaDeCerrado(sol({ estado: 'descartada' }), hoy, ahora)).toBe('Descartado por Mantención');
   });
 });
 

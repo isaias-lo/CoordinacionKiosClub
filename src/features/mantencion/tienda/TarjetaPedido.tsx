@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Lock, Pencil } from 'lucide-react';
+import { fechaChile } from '@/lib/fechaChile';
 import { cambiarPedido, comentar } from '../apiCliente';
 import { haceCuanto, historialParaTienda, type Tono } from '../utils/conversacion';
 import {
@@ -122,11 +123,12 @@ export function TarjetaPedido(
       )}
 
       <p className="mt-1.5 text-sm" style={{ color: tienePregunta ? 'var(--est-aviso)' : 'var(--color-text-sub)' }}>
-        {queSigue(s, { tienePregunta })}
+        {queSigue(s, { tienePregunta, hoy: fechaChile() })}
       </p>
       {ultimo && (
         <p className="mt-1 text-sm"><span className="font-semibold">{ultimo.etiqueta}:</span> {ultimo.texto}</p>
       )}
+      <FotoDespues s={s} />
 
       {error && <p role="alert" className="mt-2 text-sm font-semibold" style={{ color: 'var(--est-error)' }}>{error}</p>}
 
@@ -187,6 +189,22 @@ export function TarjetaPedido(
       </button>
       {verDetalle && <Detalle s={s} />}
     </article>
+  );
+}
+
+/**
+ * La foto del después que sacó el técnico, si la hay (tablero 14: «Así quedó · tocar para ver»). Es
+ * la prueba de que vinieron, y lo que la tienda mira antes de preguntar «¿y lo arreglaron?».
+ */
+export function FotoDespues({ s }: { s: SolicitudMant }) {
+  const foto = s.fotos.filter(f => f.tipo === 'despues' && f.url).at(-1);
+  if (!foto?.url) return null;
+  return (
+    <a href={foto.url} target="_blank" rel="noreferrer" className="mt-2 flex items-center gap-2.5 text-sm">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={foto.url} alt={`Así quedó: ${s.descripcion}`} className="h-12 w-16 shrink-0 rounded-lg object-cover" loading="lazy" />
+      <span><span className="font-semibold">Así quedó</span> · tocar para ver</span>
+    </a>
   );
 }
 

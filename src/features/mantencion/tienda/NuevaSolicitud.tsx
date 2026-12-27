@@ -16,6 +16,7 @@ import { CamposPiezaForm } from '../CamposPieza';
 import { SelectorTienda } from '../SelectorTienda';
 import { aDataUrl, nuevoId } from '../navegador';
 import { haceCuanto } from '../utils/conversacion';
+import { listaDeNombres } from '../utils/visitaTienda';
 import type { SolicitudMant } from '../tipos';
 import { Aviso, BotonPrincipal, Tarjeta, estiloCampo } from '../ui';
 import { BotonComoFunciona, CuadroAyuda, useAyuda } from '../Ayuda';
@@ -52,6 +53,8 @@ export function NuevaSolicitud({ modo = 'tienda' }: { modo?: 'tienda' | 'whatsap
   const [cat, setCat] = useState('');
   const [otraActiva, setOtraActiva] = useState(false);
   const [otra, setOtra] = useState('');
+  // La categoría es opcional: va plegada para que no parezca un paso obligatorio (tablero 14).
+  const [verCategoria, setVerCategoria] = useState(false);
   const [descripcion, setDescripcion] = useState('');
   const [medidas, setMedidas] = useState<CamposPieza>(CAMPOS_PIEZA_VACIOS);
   const [fotos, setFotos] = useState<FotoLocal[]>([]);
@@ -169,75 +172,17 @@ export function NuevaSolicitud({ modo = 'tienda' }: { modo?: 'tienda' | 'whatsap
     // El <main> del AppShell es `overflow-hidden`: cada pantalla trae su propio scroll. Con
     // `min-h-full` el formulario quedaba cortado bajo las medidas y no se podía bajar (03/12/2026).
     <div className="h-full overflow-y-auto" style={{ background: 'var(--color-bg)' }}>
-      <PageHeader className="sticky top-0 z-10" title={porWhatsapp ? 'Ingresar por WhatsApp' : 'Nueva solicitud'} backHref={volver}
-        actions={ayuda.abierta === false ? <BotonComoFunciona onClick={ayuda.abrir} /> : undefined} />
+      <PageHeader className="sticky top-0 z-10" title={porWhatsapp ? 'Ingresar por WhatsApp' : 'Pedir un arreglo'} backHref={volver}
+        actions={ayuda.abierta === false ? <BotonComoFunciona onClick={ayuda.abrir} compacto /> : undefined} />
+      {/* Tablero 14 (aprobado): la foto primero, después qué pasa, y al final la tienda y la
+          categoría, que casi siempre ya están (una tienda, o se llegó desde ella) o son opcionales. */}
       <main className="mx-auto max-w-xl px-4 py-4 space-y-4" style={{ color: 'var(--color-text)' }}>
         {ayuda.abierta && <CuadroAyuda pantalla="nueva" alEntender={ayuda.cerrar} />}
-        <Tarjeta>
-          <SelectorTienda id="mant-tienda" etiqueta="Tienda" tiendas={tiendas} valor={tienda} alElegir={setTienda} />
-        </Tarjeta>
-
-        <Tarjeta className="space-y-2">
-          <p className="font-semibold">
-            Categoría <span className="font-normal text-sm" style={{ color: 'var(--color-text-sub)' }}>(opcional: elige una o escribe la tuya)</span>
-          </p>
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Categoría">
-            {categorias.map(c => {
-              const activa = !otraActiva && cat === c;
-              return (
-                <button key={c} type="button" aria-pressed={activa}
-                  onClick={() => { setOtraActiva(false); setCat(activa ? '' : c); }}
-                  className="min-h-[40px] rounded-full px-3 text-sm font-medium"
-                  style={activa
-                    ? { background: 'var(--color-text)', color: 'var(--color-bg)' }
-                    : { background: 'var(--color-bg-2)', color: 'var(--color-text)', border: '1px solid var(--color-border)' }}>
-                  {c}
-                </button>
-              );
-            })}
-            <button type="button" aria-pressed={otraActiva} onClick={() => setOtraActiva(v => !v)}
-              className="min-h-[40px] rounded-full px-3 text-sm font-medium"
-              style={otraActiva
-                ? { background: 'var(--color-text)', color: 'var(--color-bg)' }
-                : { background: 'var(--color-bg-2)', color: 'var(--color-text)', border: '1px dashed var(--color-border)' }}>
-              Otra categoría
-            </button>
-          </div>
-          {otraActiva && (
-            <>
-              <label htmlFor="mant-otra" className="sr-only">Escribe la categoría</label>
-              <input id="mant-otra" value={otra} onChange={e => setOtra(e.target.value)} maxLength={60}
-                placeholder="Escribe la categoría" className="w-full min-h-[44px] rounded-xl px-3 text-base" style={estiloCampo} />
-            </>
-          )}
-        </Tarjeta>
-
-        {duplicado && (
-          <Aviso tono="aviso">
-            Ya hay una solicitud abierta de {duplicado.categoria} en esta tienda:
-            «{tituloDeSolicitud(duplicado.descripcion, 60)}» ({haceCuanto(duplicado.creadaEn)}). Si es lo mismo,
-            no hace falta crear otra. Si es otra cosa, envíala igual.
-          </Aviso>
-        )}
-
-        {esTaller && <CamposPiezaForm valor={medidas} cambiar={setMedidas} idBase="mant-pieza" />}
-
-        <Tarjeta className="space-y-2">
-          <label htmlFor="mant-desc" className="block font-semibold">¿Qué pasa y dónde?</label>
-          <textarea id="mant-desc" value={descripcion} onChange={e => setDescripcion(e.target.value)} rows={4}
-            maxLength={2000} placeholder="Ej.: la vitrina de lácteos marca 12 °C desde la mañana"
-            className="w-full rounded-xl p-3 text-base" style={estiloCampo} />
-          <p className="text-sm" style={{ color: 'var(--color-text-sub)' }}>
-            {porWhatsapp
-              ? 'Queda a nombre de la tienda y marcada «por WhatsApp». La urgencia la clasificas después, en «Por revisar».'
-              : 'La urgencia la define Mantención. Si es una emergencia, llama o escribe por WhatsApp.'}
-          </p>
-        </Tarjeta>
 
         <Tarjeta className="space-y-3">
           <div className="flex items-baseline justify-between">
-            <p className="font-semibold">Fotos</p>
-            <span className="text-sm" style={{ color: 'var(--color-text-sub)' }}>{fotos.length} de {MAX_FOTOS}</span>
+            <p className="font-semibold">1 · Saca una foto <span className="font-normal text-sm" style={{ color: 'var(--color-text-sub)' }}>(obligatoria)</span></p>
+            {fotos.length > 0 && <span className="text-sm" style={{ color: 'var(--color-text-sub)' }}>{fotos.length} de {MAX_FOTOS}</span>}
           </div>
           {fotos.length > 0 && (
             <div className="grid grid-cols-3 gap-2">
@@ -259,18 +204,20 @@ export function NuevaSolicitud({ modo = 'tienda' }: { modo?: 'tienda' | 'whatsap
             </div>
           )}
           {fotos.length < MAX_FOTOS && (
-            <div className="grid grid-cols-2 gap-2">
+            <div className={fotos.length === 0 ? 'space-y-2' : 'grid grid-cols-2 gap-2'}>
               <input ref={camara} type="file" accept="image/*" capture="environment" className="hidden"
                 aria-hidden="true" tabIndex={-1} onChange={e => void agregarFotos(e.target.files)} />
               <input ref={galeria} type="file" accept="image/*" multiple className="hidden"
                 aria-hidden="true" tabIndex={-1} onChange={e => void agregarFotos(e.target.files)} />
               <button type="button" disabled={procesando} onClick={() => camara.current?.click()}
-                className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl text-sm font-semibold"
-                style={{ background: 'var(--color-bg-2)', color: 'var(--color-text)', border: '1px solid var(--color-border)' }}>
-                <Camera className="h-5 w-5" aria-hidden="true" /> Tomar foto
+                className={`flex w-full items-center justify-center gap-2 rounded-xl font-semibold ${fotos.length === 0 ? 'min-h-[64px] text-base' : 'min-h-[48px] text-sm'}`}
+                style={fotos.length === 0
+                  ? { background: 'var(--color-card)', color: 'var(--color-text)', border: '2px dashed var(--color-text-sub)' }
+                  : { background: 'var(--color-bg-2)', color: 'var(--color-text)', border: '1px solid var(--color-border)' }}>
+                <Camera className="h-5 w-5" aria-hidden="true" /> {fotos.length === 0 ? 'Abrir la cámara' : 'Otra foto'}
               </button>
               <button type="button" disabled={procesando} onClick={() => galeria.current?.click()}
-                className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl text-sm font-semibold"
+                className="flex w-full min-h-[48px] items-center justify-center gap-2 rounded-xl text-sm font-semibold"
                 style={{ background: 'var(--color-bg-2)', color: 'var(--color-text)', border: '1px solid var(--color-border)' }}>
                 <ImagePlus className="h-5 w-5" aria-hidden="true" /> De la galería
               </button>
@@ -279,17 +226,81 @@ export function NuevaSolicitud({ modo = 'tienda' }: { modo?: 'tienda' | 'whatsap
           {procesando && <p className="text-sm" style={{ color: 'var(--color-text-sub)' }}>Preparando la foto…</p>}
         </Tarjeta>
 
+        <Tarjeta className="space-y-2">
+          <label htmlFor="mant-desc" className="block font-semibold">2 · ¿Qué pasa y dónde?</label>
+          <textarea id="mant-desc" value={descripcion} onChange={e => setDescripcion(e.target.value)} rows={4}
+            maxLength={2000} placeholder="Ej.: la vitrina de lácteos marca 12 °C desde la mañana"
+            className="w-full rounded-xl p-3 text-base" style={estiloCampo} />
+          <p className="text-sm" style={{ color: 'var(--color-text-sub)' }}>
+            {porWhatsapp
+              ? 'Queda a nombre de la tienda y marcada «por WhatsApp». La urgencia la clasificas después, en «Por revisar».'
+              : 'La urgencia la decide Mantención. Si es una emergencia, llama o escribe por WhatsApp.'}
+          </p>
+        </Tarjeta>
+
+        <Tarjeta>
+          <SelectorTienda id="mant-tienda" etiqueta="Tienda" tiendas={tiendas} valor={tienda} alElegir={setTienda} />
+        </Tarjeta>
+
+        <Tarjeta className="space-y-2">
+          <button type="button" onClick={() => setVerCategoria(v => !v)} aria-expanded={verCategoria}
+            className="min-h-[40px] text-left font-semibold">
+            {categoria
+              ? <>Categoría: {categoria} <span className="font-normal text-sm underline" style={{ color: 'var(--color-text-sub)' }}>cambiar</span></>
+              : verCategoria ? 'Categoría (opcional) ▴' : '+ Agregar categoría (opcional)'}
+          </button>
+          {verCategoria && (<>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Categoría">
+              {categorias.map(c => {
+                const activa = !otraActiva && cat === c;
+                return (
+                  <button key={c} type="button" aria-pressed={activa}
+                    onClick={() => { setOtraActiva(false); setCat(activa ? '' : c); }}
+                    className="min-h-[40px] rounded-full px-3 text-sm font-medium"
+                    style={activa
+                      ? { background: 'var(--color-text)', color: 'var(--color-bg)' }
+                      : { background: 'var(--color-bg-2)', color: 'var(--color-text)', border: '1px solid var(--color-border)' }}>
+                    {c}
+                  </button>
+                );
+              })}
+              <button type="button" aria-pressed={otraActiva} onClick={() => setOtraActiva(v => !v)}
+                className="min-h-[40px] rounded-full px-3 text-sm font-medium"
+                style={otraActiva
+                  ? { background: 'var(--color-text)', color: 'var(--color-bg)' }
+                  : { background: 'var(--color-bg-2)', color: 'var(--color-text)', border: '1px dashed var(--color-border)' }}>
+                Otra categoría
+              </button>
+            </div>
+            {otraActiva && (
+              <>
+                <label htmlFor="mant-otra" className="sr-only">Escribe la categoría</label>
+                <input id="mant-otra" value={otra} onChange={e => setOtra(e.target.value)} maxLength={60}
+                  placeholder="Escribe la categoría" className="w-full min-h-[44px] rounded-xl px-3 text-base" style={estiloCampo} />
+              </>
+            )}
+          </>)}
+        </Tarjeta>
+
+        {esTaller && <CamposPiezaForm valor={medidas} cambiar={setMedidas} idBase="mant-pieza" />}
+
+        {duplicado && (
+          <Aviso tono="aviso">
+            Ya hay una solicitud abierta de {duplicado.categoria} en esta tienda:
+            «{tituloDeSolicitud(duplicado.descripcion, 60)}» ({haceCuanto(duplicado.creadaEn)}). Si es lo mismo,
+            no hace falta crear otra. Si es otra cosa, envíala igual.
+          </Aviso>
+        )}
+
         {error && <Aviso tono="error">{error}</Aviso>}
 
         <div className="space-y-2 pb-8">
           <BotonPrincipal onClick={enviar} disabled={falta.length > 0 || enviando || procesando}>
-            {enviando ? 'Enviando…' : 'Enviar solicitud'}
+            {enviando ? 'Enviando…' : 'Enviar a Mantención'}
           </BotonPrincipal>
-          {falta.length > 0 && (
-            <p className="text-center text-sm" style={{ color: 'var(--color-text-sub)' }}>
-              Falta: {falta.join(', ')}.
-            </p>
-          )}
+          <p className="text-center text-sm" style={{ color: 'var(--color-text-sub)' }}>
+            {falta.length > 0 ? `Falta: ${listaDeNombres(falta)}.` : 'Sin señal también se guarda y se envía sola.'}
+          </p>
         </div>
       </main>
     </div>

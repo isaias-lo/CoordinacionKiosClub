@@ -113,10 +113,10 @@ export const AYUDA: Record<PantallaAyuda, AyudaDePantalla> = {
     ],
   },
   nueva: {
-    titulo: 'Nueva solicitud', etapa: 1, pasos: [
-      'Elige la tienda, la categoría si la sabes, y cuenta qué pasa.',
-      'Saca al menos una foto (hasta 5). Si es un ranurado o un pallet, da alto × ancho y la cantidad.',
-      'La urgencia la decide Mantención. Sin señal, queda guardada en el celular y se envía sola.',
+    titulo: 'Pedir un arreglo', etapa: 1, pasos: [
+      'Primero saca una foto (hasta 5): es lo que más le sirve al técnico.',
+      'Cuenta qué pasa y dónde. La tienda ya viene elegida si entraste desde ella; la categoría es opcional. Si es un ranurado o un pallet, da alto × ancho y la cantidad.',
+      'La urgencia la decide Mantención. Sin señal, queda guardado en el celular y se envía solo.',
     ],
   },
 };

@@ -6,7 +6,9 @@ import { supabaseServer } from '@/lib/supabaseServer';
 import {
   BUCKET_MANT, anotarEventos, tiendasDe, todasLasFilas, enTandas, type Persona,
 } from '@/lib/mantencionServer';
-import { comentariosDe, editadasDe, fotosDe, piezasDe, subirFotos, type FotosLeidas } from '@/lib/mantencionCarga';
+import {
+  comentariosDe, editadasDe, fotosDe, piezasDe, subirFotos, visitasDe, type FotosLeidas,
+} from '@/lib/mantencionCarga';
 import { veTodo } from '@/features/mantencion/utils/permisoMantencion';
 import { validarSolicitud } from '@/features/mantencion/utils/validarSolicitud';
 import { leerFotos } from '@/features/mantencion/utils/fotos';
@@ -60,8 +62,8 @@ export async function GET(request: NextRequest) {
     const lista = (filas ?? []) as unknown as FilaSolicitud[];
     const ids = lista.map(s => s.id);
 
-    const [fotos, comentarios, piezas, editadas, paresDescartados] = await Promise.all([
-      fotosDe(sb, ids), comentariosDe(sb, ids), piezasDe(sb, ids), editadasDe(sb, ids),
+    const [fotos, comentarios, piezas, editadas, visitas, paresDescartados] = await Promise.all([
+      fotosDe(sb, ids), comentariosDe(sb, ids), piezasDe(sb, ids), editadasDe(sb, ids), visitasDe(sb, ids),
       todo ? paresNoDuplicados(sb, ids) : Promise.resolve([]),
     ]);
 
@@ -72,6 +74,7 @@ export async function GET(request: NextRequest) {
         fotos: fotos.get(f.id) ?? [],
         piezas: piezas.get(f.id) ?? [],
         editadaEn: editadas.get(f.id) ?? null,
+        visita: visitas.get(f.id) ?? null,
         // La tienda no ve las notas para el técnico: ver `conversacion.ts`.
         comentarios: todo ? propios : comentariosParaTienda(propios),
       });

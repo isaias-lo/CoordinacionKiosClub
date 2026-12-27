@@ -7,14 +7,14 @@ describe('faltaParaEnviar', () => {
     expect(faltaParaEnviar({ tienda: '26ALC', descripcion: 'No hay luz', fotos: 1 })).toEqual([]);
   });
 
-  it('vacío: falta todo, en el orden del formulario', () => {
+  it('vacío: falta todo, en el orden del formulario (la foto primero, tablero 14)', () => {
     expect(faltaParaEnviar({ tienda: '', descripcion: '  ', fotos: 0 }))
-      .toEqual(['elegir la tienda', 'contar qué pasa', 'al menos una foto']);
+      .toEqual(['al menos una foto', 'contar qué pasa', 'elegir la tienda']);
   });
 
-  it('las medidas del taller que faltan van antes de la foto, como en el formulario', () => {
+  it('las medidas del taller van al final, después de la categoría, como en el formulario', () => {
     expect(faltaParaEnviar({ tienda: 'a', descripcion: 'b', fotos: 0, medidas: 'el alto y el ancho' }))
-      .toEqual(['el alto y el ancho', 'al menos una foto']);
+      .toEqual(['al menos una foto', 'el alto y el ancho']);
   });
 
   it('una visita de Mantención no pide foto', () => {
