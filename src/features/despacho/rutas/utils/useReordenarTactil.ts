@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { indiceDestino, esMovimientoReal } from './reordenarTactil';
+import { indiceDestino, esMovimientoReal, seMovioDemasiado, ESPERA_PARA_LEVANTAR_MS } from './reordenarTactil';
 
 /**
  * Arrastrar con el dedo una lista vertical.
@@ -18,6 +18,10 @@ import { indiceDestino, esMovimientoReal } from './reordenarTactil';
  * asa (la manilla) llama a `iniciar(e, i)` en `onTouchStart`. El asa —y no la fila entera— es lo
  * que arranca el gesto: si arrancara en cualquier parte de la fila, deslizar para leer la lista
  * movería paradas sin querer.
+ *
+ * Sin asa, la fila entera llama a `presionar(e, i)`: el gesto arranca recién al MANTENER presionada
+ * la fila, y si el dedo se mueve antes es scroll (ver `ESPERA_PARA_LEVANTAR_MS`). Es lo que usa el
+ * calendario de Config. tiendas, donde cada tienda es una ficha chica sin lugar para una manilla.
  */
 export function useReordenarTactil(
   largo: number,
@@ -40,10 +44,8 @@ export function useReordenarTactil(
     dx: number; dy: number; destino: number | null;
   }>({ activo: false, desde: null, fantasma: null, dx: 0, dy: 0, destino: null });
 
-  const iniciar = useCallback((e: React.TouchEvent, idx: number) => {
-    const fila = (e.currentTarget as HTMLElement).closest('[data-idx]') as HTMLElement | null;
-    if (!fila) return;
-    const touch = e.touches[0];
+  /** Levanta `fila` (la de índice `idx`) con el dedo en `x`, `y`: el fantasma empieza a seguirlo. */
+  const iniciarEn = useCallback((fila: HTMLElement, x: number, y: number, idx: number) => {
     const rect  = fila.getBoundingClientRect();
 
     const fantasma = fila.cloneNode(true) as HTMLElement;
@@ -64,10 +66,66 @@ export function useReordenarTactil(
 
     gesto.current = {
       activo: true, desde: idx, fantasma, destino: null,
-      dx: touch.clientX - rect.left, dy: touch.clientY - rect.top,
+      dx: x - rect.left, dy: y - rect.top,
     };
     setArrastrandoIdx(idx);
     setDestinoIdx(null);
+  }, []);
+
+  /** Desde una manilla: el gesto arranca al primer toque. */
+  const iniciar = useCallback((e: React.TouchEvent, idx: number) => {
+    const fila = (e.currentTarget as HTMLElement).closest('[data-idx]') as HTMLElement | null;
+    if (!fila) return;
+    const touch = e.touches[0];
+    iniciarEn(fila, touch.clientX, touch.clientY, idx);
+  }, [iniciarEn]);
+
+  // Mantener presionado: dónde se apoyó el dedo, dónde está ahora y el reloj que lo levanta.
+  const espera = useRef<{
+    timer: ReturnType<typeof setTimeout> | null; x0: number; y0: number; x: number; y: number;
+    fila: HTMLElement | null; idx: number;
+  }>({ timer: null, x0: 0, y0: 0, x: 0, y: 0, fila: null, idx: -1 });
+
+  /** Desde la fila entera: el gesto arranca si el dedo se queda quieto `ESPERA_PARA_LEVANTAR_MS`. */
+  const presionar = useCallback((e: React.TouchEvent, idx: number) => {
+    if (e.touches.length !== 1 || gesto.current.activo) return;
+    const fila = (e.currentTarget as HTMLElement).closest('[data-idx]') as HTMLElement | null;
+    if (!fila) return;
+    const t = e.touches[0];
+    if (espera.current.timer) clearTimeout(espera.current.timer);
+    espera.current = {
+      x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY, fila, idx,
+      timer: setTimeout(() => {
+        const w = espera.current;
+        w.timer = null;
+        if (w.fila?.isConnected) iniciarEn(w.fila, w.x, w.y, w.idx);
+      }, ESPERA_PARA_LEVANTAR_MS),
+    };
+  }, [iniciarEn]);
+
+  // Mientras se espera: si el dedo se mueve es scroll, y si se levanta fue un toque. Pasivo: en
+  // esta etapa no se frena nada, el navegador sigue scrolleando como siempre.
+  useEffect(() => {
+    function mientrasEspera(e: TouchEvent) {
+      const w = espera.current;
+      const t = e.touches[0];
+      if (!w.timer || !t) return;
+      w.x = t.clientX;
+      w.y = t.clientY;
+      if (seMovioDemasiado(w.x0, w.y0, t.clientX, t.clientY)) { clearTimeout(w.timer); w.timer = null; }
+    }
+    function dejarDeEsperar() {
+      if (espera.current.timer) { clearTimeout(espera.current.timer); espera.current.timer = null; }
+    }
+    document.addEventListener('touchmove', mientrasEspera, { passive: true });
+    document.addEventListener('touchend', dejarDeEsperar);
+    document.addEventListener('touchcancel', dejarDeEsperar);
+    return () => {
+      document.removeEventListener('touchmove', mientrasEspera);
+      document.removeEventListener('touchend', dejarDeEsperar);
+      document.removeEventListener('touchcancel', dejarDeEsperar);
+      dejarDeEsperar();
+    };
   }, []);
 
   useEffect(() => {
@@ -150,5 +208,5 @@ export function useReordenarTactil(
     };
   }, []);
 
-  return { contenedorRef, arrastrandoIdx, destinoIdx, iniciar };
+  return { contenedorRef, arrastrandoIdx, destinoIdx, iniciar, presionar };
 }

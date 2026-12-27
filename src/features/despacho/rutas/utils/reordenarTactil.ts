@@ -46,3 +46,37 @@ export function ladoDeLinea(desde: number | null, hasta: number | null): LadoLin
   if (!esMovimientoReal(desde, hasta)) return null;
   return (desde as number) < (hasta as number) ? 'abajo' : 'arriba';
 }
+
+// ── MANTENER PRESIONADO ───────────────────────────────────────────────────────────────────────
+//
+// En el Planificador el gesto arranca en una manilla, al primer toque. En el calendario de Config.
+// tiendas no hay manilla: cada tienda es una ficha chica y una columna puede tener 40, así que
+// arrancar al primer toque haría imposible bajar por la lista con el dedo. Ahí el gesto arranca al
+// MANTENER presionada la ficha, como en las listas del teléfono: si el dedo se mueve antes, es
+// scroll y no pasa nada (decisión del coordinador, 27/12/2026: arrastrar, nada de flechas).
+
+/** Cuánto hay que mantener presionada una ficha para levantarla. */
+export const ESPERA_PARA_LEVANTAR_MS = 350;
+
+/** Cuánto puede temblar el dedo mientras espera sin que cuente como scroll. */
+export const TOLERANCIA_DEL_DEDO_PX = 10;
+
+/** ¿El dedo se movió lo bastante como para que sea scroll y no «mantener presionado»? */
+export function seMovioDemasiado(
+  x0: number, y0: number, x: number, y: number, tolerancia = TOLERANCIA_DEL_DEDO_PX,
+): boolean {
+  return Math.hypot(x - x0, y - y0) > tolerancia;
+}
+
+/**
+ * La lista con el elemento de `desde` movido a `hasta`, con la misma regla que dibuja `ladoDeLinea`:
+ * se saca de `desde` y se inserta en `hasta` sobre la lista ya acortada. No toca la original. Con
+ * índices que no existen, o sin movimiento real, devuelve una copia igual.
+ */
+export function moverEnLista<T>(lista: readonly T[], desde: number, hasta: number): T[] {
+  const copia = [...lista];
+  if (!esMovimientoReal(desde, hasta) || desde < 0 || hasta < 0 || desde >= copia.length || hasta >= copia.length) return copia;
+  const [x] = copia.splice(desde, 1);
+  copia.splice(hasta, 0, x);
+  return copia;
+}
