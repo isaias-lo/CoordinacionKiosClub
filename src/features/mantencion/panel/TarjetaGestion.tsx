@@ -4,13 +4,14 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { comentar, decidir } from '../apiCliente';
 import { haceCuanto, preguntasSinResponder, type Tono } from '../utils/conversacion';
 import { cuandoCorto } from '../utils/pedidoTienda';
+import { textoLoHizo } from '../utils/listaTiendas';
 import { tituloDeSolicitud } from '../utils/formulario';
 import { esTrabajoAbierto } from '../utils/tablero';
 import { textoPieza } from '../utils/piezas';
 import {
   estadoDeTarjeta, etiquetaUrgencia, otraFoto, textoMasFotos, textoOrigen, textoSinFoto,
 } from '../utils/tarjeta';
-import { fmtFechaChile } from '@/lib/fechaChile';
+import { fechaChile, fmtFechaChile } from '@/lib/fechaChile';
 import {
   ETIQUETA_MOTIVO, MOTIVOS_ESPERA, URGENCIAS, type FotoMant, type MotivoEspera, type SolicitudMant,
 } from '../tipos';
@@ -57,6 +58,7 @@ export function TarjetaGestion(
   const activa = esTrabajoAbierto(s);
   const esperaRespuesta = preguntasSinResponder(s.comentarios).length > 0;
   const estado = estadoDeTarjeta(s);
+  const loHizo = textoLoHizo(s, fechaChile());
   const barra = estado.tono === 'gris' ? 'var(--color-border-2)' : COLOR_TONO[estado.tono];
   const titulo = tituloDeSolicitud(s.descripcion);
   const categoria = s.categoria ?? 'Sin categoría';
@@ -105,6 +107,8 @@ export function TarjetaGestion(
           </span>
           {/* Cerrada, la cabecera es lo único que se ve: sin el título, las de una misma tienda serían iguales. */}
           {!abierta && <span className="mt-1 block text-sm font-medium">{titulo}</span>}
+          {/* «Los tickets no muestran quién lo hizo» (Jesús, 24/12): sale de la visita (`visitaTienda.ts`). */}
+          {loHizo && <span className="mt-0.5 block text-xs font-semibold" style={{ color: 'var(--est-ok)' }}>{loHizo}</span>}
         </span>
         <span className="flex flex-wrap items-center gap-2">
           {esperaRespuesta && <Insignia tono="azul">Esperando a la tienda</Insignia>}

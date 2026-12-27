@@ -20,6 +20,7 @@ import { EnEspera } from './EnEspera';
 import { Taller } from './Taller';
 import { Visita } from './Visita';
 import { ArmarRuta } from './ArmarRuta';
+import { leerCanasta } from '../utils/listaTiendas';
 import { RutasHoy } from './RutasHoy';
 import { PorCerrar } from './PorCerrar';
 import { Materiales } from './Materiales';
@@ -152,7 +153,7 @@ export function PanelMantencion() {
           style={{ borderColor: 'var(--color-border)' }}>
           {PESTANAS.map(p => (
             <button key={p.id} role="tab" type="button" aria-selected={pestana === p.id}
-              onClick={() => ir({ tab: p.id, tienda: null })}
+              onClick={() => ir({ tab: p.id, tienda: null, paradas: null })}
               className={`min-h-[38px] shrink-0 rounded-full border px-3 text-sm font-semibold
                 sm:-mb-px sm:min-h-[44px] sm:rounded-none sm:border-0 sm:border-b-2 sm:bg-transparent sm:px-4 ${pestana === p.id
                   ? 'border-[color:var(--color-text)] bg-[color:var(--color-text)] text-[color:var(--color-bg)] sm:border-[color:var(--color-primary)] sm:text-[color:var(--color-text)]'
@@ -168,13 +169,15 @@ export function PanelMantencion() {
 
         {datos && pestana === 'tablero' && (
           <Tablero fichas={fichas} solicitudes={solicitudes} tiendaAbierta={tiendaAbierta}
-            abrirTienda={cod => ir({ tienda: cod })} alCambiar={cargar} />
+            abrirTienda={cod => ir({ tienda: cod })} alCambiar={cargar} diasAntiguedad={config.diasAntiguedad}
+            armarRuta={cods => ir({ tab: 'armar', tienda: null, paradas: cods.join(',') })} />
         )}
         {datos && pestana === 'revisar' && (
           <PorRevisar solicitudes={solicitudes} pares={pares} alCambiar={cargar} />
         )}
         {datos && pestana === 'armar' && (
-          <ArmarRuta solicitudes={solicitudes} tiendas={contexto?.tiendas ?? []} fichas={fichas} alPublicar={cargar} />
+          <ArmarRuta solicitudes={solicitudes} tiendas={contexto?.tiendas ?? []} fichas={fichas} alPublicar={cargar}
+            desdeTablero={leerCanasta(params.get('paradas'))} />
         )}
         {pestana === 'hoy' && <RutasHoy solicitudes={solicitudes} />}
         {pestana === 'cerrar' && <PorCerrar diasAviso={config.diasAvisoPrecierre} alCambiar={cargar} />}
