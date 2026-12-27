@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { cuantasCambian, diaDeSemana, sugerirOrdenDelDia, type SalidaDespacho } from '../ordenSugerido';
+import { aplicarOrdenSugerido, cuantasCambian, diaDeSemana, sugerirOrdenDelDia, type SalidaDespacho } from '../ordenSugerido';
 
 // Seis lunes seguidos (y sus martes), dentro de las 26 semanas antes del 21/12/2026.
 const LUNES = ['2026-11-09', '2026-11-16', '2026-11-23', '2026-11-30', '2026-12-07', '2026-12-14'];
@@ -89,5 +89,28 @@ describe('cuantasCambian y diaDeSemana', () => {
   it('la clave del calendario de una fecha no depende de la zona horaria', () => {
     expect(diaDeSemana('2026-12-28')).toBe('LU');
     expect(diaDeSemana('2027-01-01')).toBe('VI');
+  });
+});
+
+describe('aplicarOrdenSugerido — lo que hace «Aplicar»', () => {
+  const lista = { fal: ['50PTM', '57CAS'], costa: [], rm: ['20CTC', '16PQA', '19SUB'] };
+
+  it('deja el día con el orden sugerido, zona por zona', () => {
+    const orden = { fal: ['57CAS', '50PTM'], costa: [], rm: ['20CTC', '19SUB', '16PQA'] };
+    expect(aplicarOrdenSugerido(lista, orden)).toEqual(orden);
+  });
+
+  it('si la lista cambió mientras se miraba la sugerencia, no aplica nada', () => {
+    // Alguien agregó 52MUT al día con el panel abierto: la sugerencia era para otra lista.
+    const cambiada = { ...lista, rm: [...lista.rm, '52MUT'] };
+    expect(aplicarOrdenSugerido(cambiada, { fal: ['57CAS', '50PTM'], costa: [], rm: ['20CTC', '19SUB', '16PQA'] })).toBeNull();
+  });
+
+  it('nunca saca ni agrega tiendas: un orden con otra tienda no se aplica', () => {
+    expect(aplicarOrdenSugerido(lista, { fal: ['57CAS', '50PTM'], costa: [], rm: ['20CTC', '19SUB', '52MUT'] })).toBeNull();
+  });
+
+  it('una zona que falta en la lista cuenta como vacía', () => {
+    expect(aplicarOrdenSugerido({ rm: ['A'] }, { fal: [], costa: [], rm: ['A'] })).toEqual({ fal: [], costa: [], rm: ['A'] });
   });
 });

@@ -16,6 +16,7 @@ import { TIENDAS_INICIAL, GPS_INICIAL } from '@/features/despacho/rutas/data/tie
 import { tipoTienda } from '@/features/despacho/rutas/utils/tipoTienda';
 import { useReordenarTactil } from '@/features/despacho/rutas/utils/useReordenarTactil';
 import { ladoDeLinea, moverEnLista } from '@/features/despacho/rutas/utils/reordenarTactil';
+import PanelOrdenSugerido from './components/PanelOrdenSugerido';
 import {
   grupoCalendario, tipoVisual, buscarTiendas, fueraDeGrupo, moverASuGrupo,
   fusionarCalendario, mismoCalendario, type Sugerencia,
@@ -26,7 +27,7 @@ import CalendarioNotificaciones from '@/components/CalendarioNotificaciones';
 import {
   Package, Waves, Building2, ClipboardList,
   CheckCircle2, AlertTriangle, Save, Loader2, Printer, Search,
-  Plus, X, Check,
+  Plus, X, Check, ListOrdered,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -133,6 +134,8 @@ export default function CalendarioColumnas({
   // manteniendo presionada la tienda (`ReordenTactil`). Y se apaga `draggable`, para que el
   // mantener presionado no lo tome el sistema como su propio arrastre.
   const [tactil, setTactil] = useState(false);
+  // El panel «Orden sugerido» (ver `components/PanelOrdenSugerido.tsx`): el día con que se abrió, o null.
+  const [ordenSugeridoDe, setOrdenSugeridoDe] = useState<string | null>(null);
   useEffect(() => {
     const mq = window.matchMedia('(hover: none) and (pointer: coarse)');
     const ver = () => setTactil(mq.matches);
@@ -697,6 +700,23 @@ export default function CalendarioColumnas({
               Guardado {lastSaved}
             </span>
           )}
+          {/* Solo en el de Abastecimiento: la sugerencia sale del historial de CONTROL DESPACHO, que es el seco. */}
+          {!readOnly && source === 'despacho' && local && (
+            <button
+              type="button"
+              onClick={() => {
+                const conTiendas = DIAS.filter(d => ['rm', 'costa', 'fal'].some(g => (local[d]?.[g as 'rm'] ?? []).length > 0));
+                setOrdenSugeridoDe(conTiendas.includes(TODAY_DIA) ? TODAY_DIA : conTiendas[0] ?? 'LU');
+              }}
+              style={{
+                height: 34, padding: '0 14px', borderRadius: 6,
+                fontSize: 13, fontWeight: 500, border: '1px solid #BFDBFE', cursor: 'pointer',
+                display: 'flex', alignItems: 'center', gap: 6,
+                background: '#fff', color: '#1E40AF',
+              }}>
+              <ListOrdered size={14} aria-hidden="true" /> Orden sugerido
+            </button>
+          )}
           <button
             onClick={handlePrint}
             style={{
@@ -1168,6 +1188,20 @@ export default function CalendarioColumnas({
         document.body
       )}
     </div>
+
+    {/* «Aplicar» solo ordena el día en pantalla: queda como un cambio más, y se guarda con «Guardar». */}
+    {ordenSugeridoDe && local && (
+      <PanelOrdenSugerido
+        local={local}
+        dias={DIAS.filter(d => ['rm', 'costa', 'fal'].some(g => (local[d]?.[g as 'rm'] ?? []).length > 0))}
+        diaInicial={ordenSugeridoDe}
+        onAplicar={(dia, lista) => {
+          setLocal(prev => (prev ? { ...prev, [dia]: lista } : prev));
+          setOrdenSugeridoDe(null);
+        }}
+        onCerrar={() => setOrdenSugeridoDe(null)}
+      />
+    )}
     </>
   );
 }

@@ -236,3 +236,20 @@ export function sugerirOrdenDelDia(
 export function cuantasCambian(actual: readonly string[], sugerido: readonly string[]): number {
   return actual.reduce((n, c, i) => n + (sugerido[i] === c ? 0 : 1), 0);
 }
+
+/**
+ * Las listas del día con el orden sugerido, para «Aplicar». Null si alguna zona ya no tiene las mismas
+ * tiendas que cuando se pidió la sugerencia —alguien la editó con el panel abierto—: aplicar igual
+ * sacaría o agregaría tiendas sin que nadie lo pidiera. El orden nunca cambia QUÉ tiendas van.
+ */
+export function aplicarOrdenSugerido(
+  lista: Readonly<Partial<Record<ZonaCalendario, readonly string[]>>>, orden: Readonly<Record<ZonaCalendario, readonly string[]>>,
+): Record<ZonaCalendario, string[]> | null {
+  const out = {} as Record<ZonaCalendario, string[]>;
+  for (const z of ZONAS_CALENDARIO) {
+    const actual = [...(lista[z] ?? [])], nuevo = [...(orden[z] ?? [])];
+    if (actual.length !== nuevo.length || [...actual].sort().join('|') !== [...nuevo].sort().join('|')) return null;
+    out[z] = nuevo;
+  }
+  return out;
+}
