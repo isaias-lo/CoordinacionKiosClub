@@ -6,6 +6,8 @@ import {
   COLUMNAS_PIEZA, comentarioDeFila, piezaDeFila, type FilaComentario, type FilaPieza,
 } from '@/features/mantencion/utils/filas';
 import type { ComentarioMant, FotoMant, PiezaMant } from '@/features/mantencion/tipos';
+import type { FilaParada, FilaRuta, FilaTrabajo } from '@/features/mantencion/utils/filasRuta';
+import { ultimasVisitas, type VisitaMant } from '@/features/mantencion/utils/visitaTienda';
 
 // Lo que cargan y suben varias rutas de Mantención: las solicitudes (Fase 1) y las rutas de los
 // técnicos (Fase 2). Salió de `api/mantencion/solicitudes/route.ts` sin cambios, para que las dos
@@ -85,6 +87,36 @@ export async function editadasDe(sb: SupabaseClient, ids: string[]): Promise<Map
     }
   }
   return out;
+}
+
+/**
+ * La última visita de cada solicitud: día de la ruta, técnicos y quién marcó el trabajo. Para que
+ * la tienda lea «Vienen el lunes 28 · Pedro Rojas» y «lo hizo Pedro Rojas» (ver `visitaTienda.ts`).
+ */
+export async function visitasDe(sb: SupabaseClient, ids: string[]): Promise<Map<string, VisitaMant>> {
+  const trabajos: Array<Pick<FilaTrabajo, 'id' | 'parada_id' | 'solicitud_id' | 'resultado' | 'resultado_en' | 'resultado_por_nombre' | 'cierre_en'>> = [];
+  for (const tanda of enTandas(ids)) {
+    trabajos.push(...await todasLasFilas<typeof trabajos[number]>(
+      (desde, hasta) => sb.from('mant_trabajos')
+        .select('id, parada_id, solicitud_id, resultado, resultado_en, resultado_por_nombre, cierre_en')
+        .in('solicitud_id', tanda).order('id').range(desde, hasta),
+    ));
+  }
+  const idsParada = [...new Set(trabajos.map(t => t.parada_id))];
+  const paradas: Array<Pick<FilaParada, 'id' | 'ruta_id' | 'llegada_en'>> = [];
+  for (const tanda of enTandas(idsParada)) {
+    const { data, error } = await sb.from('mant_paradas').select('id, ruta_id, llegada_en').in('id', tanda);
+    if (error) throw new Error(`mant_paradas: ${error.message}`);
+    paradas.push(...((data ?? []) as typeof paradas));
+  }
+  const idsRuta = [...new Set(paradas.map(p => p.ruta_id))];
+  const rutas: Array<Pick<FilaRuta, 'id' | 'fecha' | 'tecnico_nombres'>> = [];
+  for (const tanda of enTandas(idsRuta)) {
+    const { data, error } = await sb.from('mant_rutas').select('id, fecha, tecnico_nombres').in('id', tanda);
+    if (error) throw new Error(`mant_rutas: ${error.message}`);
+    rutas.push(...((data ?? []) as typeof rutas));
+  }
+  return ultimasVisitas(trabajos, paradas, rutas);
 }
 
 export type FotosLeidas = Extract<ReturnType<typeof leerFotos>, { ok: true }>['fotos'];

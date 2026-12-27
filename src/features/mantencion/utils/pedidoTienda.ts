@@ -24,6 +24,7 @@ import { fechaChileDe, fmtHoraChile } from '@/lib/fechaChile';
 import type { ComentarioMant, MotivoEspera, SolicitudMant, TiendaMant } from '../tipos';
 import { buscarTiendas, normalizar } from './buscarTienda';
 import { esAbierta, type Tono } from './conversacion';
+import { delDia, diaDeInstante, diaParaTienda, listaDeNombres } from './visitaTienda';
 import { contar } from './plural';
 
 // ── Lo que la tienda puede hacer con un pedido suyo ──────────────────────────────────────────
@@ -116,28 +117,65 @@ const ESPERA: Record<MotivoEspera, string> = {
   permiso: 'un permiso o patente',
 };
 
+/** «Arreglado el sábado 19 · lo hizo Pedro Rojas», o `null` si no hay visita con la que decirlo. */
+function arreglado(v: NonNullable<SolicitudMant['visita']>, hoy: string): string | null {
+  const cuando = v.cierreEn || v.resultadoEn;
+  const dia = cuando ? diaDeInstante(cuando, hoy) : diaParaTienda(v.fecha, hoy);
+  const quien = v.resultadoPorNombre || listaDeNombres(v.tecnicos);
+  if (!dia && !quien) return null;
+  return [dia ? `Arreglado ${dia}` : 'Arreglado', quien ? `lo hizo ${quien}` : ''].filter(Boolean).join(' · ');
+}
+
 /**
  * Una línea con lo que viene: es lo que la tienda entra a averiguar. Si Mantención le preguntó
  * algo, eso va primero, porque lo que sigue depende de ella.
+ *
+ * Con la visita (`s.visita`, ver `visitaTienda.ts`) dice el día y quién: «Vienen el lunes 28 ·
+ * Pedro Rojas». Sin ella —un pedido viejo, o cerrado sin pasar por una ruta— dice lo general.
  */
 export function queSigue(
-  s: Pick<SolicitudMant, 'estado' | 'duplicadaDe' | 'retiradaEn' | 'urgencia' | 'esperaMotivo'>,
-  { tienePregunta = false }: { tienePregunta?: boolean } = {},
+  s: Pick<SolicitudMant, 'estado' | 'duplicadaDe' | 'retiradaEn' | 'urgencia' | 'esperaMotivo' | 'visita'>,
+  { tienePregunta = false, hoy = '' }: { tienePregunta?: boolean; hoy?: string } = {},
 ): string {
   if (s.retiradaEn) return 'Lo retiraste: Mantención ya no lo va a hacer.';
   if (s.duplicadaDe) return 'Mantención lo unió a otro pedido igual: se arregla junto con ese.';
   if (tienePregunta && esAbierta(s.estado)) return 'Mantención te hizo una pregunta: respóndela arriba.';
+  const v = hoy ? s.visita ?? null : null;
+  const quienes = v ? listaDeNombres(v.tecnicos) : '';
   switch (s.estado) {
     case 'pendiente':
       if (s.esperaMotivo) return `En espera de ${ESPERA[s.esperaMotivo]}.`;
       return s.urgencia ? 'Mantención lo va a poner en una ruta.' : 'Mantención lo está revisando.';
-    case 'programada':   return 'Está en una ruta de Mantención.';
-    case 'en_ejecucion': return 'El técnico está trabajando en él.';
-    case 'por_cerrar':   return 'El técnico terminó; Mantención revisa el trabajo.';
-    case 'no_resuelta':  return 'No se pudo en la visita; Mantención lo vuelve a programar.';
-    case 'cerrada':      return 'Mantención lo dio por arreglado.';
+    case 'programada':
+      if (!v) return 'Está en una ruta de Mantención.';
+      // El día ya pasó y nadie lo marcó: Mantención lo devuelve o lo vuelve a poner en una ruta.
+      if (v.fecha < hoy) return `Estaba en la ruta ${delDia(v.fecha, hoy)}; Mantención lo revisa.`;
+      return `Vienen ${diaParaTienda(v.fecha, hoy)}${quienes ? ` · ${quienes}` : ''}.`;
+    case 'en_ejecucion':
+      if (!quienes) return 'El técnico está trabajando en él.';
+      return `${quienes} ${v!.tecnicos.length === 1 ? 'está' : 'están'} en tu tienda.`;
+    case 'por_cerrar':
+      return `${v?.resultadoPorNombre ?? 'El técnico'} terminó; Mantención revisa el trabajo.`;
+    case 'no_resuelta':
+      return v
+        ? `No se pudo en la visita ${delDia(v.fecha, hoy)}; Mantención lo vuelve a programar.`
+        : 'No se pudo en la visita; Mantención lo vuelve a programar.';
+    case 'cerrada':
+      return (v && arreglado(v, hoy)) ? `${arreglado(v, hoy)}.` : 'Mantención lo dio por arreglado.';
     case 'descartada':   return 'Mantención lo descartó.';
   }
+}
+
+/** La línea de un pedido en «Cerrados»: retirado, arreglado (cuándo y quién), unido o descartado. */
+export function lineaDeCerrado(
+  s: Pick<SolicitudMant, 'estado' | 'duplicadaDe' | 'retiradaEn' | 'visita'>,
+  hoy: string,
+  ahora: Date = new Date(),
+): string {
+  if (s.retiradaEn) return `Retirado por la tienda ${cuandoCorto(s.retiradaEn, ahora)}`;
+  if (s.duplicadaDe) return 'Unido a otro pedido igual';
+  if (s.estado === 'cerrada') return (s.visita && arreglado(s.visita, hoy)) || 'Arreglado';
+  return 'Descartado por Mantención';
 }
 
 /**

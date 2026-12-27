@@ -2,6 +2,7 @@
 // en sql/2026-11-19_mantencion_fase1.sql; acá van en camelCase, como el resto de la app.
 
 import type { EstadoMaterial, MotivoNoSePudo } from './utils/rutas';
+import type { VisitaMant } from './utils/visitaTienda';
 
 export const ESTADOS_SOLICITUD = [
   'pendiente', 'programada', 'en_ejecucion', 'por_cerrar', 'cerrada', 'no_resuelta', 'descartada',
@@ -90,6 +91,8 @@ export interface SolicitudMant {
   editadaEn?: string | null;
   /** Cuándo la tienda la retiró. Va con `estado = 'descartada'`: «Retirado por la tienda». */
   retiradaEn?: string | null;
+  /** La última visita de una ruta (día, técnicos, quién lo hizo). Ver `utils/visitaTienda.ts`. */
+  visita?: VisitaMant | null;
   fotos: FotoMant[];
   comentarios: ComentarioMant[];
   piezas: PiezaMant[];

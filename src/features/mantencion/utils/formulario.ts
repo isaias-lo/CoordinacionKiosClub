@@ -18,12 +18,13 @@ export function faltaParaEnviar(f: {
   /** Una visita de Mantención puede ir sin foto (ver `validarSolicitud.ts`). */
   fotoOpcional?: boolean;
 }): string[] {
+  // Desde el tablero 14 el formulario va: foto, qué pasa, tienda, categoría (y sus medidas).
   const falta: string[] = [];
-  if (!f.tienda.trim()) falta.push('elegir la tienda');
-  if (!f.descripcion.trim()) falta.push('contar qué pasa');
-  if (f.medidas) falta.push(f.medidas);
   if (!f.fotoOpcional && f.fotos < MIN_FOTOS) falta.push('al menos una foto');
   if (f.fotos > MAX_FOTOS) falta.push(`quitar fotos (máximo ${MAX_FOTOS})`);
+  if (!f.descripcion.trim()) falta.push('contar qué pasa');
+  if (!f.tienda.trim()) falta.push('elegir la tienda');
+  if (f.medidas) falta.push(f.medidas);
   return falta;
 }
 
