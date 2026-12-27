@@ -24,11 +24,13 @@ export interface FilaSolicitud {
   espera_nota: string | null;
   creada_por_nombre: string | null;
   created_at: string;
+  /** sql/2026-12-27_mantencion_tienda_retira.sql */
+  retirada_en: string | null;
 }
 
 /** Las columnas de `FilaSolicitud`, para el `select` de las rutas. Una sola lista: ver el test. */
 export const COLUMNAS_SOLICITUD = 'id, codigo_tienda, categoria, descripcion, urgencia, estado, origen, '
-  + 'duplicada_de, espera_motivo, espera_desde, espera_nota, creada_por_nombre, created_at';
+  + 'duplicada_de, espera_motivo, espera_desde, espera_nota, creada_por_nombre, created_at, retirada_en';
 
 export interface FilaPieza {
   id: number;
@@ -82,7 +84,11 @@ export function piezaDeFila(f: FilaPieza): PiezaMant {
 
 export function solicitudDeFila(
   f: FilaSolicitud,
-  extra: { nombreTienda?: string; fotos?: FotoMant[]; comentarios?: ComentarioMant[]; piezas?: PiezaMant[] } = {},
+  extra: {
+    nombreTienda?: string; fotos?: FotoMant[]; comentarios?: ComentarioMant[]; piezas?: PiezaMant[];
+    /** Sale de la bitácora, no de la fila: ver `editadasDe` en lib/mantencionCarga.ts. */
+    editadaEn?: string | null;
+  } = {},
 ): SolicitudMant {
   const motivo = de<MotivoEspera>(MOTIVOS_ESPERA, f.espera_motivo);
   return {
@@ -102,6 +108,8 @@ export function solicitudDeFila(
     esperaNota: motivo && f.espera_nota?.trim() ? f.espera_nota.trim() : null,
     creadaPorNombre: f.creada_por_nombre ?? null,
     creadaEn: f.created_at,
+    editadaEn: extra.editadaEn ?? null,
+    retiradaEn: f.retirada_en ?? null,
     fotos: extra.fotos ?? [],
     comentarios: extra.comentarios ?? [],
     piezas: extra.piezas ?? [],

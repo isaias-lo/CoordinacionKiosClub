@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { comentar, decidir } from '../apiCliente';
 import { haceCuanto, preguntasSinResponder, type Tono } from '../utils/conversacion';
+import { cuandoCorto } from '../utils/pedidoTienda';
 import { tituloDeSolicitud } from '../utils/formulario';
 import { esTrabajoAbierto } from '../utils/tablero';
 import { textoPieza } from '../utils/piezas';
@@ -124,6 +125,11 @@ export function TarjetaGestion(
                 <p className="mt-1 whitespace-pre-line">{s.descripcion}</p>
                 {s.creadaPorNombre && (
                   <p className="mt-0.5 text-xs" style={{ color: 'var(--color-text-sub)' }}>— {s.creadaPorNombre}</p>
+                )}
+                {s.editadaEn && (
+                  <p className="mt-0.5 text-xs font-semibold" style={{ color: 'var(--est-aviso)' }}>
+                    ✎ La tienda lo corrigió {cuandoCorto(s.editadaEn)}
+                  </p>
                 )}
               </div>
 

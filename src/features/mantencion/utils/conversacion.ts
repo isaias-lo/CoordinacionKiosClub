@@ -95,15 +95,26 @@ export function haceCuanto(iso: string, ahora: Date = new Date()): string {
  * La última línea dice qué se está esperando, porque es lo que la tienda viene a averiguar.
  */
 export function historialParaTienda(
-  solicitud: { creadaEn: string; estado: EstadoSolicitud; urgencia: Urgencia | null; duplicadaDe?: string | null },
+  solicitud: {
+    creadaEn: string; estado: EstadoSolicitud; urgencia: Urgencia | null; duplicadaDe?: string | null;
+    editadaEn?: string | null; retiradaEn?: string | null;
+  },
   comentarios: readonly ComentarioMant[],
   ahora: Date = new Date(),
 ): string[] {
   const lineas = [`Ingresada por la tienda · ${haceCuanto(solicitud.creadaEn, ahora)}`];
+  // Corregir solo se puede antes de la ruta (ver `pedidoTienda.ts`), así que va arriba.
+  if (solicitud.editadaEn) lineas.push(`Corregida por la tienda · ${haceCuanto(solicitud.editadaEn, ahora)}`);
   const propios = comentariosParaTienda(comentarios).sort(porFecha);
-  for (const c of propios) {
+  propios.forEach((c, i) => {
     if (c.tipo === 'pregunta') lineas.push(`Mantención pregunta: ${c.texto}`);
-    else lineas.push(`Respuesta de la tienda: ${c.texto}`);
+    // Sin una pregunta antes, la tienda escribió por su cuenta: es una aclaración, no una respuesta.
+    else if (propios.slice(0, i).some(o => o.tipo === 'pregunta')) lineas.push(`Respuesta de la tienda: ${c.texto}`);
+    else lineas.push(`Aclaración de la tienda: ${c.texto}`);
+  });
+  if (solicitud.retiradaEn) {
+    lineas.push(`La tienda la retiró · ${haceCuanto(solicitud.retiradaEn, ahora)}`);
+    return lineas;
   }
   if (solicitud.duplicadaDe) {
     lineas.push('Mantención la unió a otra solicitud igual de esta tienda: se resuelve junto con esa');

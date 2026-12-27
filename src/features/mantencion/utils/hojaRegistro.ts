@@ -101,8 +101,9 @@ const URGENCIA: Record<string, string> = { leve: 'Leve', media: 'Media', urgente
 const ORIGEN: Record<string, string> = { app: 'App', whatsapp: 'WhatsApp', visita: 'Visita', planilla: 'Planilla' };
 
 /** Una unida a otra queda `descartada` en la base, pero no es lo mismo (ver `estadoParaTienda`). */
-export function textoEstado(s: Pick<FilaSolicitud, 'estado' | 'duplicada_de'>): string {
+export function textoEstado(s: Pick<FilaSolicitud, 'estado' | 'duplicada_de'> & { retirada_en?: string | null }): string {
   if (s.duplicada_de) return 'Unida a otra';
+  if (s.retirada_en) return 'Retirada por la tienda';
   return ESTADO[s.estado] ?? s.estado;
 }
 

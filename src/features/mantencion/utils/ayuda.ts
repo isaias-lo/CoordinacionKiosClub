@@ -106,10 +106,10 @@ export const AYUDA: Record<PantallaAyuda, AyudaDePantalla> = {
     ],
   },
   mis: {
-    titulo: 'Mis solicitudes', etapa: 0, pasos: [
-      'Aquí ves todo lo que pediste y en qué va: Pendiente, Programada, En ejecución, Por cerrar o Cerrada.',
-      'Si Mantención te pregunta algo, aparece arriba, en «Te esperan». Responde ahí mismo.',
-      'Para pedir un arreglo nuevo, toca «Nueva solicitud».',
+    titulo: 'Mantención', etapa: 0, pasos: [
+      'Toca una tienda para ver sus pedidos y en qué va cada uno: Recibido, En ruta, En tu tienda o Arreglado. Arriba quedan las que tienen una pregunta de Mantención.',
+      'Mientras un pedido está «Recibido» lo puedes corregir o retirar. Cuando ya está en una ruta, agrega una aclaración: el técnico la ve.',
+      'Para pedir un arreglo nuevo, toca «Pedir un arreglo».',
     ],
   },
   nueva: {

@@ -30,6 +30,11 @@ describe('estadoDeTarjeta', () => {
       .toEqual({ texto: 'Unida a otra', tono: 'gris' });
   });
 
+  it('retirada por la tienda no se lee como descartada por Mantención', () => {
+    expect(estadoDeTarjeta(sol({ estado: 'descartada', urgencia: 'media', retiradaEn: '2026-12-27T14:22:00Z' })))
+      .toEqual({ texto: 'Retirado por la tienda', tono: 'gris' });
+  });
+
   it('descartada y cerrada muestran su estado aunque tengan urgencia o espera', () => {
     expect(estadoDeTarjeta(sol({ estado: 'descartada', urgencia: 'media' })).texto).toBe('Descartada');
     expect(estadoDeTarjeta(sol({ estado: 'cerrada', esperaMotivo: 'material' })))

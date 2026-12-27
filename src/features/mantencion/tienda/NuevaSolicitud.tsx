@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Camera, ImagePlus, X } from 'lucide-react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { processPhoto } from '@/features/auditoria/utils/photos';
@@ -37,8 +37,10 @@ interface FotoLocal { id: string; file: File; previewUrl: string; aviso: string 
  */
 export function NuevaSolicitud({ modo = 'tienda' }: { modo?: 'tienda' | 'whatsapp' } = {}) {
   const porWhatsapp = modo === 'whatsapp';
-  const volver = porWhatsapp ? '/mantencion' : '/mantencion/tienda';
   const router = useRouter();
+  // `?tienda=`: se llegó desde los pedidos de una tienda (tablero 17). Se preselecciona esa, y al
+  // enviar o volver se regresa a ella y no a la lista.
+  const pedida = useSearchParams().get('tienda')?.trim().toUpperCase() || '';
   // La ayuda es la del supervisor («la urgencia la decide Mantención»): para Jesús cargando lo
   // de WhatsApp no aplica, y no se muestra.
   const ayuda = useAyuda(porWhatsapp ? null : 'nueva');
@@ -62,9 +64,18 @@ export function NuevaSolicitud({ modo = 'tienda' }: { modo?: 'tienda' | 'whatsap
 
   // Con una sola tienda no hay nada que elegir. Con varias se elige a propósito: preseleccionar la
   // primera haría que una solicitud de Ñuñoa saliera a nombre de Maipú por no mirar el selector.
+  // La excepción es `?tienda=`: la persona tocó «Pedir un arreglo» dentro de esa tienda.
   useEffect(() => {
-    if (tiendas.length === 1 && !tienda) setTienda(tiendas[0].codigo);
-  }, [tiendas, tienda]);
+    if (tienda) return;
+    if (tiendas.length === 1) { setTienda(tiendas[0].codigo); return; }
+    const desde = pedida ? tiendas.find(t => t.codigo.toUpperCase() === pedida) : undefined;
+    if (desde) setTienda(desde.codigo);
+  }, [tiendas, tienda, pedida]);
+
+  const deLaTienda = pedida && tiendas.some(t => t.codigo.toUpperCase() === pedida)
+    ? `?tienda=${encodeURIComponent(pedida)}` : '';
+  const volver = porWhatsapp ? '/mantencion' : `/mantencion/tienda${deLaTienda}`;
+  const conAviso = (a: string) => `${volver}${volver.includes('?') ? '&' : '?'}aviso=${a}`;
 
   // Para el aviso de posible duplicado. Sin señal no hay lista y no se avisa: no es un bloqueo.
   useEffect(() => {
@@ -135,7 +146,7 @@ export function NuevaSolicitud({ modo = 'tienda' }: { modo?: 'tienda' | 'whatsap
 
       const guardarEnCelular = async () => {
         if (await encolarSolicitud({ cuerpo, vista })) {
-          router.push(`${volver}?aviso=guardada`);
+          router.push(conAviso('guardada'));
         } else {
           // Ni salió ni quedó guardada: decirlo, nunca un «listo» falso.
           setError('No se pudo enviar ni guardar en el celular. Revisa la señal e intenta de nuevo.');
@@ -144,7 +155,7 @@ export function NuevaSolicitud({ modo = 'tienda' }: { modo?: 'tienda' | 'whatsap
 
       if (typeof navigator !== 'undefined' && !navigator.onLine) { await guardarEnCelular(); return; }
       const r = await crearSolicitud(cuerpo);
-      if (r.ok) router.push(porWhatsapp ? '/mantencion?tab=revisar&aviso=enviada' : `${volver}?aviso=enviada`);
+      if (r.ok) router.push(porWhatsapp ? '/mantencion?tab=revisar&aviso=enviada' : conAviso('enviada'));
       else if (r.red) await guardarEnCelular();
       else setError(r.error);
     } catch (e) {

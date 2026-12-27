@@ -11,7 +11,7 @@ const sol = (p: Partial<FilaSolicitud> = {}): FilaSolicitud => ({
   id: '5e814323-fdff-43fc-a363-f79ef3107927', codigo_tienda: '05LP', categoria: 'Ranurados y pallets',
   descripcion: 'Ranurado al lado de la caja', urgencia: null, estado: 'pendiente', origen: 'app',
   duplicada_de: null, espera_motivo: null, espera_desde: null, espera_nota: null,
-  creada_por_nombre: 'Erick Arcila', created_at: '2026-12-09T14:05:00Z', ...p,
+  creada_por_nombre: 'Erick Arcila', created_at: '2026-12-09T14:05:00Z', retirada_en: null, ...p,
 });
 const pieza = (p: Partial<FilaPieza> = {}): FilaPieza => ({
   id: 1, solicitud_id: '5e814323-fdff-43fc-a363-f79ef3107927', alto_cm: 128, ancho_cm: 82, cantidad: 2,
@@ -65,6 +65,7 @@ describe('textoEstado', () => {
   it('unida a otra no se lee como descartada', () => {
     expect(textoEstado({ estado: 'descartada', duplicada_de: 'x' })).toBe('Unida a otra');
     expect(textoEstado({ estado: 'descartada', duplicada_de: null })).toBe('Descartada');
+    expect(textoEstado({ estado: 'descartada', duplicada_de: null, retirada_en: '2026-12-27T14:22:00Z' })).toBe('Retirada por la tienda');
     expect(textoEstado({ estado: 'en_ejecucion', duplicada_de: null })).toBe('En ejecución');
   });
 });

@@ -23,6 +23,8 @@ export function etiquetaUrgencia(u: Urgencia): { texto: string; tono: Tono } {
  */
 export function estadoDeTarjeta(s: SolicitudMant): { texto: string; tono: Tono } {
   if (s.duplicadaDe) return { texto: 'Unida a otra', tono: 'gris' };
+  // Queda `descartada`, pero no la descartó Mantención: ver `utils/pedidoTienda.ts`.
+  if (s.retiradaEn) return { texto: 'Retirado por la tienda', tono: 'gris' };
   if (!esAbierta(s.estado)) return estadoParaTienda(s.estado);
   if (s.esperaMotivo) return { texto: `En espera · ${ETIQUETA_MOTIVO[s.esperaMotivo].texto}`, tono: 'gris' };
   if (s.urgencia) return URGENCIA[s.urgencia];

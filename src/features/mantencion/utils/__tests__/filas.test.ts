@@ -9,6 +9,7 @@ const fila: FilaSolicitud = {
   urgencia: null, estado: 'pendiente', origen: 'app', duplicada_de: null,
   espera_motivo: null, espera_desde: null, espera_nota: null,
   creada_por_nombre: 'Ingri', created_at: '2026-11-21T15:00:00Z',
+  retirada_en: null,
 };
 
 describe('solicitudDeFila', () => {
@@ -21,6 +22,13 @@ describe('solicitudDeFila', () => {
 
   it('sin nombre de tienda usa el código', () => {
     expect(solicitudDeFila(fila).nombreTienda).toBe('26ALC');
+  });
+
+  it('trae cuándo la tienda la corrigió o la retiró', () => {
+    const s = solicitudDeFila({ ...fila, retirada_en: '2026-12-27T14:22:00Z' }, { editadaEn: '2026-12-22T21:05:00Z' });
+    expect(s.editadaEn).toBe('2026-12-22T21:05:00Z');
+    expect(s.retiradaEn).toBe('2026-12-27T14:22:00Z');
+    expect(solicitudDeFila(fila)).toMatchObject({ editadaEn: null, retiradaEn: null });
   });
 
   it('categoría vacía es «sin categoría»', () => {

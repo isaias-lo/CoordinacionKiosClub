@@ -83,6 +83,13 @@ export interface SolicitudMant {
   esperaNota: string | null;
   creadaPorNombre: string | null;
   creadaEn: string;
+  /**
+   * Cuándo la tienda corrigió el texto por última vez (`null`/ausente = nunca). Sale de la
+   * bitácora, donde también queda el texto anterior. Ver `utils/pedidoTienda.ts`.
+   */
+  editadaEn?: string | null;
+  /** Cuándo la tienda la retiró. Va con `estado = 'descartada'`: «Retirado por la tienda». */
+  retiradaEn?: string | null;
   fotos: FotoMant[];
   comentarios: ComentarioMant[];
   piezas: PiezaMant[];
@@ -103,6 +110,8 @@ export interface ContextoMant {
   tiendas: TiendaMant[];
   categorias: string[];
   veTodo: boolean;
+  /** El nombre de quien mira, para «lo ingresaste tú». */
+  nombre?: string;
 }
 
 // ── Fase 2: rutas, técnicos y materiales (sql/2026-12-11_mantencion_fase2.sql) ─────────────────
