@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { indiceDestino, esMovimientoReal, ladoDeLinea } from '../reordenarTactil';
+import {
+  TOLERANCIA_DEL_DEDO_PX, esMovimientoReal, indiceDestino, ladoDeLinea, moverEnLista, seMovioDemasiado,
+} from '../reordenarTactil';
 
 describe('indiceDestino — a qué parada corresponde soltar', () => {
   it('lee el índice de la fila bajo el dedo', () => {
@@ -58,5 +60,51 @@ describe('ladoDeLinea — dónde se anuncia que va a caer la parada', () => {
     expect(ladoDeLinea(2, 2)).toBeNull();
     expect(ladoDeLinea(null, 2)).toBeNull();
     expect(ladoDeLinea(2, null)).toBeNull();
+  });
+});
+
+describe('seMovioDemasiado — mantener presionado o deslizar la lista', () => {
+  it('un dedo quieto, o que tiembla un poco, sigue esperando', () => {
+    expect(seMovioDemasiado(100, 200, 100, 200)).toBe(false);
+    expect(seMovioDemasiado(100, 200, 106, 205)).toBe(false);
+  });
+
+  it('deslizar para bajar por la lista es scroll, no arrastre', () => {
+    expect(seMovioDemasiado(100, 200, 100, 230)).toBe(true);
+  });
+
+  it('cuenta la distancia en diagonal, no cada eje por separado', () => {
+    // 8 y 8 son 11,3 px: ningún eje pasa la tolerancia, la diagonal sí.
+    expect(seMovioDemasiado(0, 0, 8, 8)).toBe(true);
+    expect(seMovioDemasiado(0, 0, TOLERANCIA_DEL_DEDO_PX, 0)).toBe(false);
+  });
+});
+
+describe('moverEnLista — mover una tienda dentro del día', () => {
+  const dia = ['16PQA', '01TPS', '02SCL', '62PLD'];
+
+  it('bajando, queda después de la de destino (como dice la línea azul)', () => {
+    expect(moverEnLista(dia, 0, 2)).toEqual(['01TPS', '02SCL', '16PQA', '62PLD']);
+  });
+
+  it('subiendo, queda antes de la de destino', () => {
+    expect(moverEnLista(dia, 3, 1)).toEqual(['16PQA', '62PLD', '01TPS', '02SCL']);
+  });
+
+  it('a la primera y a la última posición', () => {
+    expect(moverEnLista(dia, 2, 0)).toEqual(['02SCL', '16PQA', '01TPS', '62PLD']);
+    expect(moverEnLista(dia, 0, 3)).toEqual(['01TPS', '02SCL', '62PLD', '16PQA']);
+  });
+
+  it('soltar sobre sí misma o fuera de la lista no cambia nada', () => {
+    expect(moverEnLista(dia, 1, 1)).toEqual(dia);
+    expect(moverEnLista(dia, 1, 4)).toEqual(dia);
+    expect(moverEnLista(dia, -1, 2)).toEqual(dia);
+  });
+
+  it('no modifica la lista original', () => {
+    const original = [...dia];
+    moverEnLista(dia, 0, 3);
+    expect(dia).toEqual(original);
   });
 });

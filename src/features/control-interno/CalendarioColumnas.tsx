@@ -14,6 +14,8 @@ import {
 } from '@/lib/calendarioCongeladosSync';
 import { TIENDAS_INICIAL, GPS_INICIAL } from '@/features/despacho/rutas/data/tiendas';
 import { tipoTienda } from '@/features/despacho/rutas/utils/tipoTienda';
+import { useReordenarTactil } from '@/features/despacho/rutas/utils/useReordenarTactil';
+import { ladoDeLinea, moverEnLista } from '@/features/despacho/rutas/utils/reordenarTactil';
 import {
   grupoCalendario, tipoVisual, buscarTiendas, fueraDeGrupo, moverASuGrupo,
   fusionarCalendario, mismoCalendario, type Sugerencia,
@@ -127,6 +129,17 @@ export default function CalendarioColumnas({
   });
 
   const ddRef = useRef<{ dia: string | null; cod: string | null; idx: number }>({ dia: null, cod: null, idx: -1 });
+  // En un teléfono el arrastre de mouse (`draggable`) no anda: ahí se arrastra con el dedo,
+  // manteniendo presionada la tienda (`ReordenTactil`). Y se apaga `draggable`, para que el
+  // mantener presionado no lo tome el sistema como su propio arrastre.
+  const [tactil, setTactil] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia('(hover: none) and (pointer: coarse)');
+    const ver = () => setTactil(mq.matches);
+    ver();
+    mq.addEventListener?.('change', ver);
+    return () => mq.removeEventListener?.('change', ver);
+  }, []);
   const pendingResolveRef = useRef<string[]>([]);
   const [tiendasDB, setTiendasDB] = useState<Record<string, TiendaCal>>({});
   const [apagadas, setApagadas]   = useState<Set<string>>(new Set());
@@ -355,6 +368,17 @@ export default function CalendarioColumnas({
         if (from >= 0) src.splice(from, 1);
         if (!dst.includes(cod)) dst.splice(targetIdx, 0, cod);
       }
+      return next;
+    });
+  }
+
+  // Con el dedo: mover una tienda dentro del mismo día (ver `moverEnLista`).
+  function moverEnDia(dia: string, desde: number, hasta: number) {
+    setLocal(prev => {
+      if (!prev?.[dia]) return prev;
+      const g = grp as 'rm' | 'costa' | 'fal';
+      const next: CalRecord = JSON.parse(JSON.stringify(prev));
+      next[dia][g] = moverEnLista(next[dia][g] ?? [], desde, hasta);
       return next;
     });
   }
@@ -974,19 +998,27 @@ export default function CalendarioColumnas({
                       minWidth: 118,
                     }}
                   >
+                    <ReordenTactil largo={tiendas.length} onSoltar={(desde, hasta) => moverEnDia(dia, desde, hasta)}>
+                    {t => (
+                    <div ref={t.contenedorRef}>
                     {tiendas.map((cod, i) => {
                       const tipo = getTipo(cod);
                       const ts   = TYPE_STYLE[tipo];
                       const nombre = getNombre(cod);
                       const showLineBefore = dragOver?.dia === dia && dragOver?.idx === i;
-                      const isDragging = ddRef.current.dia === dia && ddRef.current.cod === cod;
+                      // Con el dedo, la línea va arriba o abajo de la tienda de destino según desde dónde
+                      // viene: es donde va a quedar (ver `ladoDeLinea`).
+                      const ladoTactil = t.destinoIdx === i ? ladoDeLinea(t.arrastrandoIdx, i) : null;
+                      const isDragging = (ddRef.current.dia === dia && ddRef.current.cod === cod) || t.arrastrandoIdx === i;
                       return (
-                        <div key={cod}>
-                          {showLineBefore && (
+                        <div key={cod} data-idx={i}>
+                          {(showLineBefore || ladoTactil === 'arriba') && (
                             <div style={{ height: 3, borderRadius: 2, background: '#1E40AF', margin: '2px 2px 4px' }} />
                           )}
                           <div
-                            draggable={!readOnly}
+                            draggable={!readOnly && !tactil}
+                            onTouchStart={readOnly ? undefined : e => t.presionar(e, i)}
+                            onContextMenu={tactil ? e => e.preventDefault() : undefined}
                             onDragStart={readOnly ? undefined : e => onDragStart(e, dia, cod, i)}
                             onDragEnd={readOnly ? undefined : onDragEnd}
                             onDragEnter={readOnly ? undefined : e => {
@@ -1003,7 +1035,7 @@ export default function CalendarioColumnas({
                               border: '1px solid #E2E8F0', borderLeft: `3px solid ${ts.accent}`,
                               borderRadius: 6, padding: '8px 11px', marginBottom: 6,
                               fontSize: 15, fontWeight: 700, fontFamily: 'monospace',
-                              cursor: 'grab', userSelect: 'none',
+                              cursor: 'grab', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none',
                               opacity: isDragging ? 0.4 : 1,
                               transition: 'background 0.12s ease',
                             }}
@@ -1014,6 +1046,7 @@ export default function CalendarioColumnas({
                             {!readOnly && (
                               <button type="button" draggable={false}
                                 onClick={e => { e.stopPropagation(); remove(dia, cod); }}
+                                onTouchStart={e => e.stopPropagation()}
                                 aria-label={`Quitar ${displayCode(cod)} de ${DNOM[dia]}`}
                                 style={{
                                   marginLeft: 8, opacity: 0.45,
@@ -1028,9 +1061,15 @@ export default function CalendarioColumnas({
                               ><X size={12} /></button>
                             )}
                           </div>
+                          {ladoTactil === 'abajo' && (
+                            <div style={{ height: 3, borderRadius: 2, background: '#1E40AF', margin: '2px 2px 4px' }} />
+                          )}
                         </div>
                       );
                     })}
+                    </div>
+                    )}
+                    </ReordenTactil>
 
                     {/* Insert indicator after last chip */}
                     {dragOver?.dia === dia && dragOver?.idx === tiendas.length && (
@@ -1131,4 +1170,17 @@ export default function CalendarioColumnas({
     </div>
     </>
   );
+}
+
+/**
+ * El arrastre con el dedo de UNA columna del calendario. Es un componente y no una llamada directa
+ * porque cada día necesita su propio `useReordenarTactil`, y los hooks no pueden ir dentro de un `map`.
+ */
+function ReordenTactil({ largo, onSoltar, children }: {
+  largo: number;
+  onSoltar: (desde: number, hasta: number) => void;
+  children: (t: ReturnType<typeof useReordenarTactil>) => React.ReactNode;
+}) {
+  const t = useReordenarTactil(largo, onSoltar);
+  return <>{children(t)}</>;
 }
