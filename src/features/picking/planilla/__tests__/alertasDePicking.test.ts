@@ -85,9 +85,17 @@ describe('sin tanda hace más de 15 minutos', () => {
           toLocation: `WH/PICK/${tienda}/Stock`, asignadoEn: od('2026-12-23', desde), validadoEn: od('2026-12-23', hasta) });
   const hasta1036 = [bw('BATCH/DT/77728', '08:08', '10:36', '99REC/DT/166001')];
   const hasta1209 = [...hasta1036, bw('BATCH/DT/77832', '11:00', '12:09', '99REC/DT/166050', '29CFL')];
+  // Lo que queda por asignar ese día: un movimiento con stock y sin nadie. Desde el 27/12/2026 la
+  // alerta sale solo si en el área queda algo así (ver la cabecera de alertasDePicking.ts), así que
+  // cada caso lo lleva y prueba lo suyo.
+  const pendiente = (o: Partial<MovimientoOdoo> = {}) => mov({
+    ref: '99REC/DT/166999', responsable: '', estado: 'assigned', enTanda: false, tanda: null, dia: '2026-12-23',
+    origin: 'Abastecimiento Comida - 62PLD', toLocation: 'WH/PICK/62PLD/Stock', ...o,
+  });
+  const conPendiente = (ops: MovimientoOdoo[]) => [...ops, pendiente()];
 
   it('a las 10:52 avisa en rojo: 16 minutos desde la validación de las 10:36', () => {
-    const r = alertasDePicking(hasta1036, a('2026-12-23', '10:52'));
+    const r = alertasDePicking(conPendiente(hasta1036), a('2026-12-23', '10:52'));
     expect(r.sinTanda).toEqual([{
       cuenta: 'Bodega Web', especialidad: 'seco', ultimaTienda: '31TLC',
       validadaEn: a('2026-12-23', '10:36').getTime(), minutos: 16, colacion: false,
@@ -95,11 +103,11 @@ describe('sin tanda hace más de 15 minutos', () => {
   });
 
   it('a las 10:50, 14 minutos, todavía no', () => {
-    expect(alertasDePicking(hasta1036, a('2026-12-23', '10:50')).sinTanda).toEqual([]);
+    expect(alertasDePicking(conPendiente(hasta1036), a('2026-12-23', '10:50')).sinTanda).toEqual([]);
   });
 
   it('el hueco que empieza a las 12:09 va marcado «¿colación?»: todavía no almorzó', () => {
-    const r = alertasDePicking(hasta1209, a('2026-12-23', '12:26'));
+    const r = alertasDePicking(conPendiente(hasta1209), a('2026-12-23', '12:26'));
     expect(r.sinTanda.map(s => [s.cuenta, s.minutos, s.ultimaTienda, s.colacion])).toEqual([['Bodega Web', 17, '29CFL', true]]);
   });
 
@@ -111,13 +119,14 @@ describe('sin tanda hace más de 15 minutos', () => {
     const r = alertasDePicking([
       p18('BATCH/DT/77877', '12:15', '14:08', '99REC/DT/166101'),
       p18('BATCH/DT/77945', '15:24', '15:40', '99REC/DT/166150'),
+      pendiente(),
     ], a('2026-12-23', '15:58'));
     expect(r.sinTanda.map(s => [s.cuenta, s.minutos, s.colacion])).toEqual([['Pickers 18', 18, false]]);
   });
 
   it('con una tanda asignada no está sin tanda', () => {
     const r = alertasDePicking([
-      ...hasta1036,
+      ...conPendiente(hasta1036),
       mov({ ref: '99REC/DT/166050', responsable: 'Bodega Web', tanda: 'BATCH/DT/77832', dia: '2026-12-23',
             estado: 'assigned', asignadoEn: od('2026-12-23', '11:00') }),
     ], a('2026-12-23', '11:20'));
@@ -132,13 +141,14 @@ describe('sin tanda hace más de 15 minutos', () => {
             asignadoEn: od(dia, '11:30'), validadoEn: od(dia, '13:10') }),
       mov({ ref: '99REC/DT/166502', responsable: 'Pickers 7', tanda: 'BATCH/DT/78011', dia,
             asignadoEn: od(dia, '12:00'), validadoEn: od(dia, '13:15') }),
+      pendiente({ dia }),
     ];
     expect(alertasDePicking(ops, a(dia, '13:40')).sinTanda.map(s => s.cuenta)).toEqual(['Pickers 2', 'Pickers 7']);
     expect(alertasDePicking(ops, a(dia, '14:05')).sinTanda).toEqual([]);
   });
 
   it('después del fin del turno no avisa (miércoles, 17:30)', () => {
-    const ops = [bw('BATCH/DT/77992', '16:26', '17:10', '99REC/DT/166300')];
+    const ops = conPendiente([bw('BATCH/DT/77992', '16:26', '17:10', '99REC/DT/166300')]);
     expect(alertasDePicking(ops, a('2026-12-23', '17:31')).sinTanda).toEqual([]);
   });
 
@@ -148,13 +158,52 @@ describe('sin tanda hace más de 15 minutos', () => {
       bw('BATCH/DT/77990', '16:20', '17:05', '99REC/DT/166290'),
       mov({ ref: '99REC/DT/166295', responsable: 'Pickers 14', tanda: 'BATCH/DT/77991', dia: '2026-12-23',
             asignadoEn: od('2026-12-23', '16:30'), validadoEn: od('2026-12-23', '17:20') }),
+      pendiente(),
     ];
     expect(alertasDePicking(ops, a('2026-12-23', '17:25')).sinTanda).toEqual([]);
   });
 
   it('lo validado ayer no cuenta como el último de hoy', () => {
-    const ops = [mov({ ref: '99REC/DT/165990', responsable: 'Pickers 9', tanda: 'BATCH/DT/77700', dia: '2026-12-22',
-                      asignadoEn: od('2026-12-22', '15:00'), validadoEn: od('2026-12-22', '16:50') })];
+    const ops = conPendiente([mov({ ref: '99REC/DT/165990', responsable: 'Pickers 9', tanda: 'BATCH/DT/77700', dia: '2026-12-22',
+                      asignadoEn: od('2026-12-22', '15:00'), validadoEn: od('2026-12-22', '16:50') })]);
     expect(alertasDePicking(ops, a('2026-12-23', '09:00')).sinTanda).toEqual([]);
+  });
+});
+
+describe('sin tanda: solo mientras quede algo por asignar en su área (27/12/2026)', () => {
+  const dia = '2026-12-23';
+  const hecho = mov({ ref: '99REC/DT/166001', responsable: 'Bodega Web', tanda: 'BATCH/DT/77728', dia,
+    origin: 'Abastecimiento Hogar - 31TLC', toLocation: 'WH/PICK/31TLC/Stock',
+    asignadoEn: od(dia, '08:08'), validadoEn: od(dia, '10:36') });
+  const libre = (o: Partial<MovimientoOdoo> = {}) => mov({ ref: '99REC/DT/166999', responsable: '', estado: 'assigned',
+    enTanda: false, tanda: null, dia, origin: 'Abastecimiento Comida - 62PLD', toLocation: 'WH/PICK/62PLD/Stock', ...o });
+  const a1052 = a(dia, '10:52');
+
+  it('con todo asignado ya no avisa: quien terminó no tiene qué tomar', () => {
+    expect(alertasDePicking([hecho], a1052).sinTanda).toEqual([]);
+  });
+
+  it('con algo sin asignar en Seco, avisa como siempre', () => {
+    expect(alertasDePicking([hecho, libre()], a1052).sinTanda.map(s => [s.cuenta, s.minutos])).toEqual([['Bodega Web', 16]]);
+  });
+
+  it('lo que falta en Congelados no deja en rojo a quien terminó en Seco', () => {
+    expect(alertasDePicking([hecho, libre({ origin: 'Abastecimiento Congelados - 62PLD' })], a1052).sinTanda).toEqual([]);
+  });
+
+  it('lo creado a nombre de «Abastecimiento» y sin darse cuenta como por asignar, igual que en la barra', () => {
+    expect(alertasDePicking([hecho, libre({ responsable: 'Abastecimiento' })], a1052).sinTanda.map(s => s.cuenta))
+      .toEqual(['Bodega Web']);
+  });
+
+  it('lo que espera stock no se puede asignar: no cuenta', () => {
+    expect(alertasDePicking([hecho, libre({ estado: 'confirmed' })], a1052).sinTanda).toEqual([]);
+  });
+
+  it('la de 2 h 30 sigue aunque ya no quede nada por asignar', () => {
+    const abierta = mov({ ref: '99REC/DT/166010', responsable: 'Pickers 3', tanda: 'BATCH/DT/77730', dia,
+      estado: 'assigned', asignadoEn: od(dia, '08:00') });
+    expect(alertasDePicking([hecho, abierta], a(dia, '10:40')).tandasLargas.map(t => [t.tanda, t.minutos]))
+      .toEqual([['BATCH/DT/77730', 160]]);
   });
 });
