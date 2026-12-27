@@ -335,6 +335,9 @@ function TarjetaTrabajo(
   const u = URGENCIA[s?.urgencia ?? 'leve'];
   const foto = s?.fotos.find(f => f.tipo === 'antes' && f.url);
   const nota = s?.comentarios.filter(c => c.tipo === 'nota_mantencion').at(-1);
+  // Lo último que escribió la tienda: en ruta ya no corrige el texto, solo suma aclaraciones
+  // (ver `utils/pedidoTienda.ts`), y el técnico tiene que verlas.
+  const deLaTienda = s?.comentarios.filter(c => c.tipo === 'respuesta').at(-1);
   return (
     <article className="space-y-2 rounded-xl p-3"
       style={{ background: 'var(--color-bg)', border: '1px solid var(--color-border)', borderLeft: `6px solid ${t.resultado === 'listo' ? 'var(--est-ok)' : t.resultado ? 'var(--est-error)' : u.barra}` }}>
@@ -352,6 +355,7 @@ function TarjetaTrabajo(
           </div>
           <p className="font-bold">{s?.descripcion ?? 'Trabajo'}</p>
           {nota && <p className="text-sm"><span className="font-semibold">Jesús:</span> {nota.texto}</p>}
+          {deLaTienda && <p className="text-sm"><span className="font-semibold">La tienda:</span> {deLaTienda.texto}</p>}
         </div>
       </div>
       {t.resultado ? (

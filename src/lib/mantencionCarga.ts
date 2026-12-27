@@ -68,6 +68,25 @@ export async function comentariosDe(sb: SupabaseClient, ids: string[]): Promise<
   return out;
 }
 
+/**
+ * Cuándo la tienda corrigió cada solicitud por última vez. Sale de la bitácora y no de una columna:
+ * corregir ya deja ahí el texto anterior (ver `utils/pedidoTienda.ts`), y el evento trae la hora.
+ */
+export async function editadasDe(sb: SupabaseClient, ids: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  for (const tanda of enTandas(ids)) {
+    const filas = await todasLasFilas<{ solicitud_id: string; created_at: string }>(
+      (desde, hasta) => sb.from('mant_eventos').select('solicitud_id, created_at')
+        .eq('campo', 'descripcion').in('solicitud_id', tanda).order('id').range(desde, hasta),
+    );
+    for (const f of filas) {
+      const ya = out.get(f.solicitud_id);
+      if (!ya || f.created_at > ya) out.set(f.solicitud_id, f.created_at);
+    }
+  }
+  return out;
+}
+
 export type FotosLeidas = Extract<ReturnType<typeof leerFotos>, { ok: true }>['fotos'];
 
 export async function subirFotos(

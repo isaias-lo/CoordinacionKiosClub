@@ -10,6 +10,7 @@ import type { AccionTecnico, Cierre, EstadoMaterial, PublicarRuta } from './util
 import type { CuerpoSolicitud } from './colaMantencion';
 import type { ConfigMant, ParDescartado } from './utils/tablero';
 import type { AccionSolicitud } from './utils/acciones';
+import type { AccionTienda } from './utils/pedidoTienda';
 import type { CambioPieza } from './utils/piezas';
 import type { ResultadoHoja } from './utils/hojaRegistro';
 
@@ -73,6 +74,15 @@ export async function comentar(
     body: JSON.stringify({ solicitudId, tipo, texto }),
   }));
   return r.comentario;
+}
+
+/** La tienda corrige o retira un pedido suyo, solo mientras está «Recibido» (ver `pedidoTienda.ts`). */
+export async function cambiarPedido(
+  solicitudId: string, accion: AccionTienda,
+): Promise<{ editadaEn: string | null; retiradaEn: string | null }> {
+  return leer(await fetch(`/api/mantencion/solicitudes/${encodeURIComponent(solicitudId)}/tienda`, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(accion),
+  }));
 }
 
 /* ── Panel de Mantención ──────────────────────────────────────────────────────────────────── */

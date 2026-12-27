@@ -29,6 +29,7 @@ export async function GET(request: NextRequest) {
       tiendas,
       categorias: (cats.data ?? []).map(c => c.nombre as string),
       veTodo: veTodo(persona.role),
+      nombre: persona.name,
     };
     return NextResponse.json(cuerpo);
   } catch (err) {

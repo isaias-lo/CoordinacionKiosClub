@@ -117,6 +117,27 @@ describe('historialParaTienda', () => {
     ]);
   });
 
+  it('lo que la tienda escribe sin que le pregunten es una aclaración; después de una pregunta, respuesta', () => {
+    const h = historialParaTienda({ ...sol, estado: 'programada' }, [
+      c('a', 'respuesta', '2026-11-20T09:00:00Z', 'Es la del patio'),
+      c('a', 'pregunta', '2026-11-20T10:00:00Z', '¿Desde cuándo?'),
+      c('a', 'respuesta', '2026-11-20T11:00:00Z', 'Desde el lunes'),
+    ], ahora);
+    expect(h).toContain('Aclaración de la tienda: Es la del patio');
+    expect(h).toContain('Respuesta de la tienda: Desde el lunes');
+  });
+
+  it('corregida por la tienda queda en el historial, y retirada es lo último', () => {
+    const h = historialParaTienda({
+      ...sol, estado: 'descartada', editadaEn: '2026-11-20T15:00:00Z', retiradaEn: '2026-11-21T14:00:00Z',
+    }, [], ahora);
+    expect(h).toEqual([
+      'Ingresada por la tienda · hace 2 días',
+      'Corregida por la tienda · ayer',
+      'La tienda la retiró · hoy',
+    ]);
+  });
+
   it('no muestra las notas para el técnico', () => {
     const h = historialParaTienda(sol, [c('a', 'nota_mantencion', '2026-11-20T10:00:00Z', 'llevar escalera')], ahora);
     expect(h.join(' ')).not.toMatch(/escalera/);

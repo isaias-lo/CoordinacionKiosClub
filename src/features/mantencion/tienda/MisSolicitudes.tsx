@@ -1,33 +1,44 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Plus } from 'lucide-react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { useContextoMant } from '../useContextoMant';
-import { comentar, traerSolicitudes } from '../apiCliente';
+import { traerSolicitudes } from '../apiCliente';
 import {
   descartarDeCola, drenarSolicitudes, solicitudesEnCola, type SolicitudPendiente,
 } from '../colaMantencion';
-import {
-  esAbierta, estadoParaTienda, haceCuanto, historialParaTienda, preguntasSinResponder,
-} from '../utils/conversacion';
+import { haceCuanto, preguntasSinResponder } from '../utils/conversacion';
 import { tituloDeSolicitud } from '../utils/formulario';
-import { textoPieza } from '../utils/piezas';
+import { contar } from '../utils/plural';
+import {
+  cuandoCorto, estadoDelPedido, filasDeTiendas, pedidosDeLaTienda, seCorrigeORetira,
+} from '../utils/pedidoTienda';
 import type { ComentarioMant, SolicitudMant } from '../tipos';
-import { Aviso, BotonSecundario, Insignia, Tarjeta, estiloCampo } from '../ui';
+import { Aviso, Insignia, Tarjeta } from '../ui';
 import { BotonComoFunciona, CuadroAyuda, useAyuda } from '../Ayuda';
+import { ListaTiendas } from './ListaTiendas';
+import { Responder } from './Responder';
+import { TarjetaPedido } from './TarjetaPedido';
 
-type FiltroEstado = 'abiertas' | 'cerradas' | 'todas';
+/** Cuántos cerrados se ven antes de «Ver todos». */
+const CERRADOS_A_LA_VISTA = 5;
 
 /**
- * /mantencion/tienda — lo que ve el supervisor de tienda: arriba las preguntas de Mantención que lo
- * esperan, abajo sus solicitudes. Celular primero.
+ * /mantencion/tienda — lo que ve quien pide arreglos (tablero 17, aprobado el 26/12/2026).
+ *
+ * Con varias tiendas abre en la lista de tiendas, con buscador; tocando una se ven sus pedidos.
+ * Con una sola, va directo a ella. La tienda elegida viaja en `?tienda=` para que el botón
+ * «atrás» del celular vuelva a la lista y para que «Pedir un arreglo» regrese a la misma tienda.
+ * Celular primero.
  */
 export function MisSolicitudes() {
   const params = useSearchParams();
+  const router = useRouter();
   const aviso = params.get('aviso');
+  const pedida = params.get('tienda')?.trim().toUpperCase() || null;
   const ayuda = useAyuda('mis');
   const { contexto, error: errorContexto } = useContextoMant();
 
@@ -35,9 +46,12 @@ export function MisSolicitudes() {
   const [errorLista, setErrorLista] = useState<string | null>(null);
   const [cola, setCola] = useState<SolicitudPendiente[]>([]);
   const [sinSenal, setSinSenal] = useState(false);
-  const [tienda, setTienda] = useState('');
-  const [filtro, setFiltro] = useState<FiltroEstado>('abiertas');
-  const [abierta, setAbierta] = useState<string | null>(null);
+  const [busqueda, setBusqueda] = useState('');
+  const [toast, setToast] = useState<string | null>(null);
+  const [verCerrados, setVerCerrados] = useState(false);
+  // Si a la tienda se llegó desde la lista, «←» es volver atrás; si se entró directo (al volver de
+  // «Pedir un arreglo»), atrás no es la lista y se reemplaza la dirección.
+  const vinoDeLaLista = useRef(false);
 
   const cargarLista = useCallback(async () => {
     try {
@@ -71,265 +85,198 @@ export function MisSolicitudes() {
     };
   }, [cargarLista, refrescarCola, enviarCola]);
 
-  const alResponder = (c: ComentarioMant) => {
-    setSolicitudes(prev => prev?.map(s => s.id === c.solicitudId ? { ...s, comentarios: [...s.comentarios, c] } : s) ?? prev);
-  };
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 6000);
+    return () => clearTimeout(t);
+  }, [toast]);
 
   const todas = useMemo(() => solicitudes ?? [], [solicitudes]);
-  const esperan = useMemo(() => {
-    const porId = new Map(todas.map(s => [s.id, s]));
-    return preguntasSinResponder(todas.flatMap(s => s.comentarios))
-      .map(p => ({ pregunta: p, solicitud: porId.get(p.solicitudId)! }))
-      .filter(x => x.solicitud);
-  }, [todas]);
+  const preguntas = useMemo(() => preguntasSinResponder(todas.flatMap(s => s.comentarios)), [todas]);
+  const conPregunta = useMemo(() => new Set(preguntas.map(p => p.solicitudId)), [preguntas]);
 
-  const visibles = todas.filter(s =>
-    (!tienda || s.codigoTienda === tienda)
-    && (filtro === 'todas' || (filtro === 'abiertas' ? esAbierta(s.estado) : !esAbierta(s.estado))));
-  const enCola = cola.filter(i => !i.bloqueado && (!tienda || i.payload.cuerpo.codigoTienda === tienda));
+  const tiendas = useMemo(() => contexto?.tiendas ?? [], [contexto]);
+  const sinTiendas = contexto !== null && tiendas.length === 0;
+  const soloLectura = !!contexto?.veTodo;
+  const enCola = cola.filter(i => !i.bloqueado);
   const rechazadas = cola.filter(i => i.bloqueado);
 
-  const tiendas = contexto?.tiendas ?? [];
-  const sinTiendas = contexto !== null && tiendas.length === 0;
+  const filas = useMemo(
+    () => filasDeTiendas(tiendas, todas, preguntas, enCola.map(i => i.payload.cuerpo.codigoTienda)),
+    [tiendas, todas, preguntas, enCola],
+  );
+  const unaSola = tiendas.length === 1;
+  const elegida = unaSola ? tiendas[0] : tiendas.find(t => t.codigo.toUpperCase() === pedida) ?? null;
+
+  const elegir = (codigo: string) => {
+    vinoDeLaLista.current = true;
+    setVerCerrados(false);
+    router.push(`/mantencion/tienda?tienda=${encodeURIComponent(codigo)}`);
+  };
+  const aLaLista = () => {
+    if (vinoDeLaLista.current) { vinoDeLaLista.current = false; router.back(); return; }
+    router.replace('/mantencion/tienda');
+  };
+
+  const alCambiar = (id: string, cambio: Partial<SolicitudMant>) =>
+    setSolicitudes(prev => prev?.map(s => s.id === id ? { ...s, ...cambio } : s) ?? prev);
+  const alComentar = (c: ComentarioMant) =>
+    setSolicitudes(prev => prev?.map(s => s.id === c.solicitudId ? { ...s, comentarios: [...s.comentarios, c] } : s) ?? prev);
+
+  const avisos = (
+    <>
+      {sinSenal && (
+        <Aviso tono="aviso">
+          Sin señal. Lo que envíes queda guardado en el celular y sale solo cuando vuelva la conexión.
+        </Aviso>
+      )}
+      {aviso === 'enviada' && <Aviso tono="ok">Enviado. Mantención lo revisa y te avisa aquí qué sigue.</Aviso>}
+      {aviso === 'guardada' && (
+        <Aviso tono="aviso">Quedó guardado en el celular y se envía solo cuando vuelva la señal.</Aviso>
+      )}
+      {toast && <Aviso tono="ok">{toast}</Aviso>}
+      {rechazadas.map(r => (
+        <Aviso key={r.id} tono="error">
+          <div>No se pudo enviar «{tituloDeSolicitud(r.payload.cuerpo.descripcion, 50)}»: {r.ultimoError ?? 'el servidor lo rechazó'}.</div>
+          <button type="button" className="mt-2 underline font-semibold"
+            onClick={async () => { await descartarDeCola(r.id); await refrescarCola(); }}>
+            Descartarlo y pedirlo de nuevo
+          </button>
+        </Aviso>
+      ))}
+      {errorLista && !solicitudes && (
+        <Aviso tono="error">
+          No se pudieron cargar tus pedidos ({errorLista}).{' '}
+          <button type="button" className="underline font-semibold" onClick={() => void cargarLista()}>Reintentar</button>
+        </Aviso>
+      )}
+      {errorContexto && !contexto && <Aviso tono="error">No se pudo cargar Mantención ({errorContexto}).</Aviso>}
+    </>
+  );
+
+  const pedirArreglo = (codigo?: string) => (
+    <Link href={codigo ? `/mantencion/tienda/nueva?tienda=${encodeURIComponent(codigo)}` : '/mantencion/tienda/nueva'}
+      className="flex min-h-[52px] items-center justify-center gap-2 rounded-xl text-base font-bold"
+      style={{ background: 'var(--color-primary)', color: '#fff' }}>
+      <Plus className="h-5 w-5" aria-hidden="true" /> Pedir un arreglo
+    </Link>
+  );
+
+  const cargando = solicitudes === null && !errorLista;
+  const accionAyuda = ayuda.abierta === false ? <BotonComoFunciona onClick={ayuda.abrir} /> : undefined;
+
+  // ── La lista de tiendas ──
+  if (!elegida) {
+    const subtitulo = [contexto?.nombre, tiendas.length ? contar(tiendas.length, 'tienda') : null].filter(Boolean).join(' · ');
+    return (
+      // El <main> del AppShell es `overflow-hidden`: cada pantalla trae su propio scroll. Con
+      // `min-h-full` el formulario quedaba cortado bajo las medidas y no se podía bajar (03/12/2026).
+      <div className="h-full overflow-y-auto" style={{ background: 'var(--color-bg)' }}>
+        <PageHeader className="sticky top-0 z-10" title="Mantención" subtitle={subtitulo || 'Pedidos de tienda'} actions={accionAyuda} />
+        <main className="mx-auto max-w-xl space-y-4 px-4 py-4">
+          {avisos}
+          {ayuda.abierta && <CuadroAyuda pantalla="mis" alEntender={ayuda.cerrar} />}
+          {sinTiendas ? (
+            <Tarjeta>
+              <p className="font-semibold">Todavía no tienes tiendas asignadas.</p>
+              <p className="mt-1 text-sm" style={{ color: 'var(--color-text-sub)' }}>
+                Pídele a Mantención que te asigne las tuyas. Cuando lo haga, aquí vas a poder pedir arreglos.
+              </p>
+            </Tarjeta>
+          ) : (<>
+            {pedirArreglo()}
+            {cargando || contexto === null
+              ? <p className="text-sm" style={{ color: 'var(--color-text-sub)' }}>Cargando…</p>
+              : <ListaTiendas filas={filas} busqueda={busqueda} alBuscar={setBusqueda} alElegir={elegir} todas={soloLectura} />}
+          </>)}
+        </main>
+      </div>
+    );
+  }
+
+  // ── Los pedidos de una tienda ──
+  const { abiertos, cerrados } = pedidosDeLaTienda(todas, elegida.codigo);
+  const colaDeEsta = enCola.filter(i => i.payload.cuerpo.codigoTienda.toUpperCase() === elegida.codigo.toUpperCase());
+  const esperan = preguntas
+    .map(p => ({ pregunta: p, solicitud: abiertos.find(s => s.id === p.solicitudId) }))
+    .filter((x): x is { pregunta: ComentarioMant; solicitud: SolicitudMant } => !!x.solicitud);
+  const nAbiertos = abiertos.length + colaDeEsta.length;
+  const hayRecibidos = !soloLectura && abiertos.some(seCorrigeORetira);
+  const cerradosVisibles = verCerrados ? cerrados : cerrados.slice(0, CERRADOS_A_LA_VISTA);
 
   return (
-    // El <main> del AppShell es `overflow-hidden`: cada pantalla trae su propio scroll. Con
-    // `min-h-full` el formulario quedaba cortado bajo las medidas y no se podía bajar (03/12/2026).
     <div className="h-full overflow-y-auto" style={{ background: 'var(--color-bg)' }}>
-      <PageHeader
-        className="sticky top-0 z-10"
-        title="Mantención"
-        subtitle={tiendas.length ? `${tiendas.length} ${tiendas.length === 1 ? 'tienda' : 'tiendas'} a cargo` : 'Solicitudes de tienda'}
-        actions={ayuda.abierta === false ? <BotonComoFunciona onClick={ayuda.abrir} /> : undefined}
-      />
-      <main className="mx-auto max-w-xl px-4 py-4 space-y-4">
-        {sinSenal && (
-          <Aviso tono="aviso">
-            Sin señal. Lo que envíes queda guardado en el celular y sale solo cuando vuelva la conexión.
-          </Aviso>
-        )}
-        {aviso === 'enviada' && <Aviso tono="ok">Solicitud enviada. Mantención la va a revisar.</Aviso>}
-        {aviso === 'guardada' && (
-          <Aviso tono="aviso">Quedó guardada en el celular y se envía sola cuando vuelva la señal.</Aviso>
-        )}
-        {rechazadas.map(r => (
-          <Aviso key={r.id} tono="error">
-            <div>No se pudo enviar «{tituloDeSolicitud(r.payload.cuerpo.descripcion, 50)}»: {r.ultimoError ?? 'el servidor la rechazó'}.</div>
-            <button type="button" className="mt-2 underline font-semibold"
-              onClick={async () => { await descartarDeCola(r.id); await refrescarCola(); }}>
-              Descartarla y crearla de nuevo
-            </button>
-          </Aviso>
+      <PageHeader className="sticky top-0 z-10" title={elegida.nombre}
+        subtitle={`${elegida.codigo} · ${contar(nAbiertos, 'abierta')}`}
+        onBack={unaSola ? undefined : aLaLista} actions={accionAyuda} />
+      <main className="mx-auto max-w-xl space-y-4 px-4 py-4">
+        {avisos}
+        {ayuda.abierta && <CuadroAyuda pantalla="mis" alEntender={ayuda.cerrar} />}
+        {pedirArreglo(elegida.codigo)}
+
+        {esperan.map(({ pregunta, solicitud }) => (
+          <Responder key={pregunta.id} pregunta={pregunta} solicitud={solicitud} alResponder={alComentar} soloLectura={soloLectura} />
         ))}
 
-        {ayuda.abierta && <CuadroAyuda pantalla="mis" alEntender={ayuda.cerrar} />}
-
-        {sinTiendas ? (
-          <Tarjeta>
-            <p className="font-semibold">Todavía no tienes tiendas asignadas.</p>
-            <p className="mt-1 text-sm" style={{ color: 'var(--color-text-sub)' }}>
-              Pídele a Mantención que te asigne las tuyas. Cuando lo haga, aquí vas a poder crear solicitudes.
+        <section aria-labelledby="tus-pedidos" className="space-y-3">
+          <h2 id="tus-pedidos" className="text-base font-bold">Tus pedidos</h2>
+          {hayRecibidos && (
+            <p className="text-sm" style={{ color: 'var(--color-text-sub)' }}>
+              Mientras un pedido está <strong>Recibido</strong> lo puedes corregir o retirar. Cuando Mantención lo pone en
+              una ruta, ya no se cambia: agrega una aclaración.
             </p>
-          </Tarjeta>
-        ) : (
-          <Link href="/mantencion/tienda/nueva"
-            className="flex min-h-[52px] items-center justify-center gap-2 rounded-xl text-base font-bold"
-            style={{ background: 'var(--color-primary)', color: '#fff' }}>
-            <Plus className="h-5 w-5" aria-hidden="true" /> Nueva solicitud
-          </Link>
-        )}
-
-        {esperan.length > 0 && (
-          <section aria-labelledby="te-esperan" className="space-y-3">
-            <h2 id="te-esperan" className="text-sm font-bold uppercase tracking-wide" style={{ color: 'var(--est-aviso)' }}>
-              Te esperan · {esperan.length} {esperan.length === 1 ? 'pregunta' : 'preguntas'} de Mantención
-            </h2>
-            {esperan.map(({ pregunta, solicitud }) => (
-              <Responder key={pregunta.id} pregunta={pregunta} solicitud={solicitud} alResponder={alResponder}
-                soloLectura={!!contexto?.veTodo} />
-            ))}
-          </section>
-        )}
-
-        <section aria-labelledby="mis-solicitudes" className="space-y-3">
-          <div className="flex items-baseline justify-between">
-            <h2 id="mis-solicitudes" className="text-base font-bold" style={{ color: 'var(--color-text)' }}>Mis solicitudes</h2>
-            <span className="text-sm" style={{ color: 'var(--color-text-sub)' }}>{visibles.length + enCola.length}</span>
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            {tiendas.length > 1 && (
-              <label className="flex-1 min-w-[10rem]">
-                <span className="sr-only">Tienda</span>
-                <select value={tienda} onChange={e => setTienda(e.target.value)}
-                  className="w-full min-h-[44px] rounded-xl px-3 text-sm" style={estiloCampo}>
-                  <option value="">Todas mis tiendas</option>
-                  {tiendas.map(t => <option key={t.codigo} value={t.codigo}>{t.nombre}</option>)}
-                </select>
-              </label>
-            )}
-            <div role="group" aria-label="Estado" className="flex gap-1">
-              {(['abiertas', 'cerradas', 'todas'] as const).map(f => (
-                <button key={f} type="button" onClick={() => setFiltro(f)} aria-pressed={filtro === f}
-                  className="min-h-[44px] rounded-xl px-3 text-sm font-semibold capitalize"
-                  style={filtro === f
-                    ? { background: 'var(--color-text)', color: 'var(--color-bg)' }
-                    : { background: 'var(--color-bg-2)', color: 'var(--color-text-sub)' }}>
-                  {f}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {errorLista && !solicitudes && (
-            <Aviso tono="error">
-              No se pudieron cargar tus solicitudes ({errorLista}).{' '}
-              <button type="button" className="underline font-semibold" onClick={() => void cargarLista()}>Reintentar</button>
-            </Aviso>
           )}
-          {errorContexto && !contexto && <Aviso tono="error">No se pudo cargar Mantención ({errorContexto}).</Aviso>}
-          {solicitudes === null && !errorLista && (
-            <p className="text-sm" style={{ color: 'var(--color-text-sub)' }}>Cargando…</p>
-          )}
+          {cargando && <p className="text-sm" style={{ color: 'var(--color-text-sub)' }}>Cargando…</p>}
 
-          {filtro !== 'cerradas' && enCola.map(i => (
+          {colaDeEsta.map(i => (
             <Tarjeta key={i.id}>
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="font-semibold">{tituloDeSolicitud(i.payload.cuerpo.descripcion)}</p>
-                  <p className="mt-0.5 text-sm" style={{ color: 'var(--color-text-sub)' }}>
-                    {i.payload.vista.nombreTienda} · {i.payload.cuerpo.categoria || 'Sin categoría'} · {haceCuanto(i.payload.vista.creadaEn)}
-                  </p>
-                </div>
+              <div className="flex flex-wrap items-center gap-2">
                 <Insignia tono="ambar">Por enviar</Insignia>
+                <span className="text-sm" style={{ color: 'var(--color-text-sub)' }}>{haceCuanto(i.payload.vista.creadaEn)}</span>
               </div>
-              <p className="mt-2 text-sm" style={{ color: 'var(--color-text-sub)' }}>
-                Guardada en el celular: se envía sola al volver la señal.
+              <p className="mt-2 font-semibold">{tituloDeSolicitud(i.payload.cuerpo.descripcion)}</p>
+              <p className="mt-1 text-sm" style={{ color: 'var(--color-text-sub)' }}>
+                Guardado en el celular: se envía solo al volver la señal.
               </p>
             </Tarjeta>
           ))}
 
-          {solicitudes !== null && visibles.length === 0 && enCola.length === 0 && !sinTiendas && (
-            <p className="text-sm" style={{ color: 'var(--color-text-sub)' }}>
-              {filtro === 'abiertas' ? 'No hay solicitudes abiertas.' : 'No hay solicitudes.'}
-            </p>
+          {!cargando && nAbiertos === 0 && (
+            <p className="text-sm" style={{ color: 'var(--color-text-sub)' }}>No hay pedidos abiertos en esta tienda.</p>
           )}
 
-          {visibles.map(s => (
-            <FichaSolicitud key={s.id} s={s} abierta={abierta === s.id}
-              alternar={() => setAbierta(a => a === s.id ? null : s.id)} />
+          {abiertos.map(s => (
+            <TarjetaPedido key={s.id} s={s} yo={contexto?.nombre} soloLectura={soloLectura} tienePregunta={conPregunta.has(s.id)}
+              alCambiar={alCambiar} alComentar={alComentar} alAvisar={setToast} alChocar={() => void cargarLista()} />
           ))}
         </section>
+
+        {cerrados.length > 0 && (
+          <section aria-labelledby="cerrados" className="space-y-2">
+            <h2 id="cerrados" className="text-base font-bold">Cerrados</h2>
+            <ul className="space-y-2">
+              {cerradosVisibles.map(s => {
+                const e = estadoDelPedido(s);
+                return (
+                  <li key={s.id} className="rounded-xl px-4 py-3"
+                    style={{ background: 'var(--color-card)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}>
+                    <p className="font-semibold">{tituloDeSolicitud(s.descripcion)}</p>
+                    <p className="text-sm" style={{ color: 'var(--color-text-sub)' }}>
+                      {s.retiradaEn ? `${e.texto} ${cuandoCorto(s.retiradaEn)}` : e.texto} · pedido {haceCuanto(s.creadaEn)}
+                    </p>
+                  </li>
+                );
+              })}
+            </ul>
+            {cerrados.length > CERRADOS_A_LA_VISTA && (
+              <button type="button" onClick={() => setVerCerrados(v => !v)}
+                className="min-h-[44px] text-sm font-semibold underline" style={{ color: 'var(--color-text-sub)' }}>
+                {verCerrados ? 'Ver menos' : `Ver los ${cerrados.length} cerrados`}
+              </button>
+            )}
+          </section>
+        )}
       </main>
     </div>
-  );
-}
-
-function FichaSolicitud({ s, abierta, alternar }: { s: SolicitudMant; abierta: boolean; alternar: () => void }) {
-  const e = estadoParaTienda(s.estado, { unida: !!s.duplicadaDe });
-  return (
-    <Tarjeta>
-      <button type="button" onClick={alternar} aria-expanded={abierta} className="w-full text-left">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="font-semibold">{tituloDeSolicitud(s.descripcion)}</p>
-            <p className="mt-0.5 text-sm" style={{ color: 'var(--color-text-sub)' }}>
-              {s.nombreTienda} · {s.categoria ?? 'Sin categoría'} · {haceCuanto(s.creadaEn)}
-            </p>
-          </div>
-          <Insignia tono={e.tono}>{e.texto}</Insignia>
-        </div>
-      </button>
-      {abierta && (
-        <div className="mt-3 space-y-3">
-          {s.descripcion.trim() !== tituloDeSolicitud(s.descripcion) && (
-            <p className="text-sm whitespace-pre-line">{s.descripcion}</p>
-          )}
-          {s.piezas.length > 0 && (
-            <ul className="text-sm">
-              {s.piezas.map(p => (
-                <li key={p.id}><span className="font-semibold">Para el taller:</span> {textoPieza(p)}{p.fabricadaEn ? ' · ya fabricada' : ''}</li>
-              ))}
-            </ul>
-          )}
-          {s.fotos.length > 0 && (
-            <div className="grid grid-cols-3 gap-2">
-              {s.fotos.map((f, i) => f.url ? (
-                <a key={f.id} href={f.url} target="_blank" rel="noreferrer" className="block aspect-square overflow-hidden rounded-lg">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={f.url} alt={`Foto ${i + 1} de la solicitud`} className="h-full w-full object-cover" loading="lazy" />
-                </a>
-              ) : (
-                <div key={f.id} className="flex aspect-square items-center justify-center rounded-lg text-xs"
-                  style={{ background: 'var(--color-bg-2)', color: 'var(--color-text-sub)' }}>
-                  Foto no disponible
-                </div>
-              ))}
-            </div>
-          )}
-          <div>
-            <p className="text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--color-text-sub)' }}>
-              Historial y conversación
-            </p>
-            <ul className="mt-1 space-y-1 text-sm">
-              {historialParaTienda(s, s.comentarios).map((l, i) => <li key={i}>{l}</li>)}
-            </ul>
-          </div>
-        </div>
-      )}
-    </Tarjeta>
-  );
-}
-
-/**
- * La pregunta de Mantención y la caja para responderla.
- *
- * `soloLectura`: quien `veTodo` (admin, Mantención) mira esta pantalla pero no responde por la
- * tienda —la API le devuelve 403 a una `respuesta` suya—. Antes veía la caja y el envío fallaba.
- */
-function Responder(
-  { pregunta, solicitud, alResponder, soloLectura = false }:
-  { pregunta: ComentarioMant; solicitud: SolicitudMant; alResponder: (c: ComentarioMant) => void; soloLectura?: boolean },
-) {
-  const [texto, setTexto] = useState('');
-  const [enviando, setEnviando] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const id = `resp-${pregunta.id}`;
-
-  const enviar = async () => {
-    if (!texto.trim()) return;
-    setEnviando(true);
-    setError(null);
-    try {
-      alResponder(await comentar(solicitud.id, 'respuesta', texto.trim()));
-      setTexto('');
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'No se pudo enviar');
-    } finally {
-      setEnviando(false);
-    }
-  };
-
-  return (
-    <Tarjeta>
-      <p className="text-xs font-semibold" style={{ color: 'var(--est-aviso)' }}>
-        Mantención pregunta · {solicitud.nombreTienda}
-      </p>
-      <p className="mt-1 text-sm font-semibold">{tituloDeSolicitud(solicitud.descripcion)}</p>
-      <p className="mt-2">{pregunta.texto}</p>
-      {soloLectura ? (
-        <p className="mt-3 text-sm" style={{ color: 'var(--color-text-sub)' }}>Responde la tienda.</p>
-      ) : (<>
-      <label htmlFor={id} className="mt-3 block text-sm font-medium">Tu respuesta</label>
-      <textarea id={id} value={texto} onChange={e => setTexto(e.target.value)} rows={2}
-        className="mt-1 w-full rounded-xl p-3 text-base" style={estiloCampo} />
-      {error && <p className="mt-1 text-sm" style={{ color: 'var(--est-error)' }}>{error}</p>}
-      <div className="mt-2 flex justify-end">
-        <BotonSecundario onClick={enviar} disabled={!texto.trim() || enviando}>
-          {enviando ? 'Enviando…' : 'Responder'}
-        </BotonSecundario>
-      </div>
-      </>)}
-    </Tarjeta>
   );
 }
