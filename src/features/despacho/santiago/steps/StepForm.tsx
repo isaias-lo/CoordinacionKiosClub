@@ -62,6 +62,7 @@ import { tipoCodeSantiago } from '../../shared/tipoCode';
 import { registrarTiendasSantiagoBD } from '../data/tiendasSantiago';
 import { sheetsSantiagoWrite } from '../utils/sheetsSantiago';
 import { FilaTienda, UnidadesDelDia, FechasBodega, RotuloLista, RotuloGrupo, PieLista, BaldosaAgregar, ZonaGuias, GRILLA_MOSAICO } from '@/features/despacho/shared/ListaTiendasUI';
+import { contarSinPesar, type SinPesarPorTipo } from '@/features/despacho/shared/baldosaTienda';
 import { usePlegarCabecera } from '@/features/despacho/shared/usePlegarCabecera';
 import { avanceFila, estadoLista, gruposHoy, nuevasTrasTerminar, resumenDia, chipResumen, siguienteConFaltantes, textoFaltan, type EstadoLista, type Faltantes } from '@/features/despacho/shared/listaTiendas';
 import { RegistrarTiendaButton } from '@/features/despacho/shared/RegistrarTiendaButton';
@@ -246,9 +247,11 @@ function TiendaGridCard({
   t, isActive, isToday, itemCount, palletCount, contenedorCount, chocolateCount,
   bultoCount, adquisicionCount = 0, webRetiroCount = 0,
   despachoP, despachoB, despachoC, despachoCH, hasGuide, storeDoneOps = 0, storeTotalOps = 0,
-  tipoCat, tope, terminada, viendo, sinPesarCount, nuevas = 0, faltan: faltanPicking, estado,
+  tipoCat, tope, terminada, viendo, sinPesarCount, sinPesarPorTipo, nuevas = 0, faltan: faltanPicking, estado,
   onSelect, onAddToday, onRemoveFromToday, forma, juntado, camion,
 }: {
+  /** Lo guardado sin pesar, por tipo: la baldosa lo resta para decir lo pesado. Ver `contarSinPesar`. */
+  sinPesarPorTipo: SinPesarPorTipo;
   /** Lo de Picking sin guardar en Bodega, por tipo: «Faltan 2 P · 1 B». Ver `unidadesSinGuardar`. */
   faltan?: Faltantes;
   /** El estado ya calculado por la lista (`estadoDe`), para que baldosa y barra digan lo mismo. */
@@ -300,7 +303,7 @@ function TiendaGridCard({
       activa={isActive} conGuia={!!hasGuide} nuevas={nuevas} faltan={faltanPicking}
       avance={avanceFila(cargadas, faltan)}
       agregados={{ adquisicion: adquisicionCount, webRetiro: webRetiroCount }}
-      sinPesar={sinPesarCount ?? 0}
+      sinPesar={sinPesarCount ?? 0} sinPesarPorTipo={sinPesarPorTipo}
       odoo={isToday ? { done: storeDoneOps, total: storeTotalOps } : undefined}
       viendo={viendo} onSelect={onSelect} accion={accion} forma={forma} juntado={juntado} camion={camion} />
   );
@@ -2588,7 +2591,7 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
                 <TiendaGridCard key={t.cod} t={t} tipoCat={tipoCatByCod[t.cod]} tope={topeByCod[t.cod]} camion={cargaCamion.get(claveTienda(t.cod))}
                   isActive={currentTienda?.cod === t.cod} isToday
                   itemCount={tI.length} palletCount={contarPorClase(tI, i => claseSantiago(i.tipo)).pallet}
-                  sinPesarCount={tI.filter(esSinPesar).length}
+                  sinPesarCount={tI.filter(esSinPesar).length} sinPesarPorTipo={contarSinPesar(tI, i => claseSantiago(i.tipo))}
                   contenedorCount={contarPorClase(tI, i => claseSantiago(i.tipo)).contenedor}
                   chocolateCount={contarPorClase(tI, i => claseSantiago(i.tipo)).chocolate}
                   bultoCount={contarPorClase(tI, i => claseSantiago(i.tipo)).bulto}
@@ -2633,7 +2636,7 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
                 <TiendaGridCard key={t.cod} t={t} tipoCat={tipoCatByCod[t.cod]} tope={topeByCod[t.cod]} camion={cargaCamion.get(claveTienda(t.cod))}
                   isActive={currentTienda?.cod === t.cod} isToday={false}
                   itemCount={tI.length} palletCount={contarPorClase(tI, i => claseSantiago(i.tipo)).pallet}
-                  sinPesarCount={tI.filter(esSinPesar).length}
+                  sinPesarCount={tI.filter(esSinPesar).length} sinPesarPorTipo={contarSinPesar(tI, i => claseSantiago(i.tipo))}
                   contenedorCount={contarPorClase(tI, i => claseSantiago(i.tipo)).contenedor}
                   chocolateCount={contarPorClase(tI, i => claseSantiago(i.tipo)).chocolate}
                   bultoCount={contarPorClase(tI, i => claseSantiago(i.tipo)).bulto}

@@ -12,8 +12,9 @@
 // Ahora:
 //   1. La barra del día, en una línea: «4/11 listas» y los tres estados con su conteo, que son
 //      también los filtros. Las unidades del día van en el rótulo «Hoy».
-//   3. «Hoy» en Mosaico (`BaldosaTienda`): anillo de avance con el código, nombre completo y el
-//      detalle en palabras. «Todas» sigue en filas (`FilaTienda`). Las dos reciben las mismas props.
+//   3. «Hoy» en Mosaico (`BaldosaTienda`): anillo de avance con el código, nombre completo y un
+//      renglón por tipo con lo pesado y lo que falta. «Todas» sigue en filas (`FilaTienda`). Las
+//      dos reciben las mismas props.
 //   4. El pie: «Resumen» y un menú ⋯ con lo demás.
 //
 // Retirar una tienda de hoy pasó al menú ⋯ («Editar tiendas de hoy»): la × en cada baldosa se
@@ -33,7 +34,7 @@ import { usePesadoSinRegistrar, AvisoPesadoSinRegistrar, PildoraRegistro, type B
 import { StoreProgressBar } from './StoreProgressBar';
 import type { ViendoInfo } from './usePresenciaTienda';
 import { chipFila, textoUnidadesDelDia, TITULO_GRUPO, type EstadoLista, type Faltantes, type TonoChip } from './listaTiendas';
-import { agregadosBaldosa, ariaBaldosa, detalleBaldosa, pctAnillo, pctOdoo } from './baldosaTienda';
+import { agregadosBaldosa, ariaBaldosa, avancePesado, lineasBaldosa, pctAnillo, pctOdoo, sinLineas, textoFalta, type SinPesarPorTipo } from './baldosaTienda';
 import { textoJuntadoTienda, type JuntadoTienda } from './juntados';
 import { textoCamion, type CargaCamion } from './cargaEnCamion';
 
@@ -60,7 +61,9 @@ export interface FilaTiendaProps {
   /** Adquisiciones y web/retiro: no se pesan, pero existen y hay que verlas. */
   agregados?: { adquisicion: number; webRetiro: number };
   sinPesar: number;
-  /** Lo que Picking imprimió y Bodega no guardó, por tipo. La baldosa dice «Faltan 2 P · 1 B». */
+  /** Lo guardado sin pesar, por tipo (`contarSinPesar`). La baldosa lo resta para decir lo PESADO. */
+  sinPesarPorTipo: SinPesarPorTipo;
+  /** Lo que Picking imprimió y Bodega no guardó, por tipo. Con lo sin pesar, es el «faltan» de la baldosa. */
   faltan?: Faltantes | null;
   /** Unidades que Picking imprimió después de marcar la tienda terminada. Ver `nuevasTrasTerminar`. */
   nuevas?: number;
@@ -185,7 +188,8 @@ export function FilaTienda(props: FilaTiendaProps) {
 // «Hoy» en baldosas de tres columnas en el teléfono, para ver un día de ~11 tiendas casi sin
 // desplazar. Cada baldosa: un anillo con lo pesado sobre el total y el código adentro, el nombre
 // COMPLETO (hasta dos líneas: «Buenaventura» y «Buenaventura II» se confundían cuando se cortaba)
-// y el detalle en palabras. Estado y avance salen de `listaTiendas.ts`, igual que en la fila.
+// y un renglón por tipo: «P 2/6 · faltan 4». El estado sale de `listaTiendas.ts`, igual que en la
+// fila; lo pesado y lo que falta, de `baldosaTienda.ts`.
 
 const CAJA_BALDOSA: Record<EstadoLista, string> = {
   lista:     'border border-est-ok bg-est-ok-suave',
@@ -226,10 +230,13 @@ function Centro({ sigla, numero, chico = false }: { sigla: string; numero: strin
   );
 }
 
-export function BaldosaTienda({ cod, nombre, tipo, piso, tope, estado, activa, conGuia, avance, agregados, sinPesar, faltan, nuevas, odoo, viendo, onSelect, onDragStart, accion, juntado, camion }: FilaTiendaProps) {
+export function BaldosaTienda({ cod, nombre, tipo, piso, tope, estado, activa, conGuia, avance, agregados, sinPesar, sinPesarPorTipo, faltan, nuevas, odoo, viendo, onSelect, onDragStart, accion, juntado, camion }: FilaTiendaProps) {
   const textoJuntado = textoJuntadoTienda(juntado);
   const chip = chipFila({ estado, sinPesar, conGuia, nuevas });
-  const pct = pctAnillo(estado, avance);
+  // Lo PESADO, no lo guardado: el anillo, los renglones y el lector de pantalla dicen lo mismo.
+  const pesado = avancePesado(avance, sinPesarPorTipo, faltan);
+  const lineas = lineasBaldosa(pesado);
+  const pct = pctAnillo(estado, pesado);
   // `formatCod` deja «53 VAL»: las letras distinguen la tienda, el número va chico debajo.
   const [primero, ...resto] = cod.split(' ');
   const sigla = resto.length ? resto.join(' ') : cod;
@@ -246,7 +253,7 @@ export function BaldosaTienda({ cod, nombre, tipo, piso, tope, estado, activa, c
   return (
     <div draggable={!!onDragStart} onDragStart={onDragStart} className="relative min-w-0">
       <button type="button" onClick={onSelect} aria-current={activa ? 'true' : undefined} data-tienda-lista=""
-        aria-label={[ariaBaldosa({ nombre, cod, estado, avance, faltan, chip: chip.texto, conGuia, agregados, odoo }), avisoTope, textoJuntado, camion ? textoCamion(camion) : null].filter(Boolean).join(', ')}
+        aria-label={[ariaBaldosa({ nombre, cod, estado, avance: pesado, chip: chip.texto, conGuia, agregados, odoo }), avisoTope, textoJuntado, camion ? textoCamion(camion) : null].filter(Boolean).join(', ')}
         title={tipo ? `${nombre} · ${tipo.label}` : nombre}
         className={`w-full h-full min-h-[116px] rounded-card px-1.5 pt-2 pb-1.5 flex flex-col items-center gap-0.5 text-center cursor-pointer select-none transition-colors active:opacity-80 ${camion ? CAJA_CARGADA : CAJA_BALDOSA[estado]} ${activa ? 'ring-2 ring-navy ring-offset-2 ring-offset-bg' : ''}`}>
         {/* Dos anillos: afuera lo pesado, adentro los movimientos de Odoo (ámbar mientras
@@ -265,12 +272,23 @@ export function BaldosaTienda({ cod, nombre, tipo, piso, tope, estado, activa, c
           </span>
         </span>
         <span aria-hidden="true" className="w-full text-apoyo font-bold text-text leading-tight line-clamp-2 break-words">{nombre}</span>
-        {/* Cada parte entera en su línea si no cabe: «1/2 b.» nunca se parte en «1/2» y «b.». */}
-        <span aria-hidden="true" className={`flex flex-wrap justify-center gap-x-1 text-apoyo tracking-normal font-bold leading-tight ${DETALLE_BALDOSA[estado]}`}>
-          {detalleBaldosa(estado, avance, faltan).split(' · ').map((parte, i) => (
-            <span key={i} className="whitespace-nowrap">{i > 0 ? '· ' : ''}{parte}</span>
-          ))}
-        </span>
+        {/* Un renglón por tipo (28 dic): la letra en su color, lo pesado sobre el total y lo que
+            falta. Si «faltan 12» no cabe al lado, baja entero al renglón de abajo. La letra tiene
+            ancho MÍNIMO, no fijo: la fuente viene de Google Fonts y, con mala señal, la de
+            reemplazo es más ancha; con un ancho fijo «CH» se montaba sobre el número. */}
+        {lineas.length > 0 ? (
+          <span aria-hidden="true" className="w-full flex flex-col gap-px">
+            {lineas.map(l => (
+              <span key={l.clase} className="w-full flex flex-wrap items-baseline gap-x-0.5 px-0.5 text-apoyo tracking-normal leading-tight tabular-nums">
+                <span className={`min-w-[16px] flex-shrink-0 pr-0.5 text-left font-barlow-condensed font-extrabold ${ESTILO_UNIDAD[l.clase].texto}`}>{l.letra}</span>
+                <span className="font-extrabold text-text">{l.pesadas}/{l.total}</span>
+                <span className={`ml-auto text-rotulo font-bold whitespace-nowrap ${l.faltan ? 'text-est-aviso' : 'text-est-ok'}`}>{textoFalta(l.faltan)}</span>
+              </span>
+            ))}
+          </span>
+        ) : (
+          <span aria-hidden="true" className={`text-apoyo tracking-normal font-bold leading-tight ${DETALLE_BALDOSA[estado]}`}>{sinLineas(estado)}</span>
+        )}
         {estado === 'cerrar' && !camion && (
           <span aria-hidden="true" className="text-rotulo tracking-normal font-bold leading-tight text-est-aviso">Marcar lista ›</span>
         )}
