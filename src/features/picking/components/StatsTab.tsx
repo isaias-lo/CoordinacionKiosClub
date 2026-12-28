@@ -327,7 +327,7 @@ footer{margin-top:10px;font-size:10px;color:#999;text-align:right}
           setCache(null); localStorage.removeItem(STATS_CACHE_KEY);
           void loadStats(desde, hasta);
         }}
-        onActualizar={() => void loadStats()} onImprimir={exportStats}
+        onActualizar={() => void loadStats()}
         cargando={loading} hayDatos={!!cache} actualizadoEn={cache?.cachedAt ?? null} error={error}
         avisos={avisosDeLaCarga({ previo: cache?.llegoPrevio, nombres: cache?.llegaronNombres,
                                   anotado: cache?.llegoAnotado, conPacks: cache?.llegoConPacks })}

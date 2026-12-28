@@ -1,8 +1,16 @@
 'use client';
 
-// Estadísticas de pickers en escritorio: totales, barras de unidades y tabla ordenable.
+// Estadísticas de pickers en escritorio: la línea de calidad, los totales y la tabla ordenable.
 // Diseño: /mnt/project-files/disenos/picking/Estadisticas.dc.html. Los datos salen de Odoo igual
 // que antes (StatsTab); esta vista solo los presenta.
+//
+// ── EL RANKING A TODO EL ANCHO (28/12/2026) ──────────────────────────────────────────────────
+//
+// Aprobado sobre la maqueta «Bodega y Estadísticas» (https://claude.ai/artifact/SFxhUGNP1taLkmSifUVzSg):
+// el gráfico «Unidades por picker» ocupaba 420 px, ordenaba por unidades de Odoo —que no es la medida del
+// ranking— y dejaba columnas fuera de la pantalla. Sale; la barra pasa DENTRO de la columna SKU/h, que es
+// la que ordena. Arriba va la calidad de los datos (`calidadDeLosDatos.ts`) y «Imprimir» saca lo que se ve
+// (`impresionEstadisticas.ts`).
 
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -24,6 +32,8 @@ import { chipsDeAtribucion, ordenarConPuestos, textoOperaciones, type Orden } fr
 import { filasNoValidadas, textoNoches } from './listaNoValidadas';
 import type { TandaNoValidada } from './noValidadasATiempo';
 import { estadoDeActualizado, type AvisoDeCarga } from './cargaDeEstadisticas';
+import { calidadDeLosDatos } from './calidadDeLosDatos';
+import { htmlParaImprimir, type FilaImpresa } from './impresionEstadisticas';
 
 /** `132.2` a partir de los minutos. Una hora con decimal es como la jefatura lee el tiempo. */
 const textoHoras = (min: number): string =>
@@ -78,7 +88,6 @@ interface Props {
   /** Cambia el período y vuelve a pedir los datos a Odoo. */
   onPeriodo: (desde: string, hasta: string) => void;
   onActualizar: () => void;
-  onImprimir: () => void;
   cargando: boolean;
   hayDatos: boolean;
   /** Cuándo se cargó lo que se ve (ISO). Va arriba, en ámbar si está atrasado: ver `cargaDeEstadisticas.ts`. */
@@ -119,6 +128,33 @@ interface Props {
 }
 
 /**
+ * Lo que va debajo de un número, en ámbar. La usan la tabla y «Imprimir lo que se ve», para que digan lo mismo.
+ *
+ * Las horas de la hoja del bono van DEBAJO de las de reloj, y solo en las filas donde se separan: repetirlo en las
+ * que coinciden es ruido que esconde las que importan. Ver `desacuerdoPlanilla.ts`. Solo bajo las horas desde el
+ * 27/12/2026: bajo U/h daba unidades de Odoo sobre las horas de la hoja, un número que no era ni el de la pantalla
+ * ni el del bono.
+ *
+ * Las unidades como la hoja van al lado de las de Odoo, siempre que vengan: no son un desacuerdo, son otra forma de
+ * contar (cada pack cerrado vale 1). Ver `unidadesComoLaHoja.ts`. Y bajo U/h, las mismas horas con esas unidades.
+ */
+function notasDeCelda(key: Exclude<Orden, 'name'>, r: PickerStatRow): { texto: string; titulo: string }[] {
+  const notas: { texto: string; titulo: string }[] = [];
+  if (key === 'totalMinutes') {
+    const d = desacuerdoConLaPlanilla(r);
+    if (d) notas.push({ texto: `planilla ${textoHoras(d.minutos)}`, titulo: explicacionDesacuerdo(d) });
+  }
+  if (key === 'units' && typeof r.unidadesHoja === 'number') {
+    notas.push({ texto: `como la hoja ${miles(r.unidadesHoja)}`, titulo: 'Contadas como la hoja del bono: cada pack cerrado vale 1' });
+  }
+  if (key === 'cph' && typeof r.cphHoja === 'number' && r.cphHoja > 0) {
+    notas.push({ texto: `como la hoja ${miles(r.cphHoja)}`,
+      titulo: 'Unidades contadas como la hoja del bono (cada pack cerrado vale 1) por las mismas horas de reloj' });
+  }
+  return notas;
+}
+
+/**
  * La fecha de hoy, que se vuelve a leer cuando cambia el día. Era `useMemo(() => new Date(), [])`:
  * con la pantalla abierta de un día para otro, «Hoy», «Esta semana» y «Este mes» seguían
  * calculándose con el día en que se abrió.
@@ -135,7 +171,7 @@ function useHoy(): Date {
 }
 
 export function VistaEstadisticas({
-  rows: rowsTodas, rowsPrevio, canonicalNames, desde, hasta, onPeriodo, onActualizar, onImprimir, cargando, hayDatos, actualizadoEn, avisos, error, sinOdoo,
+  rows: rowsTodas, rowsPrevio, canonicalNames, desde, hasta, onPeriodo, onActualizar, cargando, hayDatos, actualizadoEn, avisos, error, sinOdoo,
   sinMedir, truncado, unidadesDudosas, fueraDeLista, onAbrirConfig, porEspecialidad, porEspecialidadPrevio,
   registroOlas, pedirPedidos, noValidadas,
 }: Props) {
@@ -162,9 +198,6 @@ export function VistaEstadisticas({
   // Parte ordenada por SKU por hora, la métrica decidida el 01/12/2026. Era «unidades».
   const [orden, setOrden] = useState<Orden>('lph');
   const [asc, setAsc] = useState(false);
-  /** El panel de barras ocupa 420 px fijos y repite lo que «Unidades» ya dice, ordenada igual.
-   *  Cerrarlo le da el ancho completo a la tabla, que es donde están las siete columnas. */
-  const [verBarras, setVerBarras] = useState(true);
   /** Qué significa cada columna. Existía solo como `title` del encabezado: hay que saber que
    *  está para encontrarlo, y en una tablet no hay hover. */
   const [verAyuda, setVerAyuda] = useState(false);
@@ -187,9 +220,11 @@ export function VistaEstadisticas({
   const tabla = useMemo(() => ordenarConPuestos(rows, orden, asc), [rows, orden, asc]);
   // «No validadas a tiempo» del área que se está mirando, como la tabla. Ver `listaNoValidadas.ts`.
   const filasNV = useMemo(() => filasNoValidadas(noValidadas ?? [], esp), [noValidadas, esp]);
-  const porUnidades = useMemo(() => [...rows].sort((a, b) => b.units - a.units), [rows]);
   const t = useMemo(() => totales(rows), [rows]);
-  const max = porUnidades[0]?.units || 1;
+  // La barra de SKU/h, contra el mayor de los que tienen puesto: los sin puesto no entran al orden.
+  const maxSku = useMemo(() => Math.max(0, ...tabla.conPuesto.map(x => skuPorHora(x.fila))), [tabla]);
+  // Del período entero y no del chip: las operaciones sin hora y la hoja de olas no son de un área.
+  const calidad = useMemo(() => calidadDeLosDatos(rowsTodas, sinMedir, registroOlas), [rowsTodas, sinMedir, registroOlas]);
   // Tolerante a mayúsculas y espacios, igual que el filtro y que el resto del flujo: un cache
   // guardado antes del #788 trae la CUENTA en `name`, y «Control Interno» no calzaba con la
   // clave «control interno» de la tabla. Ver `nombreDeCuenta.ts`.
@@ -280,38 +315,60 @@ export function VistaEstadisticas({
             </div>
           )}
         </td>
-        {COLUMNAS.map(c => {
-          // Las horas de la hoja del bono van DEBAJO de las de reloj, y solo en las filas donde se
-          // separan: repetirlo en las que coinciden es ruido que esconde las que importan. Ver
-          // `desacuerdoPlanilla.ts`. Solo bajo las horas desde el 27/12/2026: bajo U/h daba unidades de
-          // Odoo sobre las horas de la hoja, un número que no era ni el de la pantalla ni el del bono.
-          const d = c.key === 'totalMinutes' ? desacuerdoConLaPlanilla(r) : null;
-          // Las unidades como la hoja del bono van al lado de las de Odoo, siempre que vengan: no son
-          // un desacuerdo, son otra forma de contar (cada pack cerrado vale 1). Ver `unidadesComoLaHoja.ts`.
-          // Y bajo U/h, las mismas horas con esas unidades (27/12/2026).
-          const hoja = c.key === 'units' && typeof r.unidadesHoja === 'number' ? r.unidadesHoja
-            : c.key === 'cph' && typeof r.cphHoja === 'number' && r.cphHoja > 0 ? r.cphHoja : null;
-          return (
-            <td key={c.key} className={`pk-n${c.metrica && puesto !== null ? ' pk-prin' : ''}`}>
-              {c.celda(r)}
-              {d && (
-                <span className="pk-plan" title={explicacionDesacuerdo(d)}>
-                  planilla {c.key === 'totalMinutes' ? textoHoras(d.minutos) : miles(d.cph)}
+        {COLUMNAS.map(c => (
+          <td key={c.key} className={`pk-n${c.metrica && puesto !== null ? ' pk-prin' : ''}`}>
+            {/* La barra va dentro de la columna que ordena (28/12/2026), solo en las filas con puesto. */}
+            {c.metrica && puesto !== null && maxSku > 0 ? (
+              <span className="pk-barra-sku">
+                <span className="pista" aria-hidden="true">
+                  <i style={{ width: `${Math.max(2, Math.round((skuPorHora(r) / maxSku) * 100))}%` }} />
                 </span>
-              )}
-              {hoja !== null && (
-                <span className="pk-plan" title={c.key === 'cph'
-                  ? 'Unidades contadas como la hoja del bono (cada pack cerrado vale 1) por las mismas horas de reloj'
-                  : 'Contadas como la hoja del bono: cada pack cerrado vale 1'}>como la hoja {miles(hoja)}</span>
-              )}
-            </td>
-          );
-        })}
+                {c.celda(r)}
+              </span>
+            ) : c.celda(r)}
+            {notasDeCelda(c.key, r).map(n => <span key={n.texto} className="pk-plan" title={n.titulo}>{n.texto}</span>)}
+          </td>
+        ))}
         {porNombre && (
           <td className="pk-n"><Flecha t={porNombre.get(nombre(r))} /></td>
         )}
       </tr>
     );
+  };
+
+  // «Imprimir lo que se ve» (28/12/2026): la misma tabla, con el chip, el período y el orden puestos. Antes sacaba
+  // otra tabla —columnas viejas, orden alfabético, siempre «Todas»—. Ver `impresionEstadisticas.ts`.
+  const imprimir = () => {
+    const win = window.open('', '_blank');
+    if (!win) return;
+    const aFila = (r: PickerStatRow, puesto: number | null): FilaImpresa => ({
+      puesto,
+      nombre: `${nombre(r)}${r.apoyo ? ' (Apoyo)' : ''}`,
+      detalle: [r.cuentas?.join(' + ') ?? '', ...chipsDeAtribucion(r.atribucion).map(c => `${c.texto} ${textoOperaciones(c.n)}`)]
+        .filter(Boolean).join(' · ') || undefined,
+      celdas: COLUMNAS.map(c => ({ valor: c.celda(r), notas: notasDeCelda(c.key, r).map(n => n.texto) })),
+      vs: porNombre ? textoTendencia(porNombre.get(nombre(r))) : undefined,
+    });
+    win.document.write(htmlParaImprimir({
+      titulo: esp === 'todas' ? 'Todas' : NOMBRE_ESPECIALIDAD[esp],
+      periodo: textoRango(desde, hasta),
+      generado: new Date().toLocaleString('es-CL', { timeZone: 'America/Santiago', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }),
+      encabezados: COLUMNAS.map(c => c.label),
+      filas: [...tabla.conPuesto.map(({ fila, puesto }) => aFila(fila, puesto)), ...tabla.sinPuesto.map(r => aFila(r, null))],
+      total: COLUMNAS.map(c => ({
+        valor: c.total(t),
+        notas: c.key === 'units' && t.unidadesHoja !== null ? [`como la hoja ${miles(t.unidadesHoja)}`]
+          : c.key === 'cph' && t.cphHoja !== null && t.cphHoja > 0 ? [`como la hoja ${miles(t.cphHoja)}`] : [],
+      })),
+      vsTotal: porNombre && conteo
+        ? [conteo.sube ? `▲${conteo.sube}` : '', conteo.baja ? `▼${conteo.baja}` : '', conteo.igual ? `=${conteo.igual}` : ''].filter(Boolean).join(' ')
+        : undefined,
+      notas: [
+        sinMedir > 0 ? `${miles(sinMedir)} ${sinMedir === 1 ? 'operación' : 'operaciones'} sin hora de asignación: cuentan en «Operaciones», no en el ritmo ni en las horas.` : '',
+        truncado ? 'El período alcanzó el tope de Odoo: los números están cortados.' : '',
+      ].filter(Boolean),
+    }));
+    win.document.close();
   };
 
   return (
@@ -328,20 +385,13 @@ export function VistaEstadisticas({
             <button type="button" className={periodo === 'elegir' || eligiendo ? 'on' : ''} aria-pressed={periodo === 'elegir' || eligiendo}
               disabled={sinConexion || cargando} onClick={() => { setD1(desde); setD2(hasta); setEligiendo(true); }}>Elegir</button>
           </span>
-          {/* El de la ayuda y el del gráfico van en la barra fija y NO dentro del panel: si
-              el de «Ocultar» viviera adentro, al cerrarlo se iría con él y no habría cómo
-              volver a abrirlo. Lo encontró el coordinador en el mockup. */}
+          {/* El de la ayuda va en la barra fija y NO dentro del panel: si viviera adentro, al
+              cerrarlo se iría con él y no habría cómo volver a abrirlo. Lo encontró el
+              coordinador en el mockup. */}
           {rows.length > 0 && (
             <button type="button" className="pk-btn" aria-pressed={verAyuda}
               onClick={() => setVerAyuda(v => !v)}>
               {verAyuda ? 'Ocultar la ayuda' : '¿Qué es cada columna?'}
-            </button>
-          )}
-          {rows.length > 0 && (
-            <button type="button" className="pk-btn" aria-pressed={!verBarras}
-              onClick={() => setVerBarras(v => !v)}
-              title={verBarras ? 'La tabla pasa a ocupar el ancho completo' : undefined}>
-              {verBarras ? 'Ocultar gráfico' : 'Ver gráfico'}
             </button>
           )}
           {/* De cuándo son los números, al lado del botón que los trae: en ámbar si son de otro día y el
@@ -351,7 +401,10 @@ export function VistaEstadisticas({
               {actualizado.texto}
             </span>
           )}
-          <button type="button" className="pk-btn" onClick={onImprimir} disabled={rows.length === 0}>Imprimir</button>
+          <button type="button" className="pk-btn" onClick={imprimir} disabled={rows.length === 0}
+            title="Imprime la tabla que se está mirando, con la especialidad, el período y el orden puestos">
+            Imprimir lo que se ve
+          </button>
           <button type="button" className="pk-btn pri" onClick={onActualizar} disabled={cargando || sinConexion}
             title={sinConexion ? 'Las estadísticas salen de Odoo, que ahora no está disponible' : undefined}>
             {cargando ? 'Cargando…' : hayDatos ? 'Actualizar datos' : 'Cargar datos'}
@@ -397,6 +450,15 @@ export function VistaEstadisticas({
             <i aria-hidden="true" /> Auditoría
           </button>
         </div>
+        {!verAuditoria && calidad.length > 0 && (
+          // Cuánto de lo que se ve está bien medido (28/12/2026). Ver `calidadDeLosDatos.ts`.
+          <div className="pk-calidad" role="group" aria-label="Calidad de los datos">
+            <b>Calidad de los datos</b>
+            {calidad.map(i => (
+              <span key={i.texto} className={`cq ${i.tono}`} title={i.ayuda}><i aria-hidden="true" />{i.texto}</span>
+            ))}
+          </div>
+        )}
         {!verAuditoria && (
         <div className="pk-kpis seis">
           <div className="pk-kpi"><span className="l">Operaciones</span><span className="v">{miles(t.ops)}</span></div>
@@ -516,31 +578,25 @@ export function VistaEstadisticas({
                 si es un mes desde el día 1, los mismos días del mes anterior. Menos de 5% de
                 diferencia se considera igual.</span></div>
               {/* Sin esto, el «planilla 238,8» de una fila no se puede interpretar. */}
-              <div><b>PLANILLA</b><span>Cuando aparece debajo de las horas, es el número de horas
-                que da la hoja del bono de la jefatura. Difiere porque esa hoja SUMA los
-                lapsos de trabajo y acá se unen los que se pisan: quien arma varias tandas en
-                paralelo —chocolate y congelados— sale con horas que no existen. Pasa en 6 de 30
-                cuentas; en las otras los dos números son iguales y no se muestra.</span></div>
-              <div><b>COMO LA HOJA</b><span>En ámbar, debajo de las unidades y de las unidades por
-                hora: las mismas contadas como la hoja del bono, donde cada pack cerrado vale 1. Odoo
-                cuenta cada unidad del pack, así que su número es varias veces el de la hoja.</span></div>
+              {/* Pedido por el coordinador el 28/12/2026: que diga claro que «planilla» y «como la hoja» siguen la
+                  regla de la hoja «Tiempo Picking», calculadas desde Odoo, y qué usa el bono nuevo. */}
+              <div><b>PLANILLA</b><span>Cuando aparece debajo de las horas, son las horas con la regla de
+                la hoja «Tiempo Picking» de la jefatura: cada tanda una vez y después sumadas, sin unir
+                los ratos que se pisan. Se calculan desde Odoo con esa regla; no se leen de la hoja. Acá
+                esos ratos se unen, así que quien arma tandas en paralelo —chocolate y congelados— tiene
+                en la hoja horas que no existen. Del 1 al 16/11 pasó en 6 de 30 cuentas; en las demás los
+                dos números son iguales y no se muestra.</span></div>
+              <div><b>COMO LA HOJA</b><span>En ámbar, debajo de las unidades y de las unidades por hora:
+                las unidades con la regla de la misma hoja «Tiempo Picking», donde cada pack cerrado vale
+                1. Se calculan desde Odoo con la lista de materiales de cada producto; no se leen de la
+                hoja. Odoo cuenta cada unidad del pack, así que su número es varias veces el de la
+                hoja.</span></div>
+              <div><b>EL BONO DESDE ENERO</b><span>El bono nuevo (Productividad pickers · Respaldo) usa
+                «Unidades hoja», que son las de «como la hoja», y «Horas reales», que son las horas de
+                esta pantalla. No usa las horas «planilla».</span></div>
             </div>
           )}
-          <div className={`pk-dos stats${verBarras ? '' : ' ancho'}`}>
-            {verBarras && (
-            <div className="pk-card pk-barras">
-              <span className="pk-ttl">Unidades por picker</span>
-              {porUnidades.map(r => (
-                <div key={r.name} className="pk-barra">
-                  <span className="nm" title={nombre(r)}>{nombre(r)}</span>
-                  <span className="bg"><i style={{ width: `${Math.max(2, (r.units / max) * 100)}%` }} /></span>
-                  <span className="n">{miles(r.units)}</span>
-                </div>
-              ))}
-              {/* De cuándo son, arriba al lado de «Actualizar datos» desde el 27/12/2026: acá se iba con el gráfico. */}
-              <span className="pk-sub">{textoRango(desde, hasta)} · desde Odoo</span>
-            </div>
-            )}
+          <div className="pk-dos stats ancho">
             <div className="pk-card tabla">
               <table className="pk-tabla" aria-label="Estadísticas por picker">
                 <thead>
@@ -650,17 +706,26 @@ export function VistaEstadisticas({
  * Cuando no se puede comparar, el `title` dice por qué. Un guion sin explicación hace pensar que
  * la pantalla está rota.
  */
+const ESTILO_TENDENCIA: Record<Direccion, { signo: string; texto: string; color: string }> = {
+  sube:         { signo: '▲', texto: 'sube',  color: '#15803D' },
+  baja:         { signo: '▼', texto: 'baja',  color: '#B91C1C' },
+  igual:        { signo: '=', texto: 'igual', color: '#64748B' },
+  nuevo:        { signo: '·', texto: 'nuevo', color: '#1E40AF' },
+  'sin-datos':  { signo: '—', texto: '',      color: '#94A3B8' },
+};
+
+/** Lo mismo que dice `Flecha`, en texto, para el papel: «▲ +14,9%», «· nuevo», «—». */
+function textoTendencia(t: Tendencia | undefined): string {
+  if (!t) return '—';
+  const e = ESTILO_TENDENCIA[t.direccion];
+  if (t.delta === null) return `${e.signo} ${e.texto}`.trim();
+  return `${e.signo} ${t.delta > 0 ? '+' : ''}${t.delta}%`;
+}
+
 function Flecha({ t }: { t: Tendencia | undefined }) {
   if (!t) return <span style={{ color: '#CBD5E1' }}>—</span>;
 
-  const estilo: Record<Direccion, { signo: string; texto: string; color: string }> = {
-    sube:         { signo: '▲', texto: 'sube',  color: '#15803D' },
-    baja:         { signo: '▼', texto: 'baja',  color: '#B91C1C' },
-    igual:        { signo: '=', texto: 'igual', color: '#64748B' },
-    nuevo:        { signo: '·', texto: 'nuevo', color: '#1E40AF' },
-    'sin-datos':  { signo: '—', texto: '',      color: '#94A3B8' },
-  };
-  const e = estilo[t.direccion];
+  const e = ESTILO_TENDENCIA[t.direccion];
 
   if (t.delta === null) {
     return (
