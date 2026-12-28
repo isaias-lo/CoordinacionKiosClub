@@ -97,9 +97,14 @@ describe('sin tanda hace más de 15 minutos', () => {
   it('a las 10:52 avisa en rojo: 16 minutos desde la validación de las 10:36', () => {
     const r = alertasDePicking(conPendiente(hasta1036), a('2026-12-23', '10:52'));
     expect(r.sinTanda).toEqual([{
-      cuenta: 'Bodega Web', especialidad: 'seco', ultimaTienda: '31TLC',
+      cuenta: 'Bodega Web', especialidad: 'seco', ultimaTienda: '31TLC', ultimaTanda: 'BATCH/DT/77728',
       validadaEn: a('2026-12-23', '10:36').getTime(), minutos: 16, colacion: false,
     }]);
+  });
+
+  it('trae la tanda de lo último que validó, para que su nombre lleve a esa celda de la Planilla', () => {
+    const r = alertasDePicking(conPendiente(hasta1209), a('2026-12-23', '12:26'));
+    expect(r.sinTanda.map(s => [s.ultimaTienda, s.ultimaTanda])).toEqual([['29CFL', 'BATCH/DT/77832']]);
   });
 
   it('a las 10:50, 14 minutos, todavía no', () => {
