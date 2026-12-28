@@ -155,6 +155,15 @@ export function textoSegundos(seg: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
+/**
+ * «132,2»: horas con un decimal a partir de los minutos; «—» sin dato. Una hora con decimal es como la jefatura lee
+ * el tiempo. Estaba dentro de `VistaEstadisticas.tsx`; salió el 28/12/2026 porque la usan también las notas y las
+ * tarjetas del teléfono.
+ */
+export function textoHoras(min: number): string {
+  return min > 0 ? (min / 60).toLocaleString('es-CL', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : '—';
+}
+
 /** «Del 1 al 31 oct», «9 oct», «Del 28 sep al 3 oct». */
 export function textoRango(desde: string, hasta: string): string {
   const f = (s: string) => {

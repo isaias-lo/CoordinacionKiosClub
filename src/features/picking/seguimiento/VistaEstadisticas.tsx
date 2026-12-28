@@ -11,6 +11,13 @@
 // ranking— y dejaba columnas fuera de la pantalla. Sale; la barra pasa DENTRO de la columna SKU/h, que es
 // la que ordena. Arriba va la calidad de los datos (`calidadDeLosDatos.ts`) y «Imprimir» saca lo que se ve
 // (`impresionEstadisticas.ts`).
+//
+// ── EN EL TELÉFONO, TARJETAS (28/12/2026) ────────────────────────────────────────────────────────────────────
+//
+// De la misma maqueta. El teléfono mostraba la tabla vieja de `StatsTab` (columnas de antes, orden alfabético, sin
+// puesto ni flecha). Ahora usa ESTA vista con `telefono`: los mismos períodos, chips, calidad y cifras, y en vez de
+// la tabla una tarjeta por persona (`TarjetasEstadisticas`). En el teléfono corre la página entera y no solo la
+// lista: con el encabezado fijo, a las tarjetas les quedaba un tercio de la pantalla.
 
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -20,13 +27,12 @@ import { VistaAuditoria } from './VistaAuditoria';
 import { textoDelPeriodo } from './desgloseDePedidos';
 import {
   rangoDe, periodoDe, totales, unidadesPorOp, miles, textoMinutos, textoSegundos, textoRango, type Periodo,
-  diaLocal, mismoDia, skuPorHora, type Totales,
+  diaLocal, mismoDia, skuPorHora, textoHoras, type Totales,
 } from './estadisticas';
-import { compararPeriodos, previoDelChip, resumen, type Direccion, type Tendencia } from './tendencia';
+import { compararPeriodos, previoDelChip, resumen, textoDelta, type Direccion, type Tendencia } from './tendencia';
 import { textoCuentasFuera } from './filtroPickers';
 import { ESPECIALIDADES, NOMBRE_ESPECIALIDAD, type Especialidad } from './especialidad';
 import { buscadorDeNombres } from './nombreDeCuenta';
-import { desacuerdoConLaPlanilla, explicacionDesacuerdo } from './desacuerdoPlanilla';
 import type { RendimientoPicker } from './rendimiento';
 import { chipsDeAtribucion, ordenarConPuestos, textoOperaciones, type Orden } from './puestosTabla';
 import { filasNoValidadas, textoNoches } from './listaNoValidadas';
@@ -34,10 +40,9 @@ import type { TandaNoValidada } from './noValidadasATiempo';
 import { estadoDeActualizado, type AvisoDeCarga } from './cargaDeEstadisticas';
 import { calidadDeLosDatos } from './calidadDeLosDatos';
 import { htmlParaImprimir, type FilaImpresa } from './impresionEstadisticas';
-
-/** `132.2` a partir de los minutos. Una hora con decimal es como la jefatura lee el tiempo. */
-const textoHoras = (min: number): string =>
-  min > 0 ? (min / 60).toLocaleString('es-CL', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : '—';
+import { notasDeCelda } from './notasDeCelda';
+import { anchoBarra } from './tarjetaEstadisticas';
+import { TarjetasEstadisticas } from './TarjetasEstadisticas';
 
 // El orden de las columnas es el del mockup aprobado el 01/12/2026: primero la métrica con la que
 // se ordena y los dos ritmos que la acompañan, después los volúmenes, al final el tiempo. Cada
@@ -125,33 +130,8 @@ interface Props {
   pedirPedidos?: () => Promise<PedidoDeEstadisticas[]>;
   /** Las tandas abiertas más de 7 h del período (#935). Sin esto —un cache viejo— no hay lista. */
   noValidadas?: TandaNoValidada[];
-}
-
-/**
- * Lo que va debajo de un número, en ámbar. La usan la tabla y «Imprimir lo que se ve», para que digan lo mismo.
- *
- * Las horas de la hoja del bono van DEBAJO de las de reloj, y solo en las filas donde se separan: repetirlo en las
- * que coinciden es ruido que esconde las que importan. Ver `desacuerdoPlanilla.ts`. Solo bajo las horas desde el
- * 27/12/2026: bajo U/h daba unidades de Odoo sobre las horas de la hoja, un número que no era ni el de la pantalla
- * ni el del bono.
- *
- * Las unidades como la hoja van al lado de las de Odoo, siempre que vengan: no son un desacuerdo, son otra forma de
- * contar (cada pack cerrado vale 1). Ver `unidadesComoLaHoja.ts`. Y bajo U/h, las mismas horas con esas unidades.
- */
-function notasDeCelda(key: Exclude<Orden, 'name'>, r: PickerStatRow): { texto: string; titulo: string }[] {
-  const notas: { texto: string; titulo: string }[] = [];
-  if (key === 'totalMinutes') {
-    const d = desacuerdoConLaPlanilla(r);
-    if (d) notas.push({ texto: `planilla ${textoHoras(d.minutos)}`, titulo: explicacionDesacuerdo(d) });
-  }
-  if (key === 'units' && typeof r.unidadesHoja === 'number') {
-    notas.push({ texto: `como la hoja ${miles(r.unidadesHoja)}`, titulo: 'Contadas como la hoja del bono: cada pack cerrado vale 1' });
-  }
-  if (key === 'cph' && typeof r.cphHoja === 'number' && r.cphHoja > 0) {
-    notas.push({ texto: `como la hoja ${miles(r.cphHoja)}`,
-      titulo: 'Unidades contadas como la hoja del bono (cada pack cerrado vale 1) por las mismas horas de reloj' });
-  }
-  return notas;
+  /** En el teléfono: tarjetas en vez de la tabla, y corre la página entera (28/12/2026). */
+  telefono?: boolean;
 }
 
 /**
@@ -173,7 +153,7 @@ function useHoy(): Date {
 export function VistaEstadisticas({
   rows: rowsTodas, rowsPrevio, canonicalNames, desde, hasta, onPeriodo, onActualizar, cargando, hayDatos, actualizadoEn, avisos, error, sinOdoo,
   sinMedir, truncado, unidadesDudosas, fueraDeLista, onAbrirConfig, porEspecialidad, porEspecialidadPrevio,
-  registroOlas, pedirPedidos, noValidadas,
+  registroOlas, pedirPedidos, noValidadas, telefono = false,
 }: Props) {
   /** Qué especialidad se está mirando. `todas` junta el trabajo de cada persona en una fila.
    *  Abre en Seco desde el 24/12/2026 (decisión del coordinador sobre la revisión de Estadísticas):
@@ -321,7 +301,7 @@ export function VistaEstadisticas({
             {c.metrica && puesto !== null && maxSku > 0 ? (
               <span className="pk-barra-sku">
                 <span className="pista" aria-hidden="true">
-                  <i style={{ width: `${Math.max(2, Math.round((skuPorHora(r) / maxSku) * 100))}%` }} />
+                  <i style={{ width: `${anchoBarra(skuPorHora(r), maxSku)}%` }} />
                 </span>
                 {c.celda(r)}
               </span>
@@ -335,6 +315,14 @@ export function VistaEstadisticas({
       </tr>
     );
   };
+
+  // Quién entra al orden: va debajo de la tabla y de las tarjetas.
+  const vara = tabla.minOps !== null && (
+    <p className="pk-vara">
+      Entra al orden quien tiene {tabla.minOps} o más operaciones con hora de asignación
+      en el período: un tercio de las de quien más tiene, con piso de 2 y tope de 10.
+    </p>
+  );
 
   // «Imprimir lo que se ve» (28/12/2026): la misma tabla, con el chip, el período y el orden puestos. Antes sacaba
   // otra tabla —columnas viejas, orden alfabético, siempre «Todas»—. Ver `impresionEstadisticas.ts`.
@@ -372,7 +360,7 @@ export function VistaEstadisticas({
   };
 
   return (
-    <main className="pk-main pk-seguimiento" aria-label="Estadísticas de pickers">
+    <main className={`pk-main pk-seguimiento${telefono ? ' telefono' : ''}`} aria-label="Estadísticas de pickers">
       <div className="pk-head">
         <div className="pk-hrow">
           <span className="pk-h1">Estadísticas de pickers</span>
@@ -391,7 +379,7 @@ export function VistaEstadisticas({
           {rows.length > 0 && (
             <button type="button" className="pk-btn" aria-pressed={verAyuda}
               onClick={() => setVerAyuda(v => !v)}>
-              {verAyuda ? 'Ocultar la ayuda' : '¿Qué es cada columna?'}
+              {verAyuda ? 'Ocultar la ayuda' : telefono ? '¿Qué es cada número?' : '¿Qué es cada columna?'}
             </button>
           )}
           {/* De cuándo son los números, al lado del botón que los trae: en ámbar si son de otro día y el
@@ -596,6 +584,27 @@ export function VistaEstadisticas({
                 esta pantalla. No usa las horas «planilla».</span></div>
             </div>
           )}
+          {telefono ? (
+            <>
+              <p className="pk-sub pk-tarjetas-orden">
+                Por SKU por hora, la medida del ranking.
+                {porNombre && conteo && (
+                  <> Contra el período anterior:{' '}
+                    {[
+                      conteo.sube > 0 && <span key="s" style={{ color: '#15803D', fontWeight: 600 }}>▲{conteo.sube}</span>,
+                      conteo.baja > 0 && <span key="b" style={{ color: '#B91C1C', fontWeight: 600 }}>▼{conteo.baja}</span>,
+                      conteo.igual > 0 && <span key="i" style={{ color: '#64748B', fontWeight: 600 }}>={conteo.igual}</span>,
+                    ].filter(Boolean).flatMap((x, i) => (i ? [' ', x] : [x]))}.
+                  </>
+                )}
+                {pedirPedidos && ' Toca una persona para ver sus pedidos.'}
+              </p>
+              <TarjetasEstadisticas tabla={tabla} maxSku={maxSku} nombre={nombre}
+                flecha={porNombre ? r => <Flecha t={porNombre.get(nombre(r))} /> : null}
+                onAbrir={pedirPedidos ? r => setViendo({ nombre: nombre(r), apoyo: !!r.apoyo }) : undefined} />
+              {vara}
+            </>
+          ) : (
           <div className="pk-dos stats ancho">
             <div className="pk-card tabla">
               <table className="pk-tabla" aria-label="Estadísticas por picker">
@@ -640,14 +649,10 @@ export function VistaEstadisticas({
                   </tr>
                 </tbody>
               </table>
-              {tabla.minOps !== null && (
-                <p className="pk-vara">
-                  Entra al orden quien tiene {tabla.minOps} o más operaciones con hora de asignación
-                  en el período: un tercio de las de quien más tiene, con piso de 2 y tope de 10.
-                </p>
-              )}
+              {vara}
             </div>
           </div>
+          )}
           {/* Mockup aprobado el 26/12/2026: una fila por tanda, con las dos fechas, para ver quién se
               olvidó de validar y cuántas veces sin que ese tiempo le ensucie la productividad. */}
           {filasNV.length > 0 && (
@@ -719,7 +724,7 @@ function textoTendencia(t: Tendencia | undefined): string {
   if (!t) return '—';
   const e = ESTILO_TENDENCIA[t.direccion];
   if (t.delta === null) return `${e.signo} ${e.texto}`.trim();
-  return `${e.signo} ${t.delta > 0 ? '+' : ''}${t.delta}%`;
+  return `${e.signo} ${textoDelta(t.delta)}`;
 }
 
 function Flecha({ t }: { t: Tendencia | undefined }) {
@@ -739,7 +744,7 @@ function Flecha({ t }: { t: Tendencia | undefined }) {
   return (
     <span style={{ color: e.color, fontWeight: 600, whiteSpace: 'nowrap' }}
           title={`${antes} SKU por hora antes, ${ahora} ahora`}>
-      {e.signo} {t.delta > 0 ? '+' : ''}{t.delta}%
+      {e.signo} {textoDelta(t.delta)}
     </span>
   );
 }

@@ -181,3 +181,29 @@
 .pk-calidad .cq.ok i{background:#15803D}
 .pk-calidad .cq.aviso{color:#92400E}
 .pk-calidad .cq.aviso i{background:#B45309}
+
+/* Estadísticas en el teléfono (28/12/2026): la misma vista con `telefono`, y una tarjeta por persona en vez de la
+   tabla (`TarjetasEstadisticas`). Corre la página entera y no solo la lista: con el encabezado fijo (períodos, chips,
+   calidad y seis cifras) a las tarjetas les quedaba un tercio de la pantalla. */
+.pk-main.pk-seguimiento.telefono{overflow-y:auto}
+.pk-main.pk-seguimiento.telefono .pk-head{padding:12px 14px}
+.pk-main.pk-seguimiento.telefono .pk-content{flex:none;overflow:visible;padding:12px 14px 24px}
+.pk-tarjetas-orden{margin:0 2px}
+.pk-tarjetas{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
+.pk-tarjetas-sep{grid-column:1/-1;margin:8px 2px 0;font-size:12px;color:#6B7280}
+.pk-tarjeta{display:grid;gap:6px;width:100%;text-align:left;font:inherit;color:#14161B;background:#FFFFFF;
+  border:1px solid #E4E7EC;border-radius:12px;padding:10px 12px}
+button.pk-tarjeta{cursor:pointer}
+button.pk-tarjeta:focus-visible{outline:2px solid #2B4BC8;outline-offset:2px}
+.pk-tarjeta.sin-puesto{background:#FAFAFB}
+.pk-tarjeta .t1{display:flex;align-items:center;gap:8px;min-width:0}
+.pk-tarjeta .t1 .nom{font-size:15px;font-weight:700;min-width:0;overflow-wrap:anywhere}
+.pk-tarjeta .t1 .vs{margin-left:auto;flex-shrink:0;font-size:13px}
+.pk-tarjeta>.pk-novalidada{justify-self:start}
+.pk-tarjeta .grande{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+.pk-tarjeta .grande b{font-size:24px;font-weight:800;color:#1E3A8A;font-variant-numeric:tabular-nums}
+.pk-tarjeta .grande span{font-size:12px;color:#6B7280}
+.pk-tarjeta .barra{display:block;height:6px;border-radius:3px;background:#EEF0F4;overflow:hidden}
+.pk-tarjeta .barra i{display:block;height:100%;border-radius:3px;background:#2B4BC8}
+.pk-tarjeta .tres{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;font-size:12px;color:#6B7280}
+.pk-tarjeta .tres b{display:block;font-size:14px;color:#14161B;font-variant-numeric:tabular-nums}

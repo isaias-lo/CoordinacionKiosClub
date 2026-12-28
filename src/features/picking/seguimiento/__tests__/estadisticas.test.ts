@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { skuPorHora, skuPorHoraDelPeriodo, totales, unidadesPorOp } from '../estadisticas';
+import { skuPorHora, skuPorHoraDelPeriodo, totales, unidadesPorOp, textoHoras } from '../estadisticas';
 import type { PickerStatRow } from '../../picking-types';
 
 const fila = (p: Partial<PickerStatRow> = {}): PickerStatRow => ({
@@ -135,5 +135,18 @@ describe('totales: las unidades como la hoja del bono', () => {
   it('si solo algunas filas las traen, suma esas y no se inventa el resto', () => {
     const t = totales([fila({ unidadesHoja: 500 }), fila()]);
     expect(t.unidadesHoja).toBe(500);
+  });
+});
+
+describe('textoHoras: horas con un decimal, como las lee la jefatura', () => {
+  it('pasa los minutos a horas con coma decimal', () => {
+    expect(textoHoras(4428)).toBe('73,8');
+    expect(textoHoras(90)).toBe('1,5');
+    expect(textoHoras(60)).toBe('1,0');
+  });
+
+  it('sin minutos dice «—», no «0,0»', () => {
+    expect(textoHoras(0)).toBe('—');
+    expect(textoHoras(-5)).toBe('—');
   });
 });
