@@ -127,6 +127,14 @@ function direccionDe(
   return { delta: redondeado, direccion: redondeado > 0 ? 'sube' : 'baja' };
 }
 
+/**
+ * «+17,7%», «-7,5%», «+1%»: la variación como se lee en Chile, con coma. Se mostraba el número de JavaScript tal
+ * cual («+17.7%»), con punto (28/12/2026). La usan la columna, las tarjetas del teléfono y la hoja impresa.
+ */
+export function textoDelta(delta: number): string {
+  return `${delta > 0 ? '+' : ''}${delta.toLocaleString('es-CL')}%`;
+}
+
 /** Cuántas personas hay en cada dirección, para el resumen de arriba. */
 export function resumen(filas: Tendencia[]): Record<Direccion, number> {
   const r: Record<Direccion, number> = { sube: 0, baja: 0, igual: 0, nuevo: 0, 'sin-datos': 0 };

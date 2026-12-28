@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { compararPeriodos, periodoAnterior, previoDelChip, previoVigente, resumen } from '../tendencia';
+import { compararPeriodos, periodoAnterior, previoDelChip, previoVigente, resumen, textoDelta } from '../tendencia';
 import type { RendimientoPicker } from '../rendimiento';
 
 // La flecha compara SKU POR HORA desde el 01/12/2026 —la misma métrica con la que se ordena la
@@ -298,5 +298,20 @@ describe('previoDelChip: con un chip, la flecha compara la MISMA especialidad (0
 
   it('una especialidad que el período anterior ni siquiera trae no se inventa como vacía', () => {
     expect(previoDelChip('seco', antesTodo, { chocolates: [] })).toBeNull();
+  });
+});
+
+describe('textoDelta: la variación con coma, como se lee en Chile', () => {
+  it('sube con signo más y coma decimal', () => {
+    expect(textoDelta(17.7)).toBe('+17,7%');
+  });
+
+  it('baja con signo menos', () => {
+    expect(textoDelta(-7.5)).toBe('-7,5%');
+  });
+
+  it('un entero va sin decimales, y el cero sin signo', () => {
+    expect(textoDelta(1)).toBe('+1%');
+    expect(textoDelta(0)).toBe('0%');
   });
 });
