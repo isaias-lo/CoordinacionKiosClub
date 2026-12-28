@@ -19,9 +19,9 @@ describe('estadoCompacto', () => {
   it('lo que corre y no está en la alerta va en curso, con lo que lleva', () => {
     expect(estadoCompacto(enCurso, a11, largas)).toMatchObject({ marca: 'curso', tiempo: '46 min' });
   });
-  it('lo validado no lleva marca, pero trae su línea para el detalle', () => {
+  it('lo validado va en verde (28/12), sin tiempo al lado, y trae su línea para el detalle', () => {
     const e = estadoCompacto(hecho, a11, largas);
-    expect(e.marca).toBe('nada');
+    expect(e.marca).toBe('validado');
     expect(e.tiempo).toBeNull();
     expect(e.linea).toMatchObject({ estado: 'listo', duracion: '1 h 17' });
   });
@@ -34,6 +34,17 @@ describe('estadoCompacto', () => {
   });
   it('sin tanda no puede estar en la alerta', () => {
     expect(estadoCompacto({ ...enCurso, tanda: null }, a11, largas).marca).toBe('curso');
+  });
+  it('validado sin hora de asignación también va en verde: sale de la validación, no de la línea', () => {
+    const e = estadoCompacto({ asignadoEn: null, validadoEn: '2026-12-24 12:36:59', tanda: null }, a11, largas);
+    expect(e).toEqual({ marca: 'validado', tiempo: null, linea: null });
+  });
+  it('en una tanda que pasó las 2 h 30, lo ya validado va en verde y lo abierto sigue en rojo', () => {
+    expect(estadoCompacto({ ...hecho, tanda: 'BATCH/DT/78031' }, a11, largas).marca).toBe('validado');
+    expect(estadoCompacto(simon, a11, largas).marca).toBe('alerta');
+  });
+  it('lo validado no depende del reloj: va en verde aunque el reloj todavía no monte', () => {
+    expect(estadoCompacto(hecho, null, largas)).toEqual({ marca: 'validado', tiempo: null, linea: null });
   });
 });
 

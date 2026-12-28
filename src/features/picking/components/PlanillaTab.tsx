@@ -40,7 +40,7 @@ import { auditoresPorCelda, claveCelda, seAuditoSolo, type AuditorCelda }
 import { auditadas, auditadoDeOtrosDias, auditoriasPorCelda, conAuditadoCorregido, diaCorto, diaSiDistinto, filasDeCelda,
          type AuditadoDeOtroDia, type AuditoriaFila } from '../planilla/filasDeCelda';
 import { auditoresDelBloque, bloquesPorTipo } from '../planilla/tipoMovimiento';
-import { CLAVE_VER_HORAS, estadoCompacto, leerVerHoras, mapaDeTandasLargas } from '../planilla/celdaCompacta';
+import { CLAVE_VER_HORAS, estadoCompacto, leerVerHoras, mapaDeTandasLargas, type MarcaCelda } from '../planilla/celdaCompacta';
 import { marcaDeTarjeta, resumenDeAlertas } from '../planilla/tarjetaPlanilla';
 import DetalleCeldaPlanilla, { type DetalleAbierto } from './DetalleCeldaPlanilla';
 import { COLOR_ZONA, ZONAS, zonaPlanilla, type ZonaPlanilla } from '../planilla/zonaPlanilla';
@@ -1161,11 +1161,13 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
           <span><b style={{ color: '#15803D' }}>✓ 08:24–10:24 · 2 h 00</b> se asignó a las 08:24, se validó a las 10:24 y tardó 2 h</span>
           <span><b style={{ color: '#B45309' }}>● desde 10:33 · 1 h 18</b> se asignó a las 10:33 y sigue en curso: lleva 1 h 18</span>
           <span>La auditoría cuenta igual: desde que se le asigna al auditor hasta que la valida.</span>
+          <span><MuestraFondo marca="curso" />en curso · <MuestraFondo marca="alerta" />tanda +2 h 30 · <MuestraFondo marca="validado" />validado</span>
           </>) : (<>
           {/* Sin «Horas» (27/12/2026): ver `planilla/celdaCompacta.ts`. */}
           <span style={{ fontWeight: 700, color: '#334155' }}>Cómo leer la planilla:</span>
           <span><b style={{ color: '#B45309' }}>● 1 h 18</b> en ámbar: está en curso y lleva ese tiempo</span>
           <span><b style={{ color: '#B91C1C' }}>● 2 h 51</b> en rojo: su tanda pasó las 2 h 30</span>
+          <span><MuestraFondo marca="validado" />en verde: validado</span>
           <span>Toca un nombre para ver sus horas o cambiarlo; «Horas» las muestra todas.</span>
           </>)}
         </div>
@@ -2420,8 +2422,9 @@ function CeldaPicker({ celda, cod, seccion, ahora, verHoras = false, largas = SI
   const est = estadoCompacto(celda, ahora ?? null, largas);
   const linea = est.linea;
   const lineaNombre = lineaDelNombre(celda);
-  // Lo que corre dice su tiempo en la misma línea: ámbar en curso (sin «Horas»), y rojo siempre que su tanda
-  // pasó las 2 h 30, además de la franja de arriba. Ver `planilla/celdaCompacta.ts`.
+  // Lo que corre dice su tiempo en la misma línea: ámbar en curso (sin «Horas»: con «Horas» lo trae la línea), y
+  // rojo siempre que su tanda pasó las 2 h 30, porque es el tiempo de la TANDA y no el del movimiento. Ver
+  // `planilla/celdaCompacta.ts`.
   const marca = est.marca === 'alerta' || (est.marca === 'curso' && !verHoras) ? (
     <span title={est.marca === 'alerta' ? `Su tanda lleva ${est.tiempo} abierta: pasó las 2 h 30` : `En curso: lleva ${est.tiempo}`}
           style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginLeft: 6, whiteSpace: 'nowrap', fontSize: 11.5,
@@ -2431,7 +2434,8 @@ function CeldaPicker({ celda, cod, seccion, ahora, verHoras = false, largas = SI
       {est.tiempo}
     </span>
   ) : null;
-  const fondo = est.marca === 'alerta' ? '#FDE2E0' : est.marca === 'curso' && !verHoras ? '#FEF3C7' : undefined;
+  // El fondo dice el estado en los DOS modos (28/12): con «Horas» antes se apagaba el ámbar.
+  const fondo = FONDO_MARCA[est.marca];
   const accion = onCorregir ? 'Tocar para elegir quién lo hizo' : 'Tocar para ver sus horas o cambiar el nombre';
   const abrir = (el: HTMLElement) => {
     if (onCorregir) { onCorregir(celda, cod, seccion); return; }
@@ -2691,6 +2695,22 @@ const SIN_LARGAS: ReadonlyMap<string, number> = new Map();
 const FONDO_TOTAL = { background: '#F1F5F9', borderTop: SEPARADOR } as const;
 const H_TH_FRANJA = { padding: '5px 10px', fontSize: 10, fontWeight: 800, textTransform: 'uppercase',
                       letterSpacing: '.07em', color: '#475569', background: '#F1F5F9', border: LINEA } as const;
+// El fondo de cada celda según su estado (`estadoCompacto`). El verde de lo validado (28/12/2026) es más verde y más
+// oscuro que el verde azulado de Agregados/Extra (#F0FDFA), para que no se confundan. La ✓ de la línea de horas se
+// queda, y lo en curso lleva además el punto y su tiempo: no se lee solo por el color.
+const FONDO_MARCA: Record<MarcaCelda, string | undefined> = {
+  nada: undefined, curso: '#FEF3C7', alerta: '#FDE2E0', validado: '#E3F5E8',
+};
+const BORDE_MUESTRA: Record<Exclude<MarcaCelda, 'nada'>, string> = { curso: '#FCD34D', alerta: '#F5A3A3', validado: '#A7D8B5' };
+
+/** El cuadradito de la leyenda, con el mismo fondo que la celda. */
+function MuestraFondo({ marca }: { marca: Exclude<MarcaCelda, 'nada'> }) {
+  return (
+    <span aria-hidden="true" style={{ display: 'inline-block', width: 18, height: 12, borderRadius: 3, background: FONDO_MARCA[marca],
+                                      border: `1px solid ${BORDE_MUESTRA[marca]}`, verticalAlign: '-1px', marginRight: 5 }} />
+  );
+}
+
 const ESTILO_SIN_ASIGNAR = { color: '#B45309', fontStyle: 'italic', fontWeight: 600 } as const;
 // Azul y no el naranja de «sin asignar»: el naranja es la alarma de trabajo que nadie tomó, y un
 // resto de un movimiento ya validado no es eso.
