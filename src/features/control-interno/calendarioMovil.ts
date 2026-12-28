@@ -49,6 +49,12 @@ export function diasDeLaBarra(cal: CalGrupos, cuantos: number, ocultarVacios: bo
   return DIAS_SEMANA.slice(0, n).filter(d => !ocultarVacios || totalDelDia(cal, d) > 0);
 }
 
+/** «Ocultar días sin tiendas», guardado en cada equipo como el «Días» (`cal_visible_count`). La misma llave en el
+ *  teléfono y en el computador (`calendarioTablero.ts`): es un solo interruptor. */
+export const CLAVE_OCULTAR = 'cal_ocultar_vacios';
+/** Cuánto dura «Deshacer» después de quitar una tienda, en el teléfono y en el computador. */
+export const DESHACER_MS = 6000;
+
 /** La barra con un día de más: el que se abrió desde el buscador aunque «Días» u «Ocultar» lo dejen afuera. */
 export function barraConElegido(barra: readonly string[], elegido: string): string[] {
   if (barra.includes(elegido)) return [...barra];

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  grupoCalendario, tipoVisual, buscarTiendas, fueraDeGrupo, moverASuGrupo,
+  grupoCalendario, tipoVisual, buscarTiendas, coincideTienda, fueraDeGrupo, moverASuGrupo,
   fusionarCalendario, mismoCalendario, type CalGrupos, type FichaCal,
 } from '../grupoCalendario';
 
@@ -60,6 +60,34 @@ describe('buscarTiendas', () => {
   });
   it('busca por nombre', () => {
     expect(buscarTiendas(T, 'espacio', 'fal').map(s => s.cod)).toEqual(['61RIO']);
+  });
+  // 27/12/2026: la pantalla muestra «51 SER» (`formatCod`) y buscarlo así no encontraba nada.
+  it('encuentra el código escrito como se ve en pantalla, con el espacio', () => {
+    const T2 = { '51SER': { n: 'Serena 2', z: 'Región Norte' }, ...T };
+    expect(buscarTiendas(T2, '51 ser', 'fal').map(s => s.cod)).toEqual(['51SER']);
+  });
+  it('sin tildes: «concon» encuentra Concón', () => {
+    expect(buscarTiendas(T, 'concon', 'costa').map(s => s.cod)).toEqual(['33CON']);
+  });
+});
+
+describe('coincideTienda', () => {
+  it('por código, sin mayúsculas ni espacios', () => {
+    expect(coincideTienda('51 ser', '51SER', 'Serena 2')).toBe(true);
+    expect(coincideTienda('40lil', '40LIL', 'Las Lilas')).toBe(true);
+  });
+  it('la Ñ como N, en el código y en el nombre', () => {
+    expect(coincideTienda('pen', '23PEÑ', 'Peñalolén')).toBe(true);
+    expect(coincideTienda('23PEÑ', '23PEN', null)).toBe(true);
+    expect(coincideTienda('penalolen', '23PEÑ', 'Peñalolén')).toBe(true);
+  });
+  it('por nombre, con los espacios del nombre', () => {
+    expect(coincideTienda('las lilas', '40LIL', 'Las Lilas')).toBe(true);
+    expect(coincideTienda('maipu', '17MAI', 'Maipú')).toBe(true);
+  });
+  it('vacío no coincide, y lo que no está no coincide', () => {
+    expect(coincideTienda('  ', '40LIL', 'Las Lilas')).toBe(false);
+    expect(coincideTienda('ser', '40LIL', 'Las Lilas')).toBe(false);
   });
 });
 

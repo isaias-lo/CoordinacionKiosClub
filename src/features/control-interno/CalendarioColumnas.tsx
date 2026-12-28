@@ -23,13 +23,18 @@ import {
   grupoCalendario, tipoVisual, buscarTiendas, fueraDeGrupo, moverASuGrupo,
   fusionarCalendario, mismoCalendario, type Sugerencia,
 } from './grupoCalendario';
+import {
+  CLAVE_OCULTAR, DESHACER_MS, devolverTienda, diasDeTienda, nombreDelDia, quitarTienda, textoDiasDeTienda,
+  type GrupoTienda,
+} from './calendarioMovil';
+import { busquedaEnTablero, diasDelTablero, diasOcultos, marcaEnTablero } from './calendarioTablero';
 import CalendarioSemanaA from '@/features/despacho/rutas/components/CalendarioSemanaA';
 import { esRegionNorte } from '@/lib/sectores';
 import CalendarioNotificaciones from '@/components/CalendarioNotificaciones';
 import {
   Package, Waves, Building2, ClipboardList,
   CheckCircle2, AlertTriangle, Save, Loader2, Printer, Search,
-  Plus, X, Check, ListOrdered,
+  X, Check, ListOrdered,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -91,6 +96,18 @@ function displayCode(cod: string): string {
   return formatCod(cod.replace('PEN', 'PEÑ').replace('VIN', 'VIÑ'));
 }
 
+/**
+ * La × de cada tienda del tablero aparece al pasar el mouse o al llegar con el teclado, y en una pantalla táctil
+ * está siempre (ahí no hay mouse que pase). Va en CSS porque `:hover` y `:focus-within` no existen en un estilo
+ * en línea.
+ */
+const CSS_TABLERO = `
+.cal-chip .cal-quitar{opacity:0;transition:opacity .15s}
+.cal-chip:hover .cal-quitar,.cal-chip:focus-within .cal-quitar{opacity:.6}
+.cal-chip .cal-quitar:hover,.cal-chip .cal-quitar:focus-visible{opacity:1;background:#E2E8F0}
+@media (hover:none){.cal-chip .cal-quitar{opacity:.6}}
+`;
+
 export default function CalendarioColumnas({
   readOnly = false,
   source   = 'despacho',
@@ -130,6 +147,16 @@ export default function CalendarioColumnas({
     const n = s ? parseInt(s, 10) : 6;
     return isNaN(n) ? 6 : Math.min(7, Math.max(1, n));
   });
+  // «Ocultar días sin tiendas»: el mismo interruptor, y la misma llave, que en el teléfono. Ver `calendarioTablero.ts`.
+  const [ocultar, setOcultar] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    try { const v = localStorage.getItem(CLAVE_OCULTAR); return v === null ? true : v === '1'; } catch { return true; }
+  });
+  // Al quitar una tienda, «Deshacer» por unos segundos, como en el teléfono.
+  const [deshacer, setDeshacer] = useState<{ cod: string; dia: string; grupo: GrupoTienda; idx: number } | null>(null);
+  const timerDeshacer = useRef(0);
+  useEffect(() => () => window.clearTimeout(timerDeshacer.current), []);
+  const buscaRef = useRef<HTMLDivElement>(null);
 
   const ddRef = useRef<{ dia: string | null; cod: string | null; idx: number }>({ dia: null, cod: null, idx: -1 });
   // En un teléfono el arrastre de mouse (`draggable`) no anda: ahí se arrastra con el dedo,
@@ -163,6 +190,15 @@ export default function CalendarioColumnas({
     firstDayBtnRef.current?.focus();
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [pickerOpen]);
+
+  // La lista del buscador se cierra al hacer clic afuera, y lo buscado queda pintado en el tablero hasta
+  // borrarlo: si la lista quedara abierta, taparía justo las primeras tiendas que se quieren ver.
+  useEffect(() => {
+    if (!showSug) return;
+    const alTocar = (e: MouseEvent) => { if (!buscaRef.current?.contains(e.target as Node)) setShowSug(false); };
+    document.addEventListener('mousedown', alTocar);
+    return () => document.removeEventListener('mousedown', alTocar);
+  }, [showSug]);
 
   useEffect(() => {
     fetch('/api/tiendas')
@@ -323,14 +359,35 @@ export default function CalendarioColumnas({
     // keep modal open for multi-day selection
   }
 
+  // Quitar deja «Deshacer» por unos segundos (`DESHACER_MS`), como en el teléfono: la × ahora aparece al pasar
+  // el mouse, y un clic de más ya no obliga a buscar la tienda y volver a ponerla en su lugar.
   function remove(dia: string, cod: string) {
-    setLocal(prev => {
-      if (!prev) return prev;
-      const next: CalRecord = JSON.parse(JSON.stringify(prev));
-      const a = next[dia]?.[grp as 'rm' | 'costa' | 'fal'];
-      if (a) { const i = a.indexOf(cod); if (i >= 0) a.splice(i, 1); }
-      return next;
-    });
+    if (!local) return;
+    const grupo = grp as GrupoTienda;
+    const idx = (local[dia]?.[grupo] ?? []).indexOf(cod);
+    const r = quitarTienda(local, dia, grupo, idx);
+    if (!r.quitada) return;
+    setLocal(r.cal);
+    setDeshacer({ cod, dia, grupo, idx });
+    window.clearTimeout(timerDeshacer.current);
+    timerDeshacer.current = window.setTimeout(() => setDeshacer(null), DESHACER_MS);
+  }
+
+  function deshacerUltimo() {
+    if (!deshacer) return;
+    const d = deshacer;
+    setLocal(prev => (prev ? devolverTienda(prev, d.dia, d.grupo, d.idx, d.cod) : prev));
+    setDeshacer(null);
+    window.clearTimeout(timerDeshacer.current);
+  }
+
+  function cambiarOcultar(v: boolean) {
+    setOcultar(v);
+    try { localStorage.setItem(CLAVE_OCULTAR, v ? '1' : '0'); } catch { /* sin almacenamiento: vale para esta vez */ }
+  }
+
+  function limpiarBusqueda() {
+    setSearch(''); setSuggest([]); setShowSug(false);
   }
 
   function onDragStart(e: React.DragEvent, dia: string, cod: string, idx: number) {
@@ -625,6 +682,26 @@ export default function CalendarioColumnas({
   const grpInfo = GRUPOS.find(g => g[0] === grp);
   const TODAY_DIA = diaDeHoy();
 
+  // Las columnas del tablero y lo que pinta el buscador (ver `calendarioTablero.ts`). El interruptor es de
+  // Config. Tiendas: en las vistas de solo lectura de Picking y del Enrutador (`forceGeneral`) todo sigue igual.
+  const usaOcultar = !forceGeneral;
+  const diasTablero = diasDelTablero(local, cal, visibleCount, usaOcultar && ocultar);
+  const ocultos = usaOcultar ? diasOcultos(local, cal, visibleCount, ocultar) : [];
+  const busqueda = busquedaEnTablero(
+    grp === 'general' ? '' : search,
+    diasTablero.flatMap(d => local[d]?.[grp as GrupoTienda] ?? []),
+    getNombre,
+  );
+  // Los nombres de los días quedan fijos al bajar: el tablero va en su propia caja con scroll, del alto de la
+  // pantalla. En una pantalla táctil queda como antes, sin caja: el arrastre con el dedo mueve el scroll cuando el
+  // dedo llega al borde de la VENTANA (`useReordenarTactil`), no al de la caja.
+  const cajaFija = !forceGeneral && !tactil;
+  const cajaTablero: React.CSSProperties = {
+    overflow: 'auto', borderRadius: 8, background: '#fff', border: '1px solid #E2E8F0',
+    ...(cajaFija ? { maxHeight: 'calc(100vh - 140px)' } : {}),
+  };
+  const thFijo: React.CSSProperties = cajaFija ? { position: 'sticky', top: 0, zIndex: 2 } : {};
+
   // Los avisos y el panel «Orden sugerido» son los mismos en el computador y en el teléfono.
   const hayAvisos = (!!remotoPendiente && hasChanges) || fuera.length > 0;
   const avisos = (
@@ -717,6 +794,7 @@ export default function CalendarioColumnas({
   return (
     <>
     {notificaciones}
+    <style>{CSS_TABLERO}</style>
     <div style={{ background: '#F8FAFC', borderRadius: 8, border: '1px solid #E2E8F0', padding: '16px 16px 20px' }}>
 
       {/* ── Toolbar ── */}
@@ -788,6 +866,34 @@ export default function CalendarioColumnas({
           }}>{DNOM[visibleDias[visibleDias.length - 1]]?.slice(0, 3).toUpperCase()}</span>
         </div>
 
+        {usaOcultar && (
+          <button
+            type="button"
+            aria-pressed={ocultar}
+            onClick={() => cambiarOcultar(!ocultar)}
+            style={{
+              height: 34, display: 'flex', alignItems: 'center', gap: 8, padding: '0 10px',
+              borderRadius: 6, border: '1px solid #E2E8F0', background: '#fff',
+              fontSize: 12, fontWeight: 500, color: '#334155', cursor: 'pointer', whiteSpace: 'nowrap',
+            }}>
+            <span aria-hidden="true" style={{
+              position: 'relative', width: 28, height: 16, borderRadius: 999, flex: 'none',
+              background: ocultar ? '#1E40AF' : '#CBD5E1', transition: 'background 0.15s',
+            }}>
+              <span style={{
+                position: 'absolute', top: 2, left: ocultar ? 14 : 2, width: 12, height: 12,
+                borderRadius: '50%', background: '#fff', transition: 'left 0.15s',
+              }} />
+            </span>
+            Ocultar días sin tiendas
+          </button>
+        )}
+        {ocultos.length > 0 && (
+          <span style={{ fontSize: 12, color: '#94A3B8', whiteSpace: 'nowrap' }}>
+            {ocultos.map(d => DNOM[d].slice(0, 3).toUpperCase()).join(', ')} sin tiendas
+          </span>
+        )}
+
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
           {lastSaved && (
             <span style={{ fontSize: 11, color: '#94A3B8', fontFamily: 'monospace' }}>
@@ -845,98 +951,117 @@ export default function CalendarioColumnas({
         </div>
       </div>
 
+      {/* ── La bodega y la leyenda de colores, en una sola línea (la leyenda, oculta en General) ── */}
       {grpInfo && (
-        <div style={{ fontSize: 12, color: '#8E8E93', marginBottom: 10, paddingLeft: 2 }}>
-          {grpInfo[2]}
+        <div style={{
+          display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 14px',
+          fontSize: 12, marginBottom: 10, paddingLeft: 2,
+        }}>
+          <span style={{ color: '#8E8E93' }}>{grpInfo[2]}</span>
+          {grp !== 'general' && (Object.entries(TYPE_STYLE) as [StoreType, typeof TYPE_STYLE[StoreType]][]).map(([type, s]) => (
+            <span key={type} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 600, color: '#475569' }}>
+              <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 2, background: s.accent }} />
+              {s.label}
+            </span>
+          ))}
         </div>
       )}
 
       {/* ── Otra persona guardó mientras se editaba ── */}
       {avisos}
 
-      {/* ── Legend (oculta en General) ── */}
-      {grp !== 'general' && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 14 }}>
-          {(Object.entries(TYPE_STYLE) as [StoreType, typeof TYPE_STYLE[StoreType]][]).map(([type, s]) => (
-            <div key={type} style={{
-              display: 'flex', alignItems: 'center', gap: 6,
-              padding: '4px 10px', borderRadius: 6,
-              background: '#F1F5F9', border: '1px solid #E2E8F0', borderLeft: `3px solid ${s.accent}`,
-            }}>
-              <span style={{ fontSize: 12, fontWeight: 600, color: '#475569' }}>{s.label}</span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* ── Search (oculta en General y en readOnly) ── */}
-      {grp !== 'general' && !readOnly && <div style={{ position: 'relative', marginBottom: 16 }}>
+      {/* ── Buscador: para mirar en qué días sale una tienda (la pinta en el tablero) y para agregarla.
+             Oculto en General y en solo lectura. ── */}
+      {grp !== 'general' && !readOnly && <div ref={buscaRef} style={{ position: 'relative', marginBottom: 14 }}>
         <span style={{
           position: 'absolute', left: 12, top: '50%',
           transform: 'translateY(-50%)', pointerEvents: 'none',
           display: 'flex', color: '#94A3B8',
         }}><Search size={15} aria-hidden="true" /></span>
-        <label htmlFor="cal-search-tienda" className="sr-only">Buscar tienda para agregar</label>
+        <label htmlFor="cal-search-tienda" className="sr-only">Buscar tienda</label>
         <input
           id="cal-search-tienda"
           type="text" value={search}
           onChange={e => handleSearch(e.target.value)}
-          placeholder={`Buscar tienda para agregar — ${grpInfo?.[1] || ''}...`}
+          onFocus={() => { if (suggest.length > 0) setShowSug(true); }}
+          onKeyDown={e => {
+            if (e.key !== 'Escape') return;
+            if (showSug) setShowSug(false); else limpiarBusqueda();
+          }}
+          placeholder="Buscar tienda: escribe para ver en qué días sale, o para agregarla"
+          autoComplete="off"
           style={{
-            width: '100%', height: 38, paddingLeft: 38, paddingRight: 16,
+            width: '100%', height: 38, paddingLeft: 38, paddingRight: search ? 40 : 16,
             borderRadius: 6, border: '1px solid #E2E8F0',
             background: '#fff', color: '#0F172A', fontSize: 13,
             outline: 'none', boxSizing: 'border-box',
           }}
         />
+        {search && (
+          <button type="button" onClick={limpiarBusqueda} aria-label="Borrar la búsqueda"
+            style={{
+              position: 'absolute', right: 5, top: 5, width: 28, height: 28, borderRadius: 6,
+              border: 'none', background: 'transparent', color: '#64748B', cursor: 'pointer',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+            }}><X size={15} aria-hidden="true" /></button>
+        )}
         {showSug && (
-          <div role="listbox" style={{
+          <div style={{
             position: 'absolute', top: 42, left: 0, right: 0,
-            background: '#fff', border: '1px solid #E2E8F0',
-            borderRadius: 6, boxShadow: '0 4px 12px rgba(0,0,0,0.10)',
-            zIndex: 50, maxHeight: 260, overflowY: 'auto',
+            background: '#fff', border: '1px solid #CBD5E1',
+            borderRadius: 8, boxShadow: '0 14px 34px rgba(15,23,42,0.16)',
+            zIndex: 50, maxHeight: 300, overflowY: 'auto',
           }}>
             {suggest.map(s => {
               const c = s.cod;
-              const tipo = getTipo(c);
-              const ts = TYPE_STYLE[tipo];
+              const ts = TYPE_STYLE[getTipo(c)];
               const otroGrupo = s.grupo !== grp;
-              const yaEsta = DIAS.some(d => local[d]?.[s.grupo]?.includes(c));
+              // Los días en que ya sale, en azul: lo que el coordinador pidió ver al buscar.
+              const dias = diasDeTienda(local, c);
+              const sale = new Set(dias.map(d => d.dia));
               return (
-                <div key={c} role="option" aria-selected={false} onClick={() => handleAgregar(s)}
+                <button key={c} type="button" onClick={() => handleAgregar(s)}
+                  aria-label={`${displayCode(c)} ${getNombre(c)}. ${textoDiasDeTienda(dias)}. Agregar o quitar días`}
                   style={{
-                    padding: '10px 14px', cursor: 'pointer', display: 'flex',
-                    alignItems: 'center', justifyContent: 'space-between',
-                    borderBottom: '1px solid #F1F5F9', transition: 'background 0.12s',
+                    width: '100%', display: 'flex', alignItems: 'center', gap: 12,
+                    padding: '8px 12px', border: 'none', borderBottom: '1px solid #F1F5F9',
+                    background: 'transparent', cursor: 'pointer', textAlign: 'left', font: 'inherit',
+                    transition: 'background 0.12s',
                   }}
                   onMouseEnter={e => (e.currentTarget.style.background = '#F8FAFC')}
                   onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span style={{
-                      fontFamily: 'monospace', fontSize: 13, fontWeight: 700,
-                      color: '#475569', background: '#F1F5F9',
-                      padding: '3px 8px', borderRadius: 4, borderLeft: `3px solid ${ts.accent}`,
-                    }}>
-                      {displayCode(c)}
+                  <span style={{
+                    fontFamily: 'monospace', fontSize: 13, fontWeight: 700, flex: 'none',
+                    color: '#475569', background: '#F1F5F9',
+                    padding: '3px 8px', borderRadius: 4, borderLeft: `3px solid ${ts.accent}`,
+                  }}>
+                    {displayCode(c)}
+                  </span>
+                  <span style={{
+                    flex: 1, minWidth: 0, fontSize: 13, color: '#334155',
+                    whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+                  }}>{getNombre(c)}</span>
+                  {otroGrupo && (
+                    <span style={{ fontSize: 11, color: '#B45309', fontWeight: 600, flex: 'none' }}>
+                      es de {GRUPOS.find(g => g[0] === s.grupo)?.[1]}
                     </span>
-                    <span style={{ fontSize: 13, color: '#334155' }}>{getNombre(c)}</span>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    {yaEsta && <span style={{ fontSize: 11, color: '#94A3B8', fontStyle: 'italic' }}>ya existe</span>}
-                    {otroGrupo && (
-                      <span style={{ fontSize: 11, color: '#B45309', fontWeight: 600 }}>
-                        es de {GRUPOS.find(g => g[0] === s.grupo)?.[1]}
-                      </span>
-                    )}
-                    <div style={{
-                      width: 24, height: 24, borderRadius: 4,
-                      background: '#1E40AF',
-                      color: '#fff', display: 'flex', alignItems: 'center',
-                      justifyContent: 'center',
-                    }}><Plus size={14} aria-hidden="true" /></div>
-                  </div>
-                </div>
+                  )}
+                  <span aria-hidden="true" style={{ display: 'flex', gap: 3, flex: 'none' }}>
+                    {DIAS.map(d => (
+                      <span key={d} style={{
+                        width: 28, textAlign: 'center', fontSize: 11, fontWeight: 700,
+                        borderRadius: 5, padding: '3px 0',
+                        background: sale.has(d) ? '#1E40AF' : '#F1F5F9',
+                        color: sale.has(d) ? '#fff' : '#CBD5E1',
+                      }}>{d}</span>
+                    ))}
+                  </span>
+                  <span style={{
+                    flex: 'none', border: '1px solid #CBD5E1', borderRadius: 6, padding: '4px 9px',
+                    fontSize: 12, fontWeight: 600, color: '#1E40AF', background: '#fff',
+                  }}>Agregar…</span>
+                </button>
               );
             })}
           </div>
@@ -962,15 +1087,16 @@ export default function CalendarioColumnas({
                 </div>
               ))}
             </div>
-            <div style={{ overflowX: 'auto', borderRadius: 8, background: '#fff', border: '1px solid #E2E8F0' }}>
-              <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: 560 }}>
+            <div style={cajaTablero}>
+              <table style={{ borderCollapse: 'separate', borderSpacing: 0, width: '100%', minWidth: 560 }}>
                 <thead>
                   <tr>
-                    {visibleDias.map(dia => {
+                    {diasTablero.map(dia => {
                       const count = (local![dia]?.rm?.length || 0) + (local![dia]?.costa?.length || 0) + (local![dia]?.fal?.length || 0);
                       const isToday = dia === TODAY_DIA;
                       return (
                         <th key={dia} style={{
+                          ...thFijo,
                           background: '#F8FAFC', padding: '13px 10px 10px',
                           borderBottom: isToday ? '2px solid #1E40AF' : '2px solid #E2E8F0',
                           borderRight: '1px solid #E2E8F0', minWidth: 118, textAlign: 'center',
@@ -984,7 +1110,7 @@ export default function CalendarioColumnas({
                 </thead>
                 <tbody>
                   <tr>
-                    {visibleDias.map(dia => {
+                    {diasTablero.map(dia => {
                       const rm    = local![dia]?.rm    || [];
                       const costa = local![dia]?.costa || [];
                       const fal   = local![dia]?.fal   || [];
@@ -1023,22 +1149,21 @@ export default function CalendarioColumnas({
         );
       })()}
 
-      {grp !== 'general' && <div style={{
-        overflowX: 'auto', borderRadius: 8,
-        background: '#fff', border: '1px solid #E2E8F0',
-      }}>
-        <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: 600 }}>
+      {grp !== 'general' && <div style={cajaTablero}>
+        {/* `separate` y no `collapse`: con `collapse` el borde de abajo del día fijo se queda atrás al bajar. */}
+        <table style={{ borderCollapse: 'separate', borderSpacing: 0, width: '100%', minWidth: 600 }}>
           <thead>
             <tr>
-              {visibleDias.map(dia => {
+              {diasTablero.map(dia => {
                 const isToday = dia === TODAY_DIA;
                 return (
                   <th key={dia} style={{
+                    ...thFijo,
                     background: '#F8FAFC',
                     padding: '13px 10px 10px',
                     borderBottom: isToday ? '2px solid #1E40AF' : '2px solid #E2E8F0',
                     borderRight: '1px solid #E2E8F0',
-                    minWidth: 118, textAlign: 'center',
+                    minWidth: 150, textAlign: 'center',
                   }}>
                     <div style={{ fontSize: 13, fontWeight: 700, color: isToday ? '#1E40AF' : '#0F172A', letterSpacing: '0.05em' }}>
                       {DNOM[dia].toUpperCase()}
@@ -1053,7 +1178,7 @@ export default function CalendarioColumnas({
           </thead>
           <tbody>
             <tr>
-              {visibleDias.map(dia => {
+              {diasTablero.map(dia => {
                 const tiendas = local[dia]?.[grp as 'rm' | 'costa' | 'fal'] || [];
                 const isDragOverCol = dragOver?.dia === dia;
                 return (
@@ -1075,7 +1200,7 @@ export default function CalendarioColumnas({
                       borderRight: '1px solid #E2E8F0',
                       background: isDragOverCol ? '#EFF6FF' : '#fff',
                       boxShadow: isDragOverCol ? 'inset 0 0 0 2px #1E40AF' : 'none',
-                      minWidth: 118,
+                      minWidth: 150,
                     }}
                   >
                     <ReordenTactil largo={tiendas.length} onSoltar={(desde, hasta) => moverEnDia(dia, desde, hasta)}>
@@ -1085,6 +1210,10 @@ export default function CalendarioColumnas({
                       const tipo = getTipo(cod);
                       const ts   = TYPE_STYLE[tipo];
                       const nombre = getNombre(cod);
+                      // Mientras se busca: en amarillo si coincide, aclarada si es otra la que coincide.
+                      const marca = marcaEnTablero(cod, busqueda);
+                      const fondo = marca === 'resaltada' ? '#FEF9C3' : '#F1F5F9';
+                      const borde = marca === 'resaltada' ? '#FACC15' : '#E2E8F0';
                       const showLineBefore = dragOver?.dia === dia && dragOver?.idx === i;
                       // Con el dedo, la línea va arriba o abajo de la tienda de destino según desde dónde
                       // viene: es donde va a quedar (ver `ladoDeLinea`).
@@ -1109,35 +1238,44 @@ export default function CalendarioColumnas({
                             onDragOver={readOnly ? undefined : e => e.preventDefault()}
                             onDrop={readOnly ? undefined : e => onDropOnChip(e, dia, i)}
                             title={nombre}
+                            className="cal-chip"
                             style={{
-                              display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                              background: '#F1F5F9', color: '#334155',
-                              border: '1px solid #E2E8F0', borderLeft: `3px solid ${ts.accent}`,
-                              borderRadius: 6, padding: '8px 11px', marginBottom: 6,
-                              fontSize: 15, fontWeight: 700, fontFamily: 'monospace',
+                              display: 'flex', alignItems: 'center', gap: 8,
+                              background: fondo, color: '#334155',
+                              // Por lado y no con `border`: si `border` cambia al buscar, React lo reescribe y
+                              // se lleva el color de la izquierda, que no cambió y no se vuelve a poner.
+                              borderTop: `1px solid ${borde}`, borderRight: `1px solid ${borde}`,
+                              borderBottom: `1px solid ${borde}`, borderLeft: `3px solid ${ts.accent}`,
+                              borderRadius: 6, padding: '7px 6px 7px 10px', marginBottom: 6,
                               cursor: 'grab', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none',
-                              opacity: isDragging ? 0.4 : 1,
-                              transition: 'background 0.12s ease',
+                              opacity: isDragging || marca === 'aclarada' ? 0.4 : 1,
+                              transition: 'background 0.12s ease, opacity 0.15s ease',
                             }}
                             onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = '#E2E8F0'; }}
-                            onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = '#F1F5F9'; }}
+                            onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = fondo; }}
                           >
-                            <span style={{ letterSpacing: '0.01em' }}>{displayCode(cod)}</span>
+                            <span style={{
+                              fontSize: 15, fontWeight: 700, fontFamily: 'monospace', letterSpacing: '0.01em', flex: 'none',
+                            }}>{displayCode(cod)}</span>
+                            {/* El nombre al lado del código: antes solo salía dejando el mouse encima. */}
+                            {nombre !== cod && (
+                              <span style={{
+                                flex: 1, minWidth: 0, fontSize: 12, fontWeight: 500, color: '#64748B',
+                                whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+                              }}>{nombre}</span>
+                            )}
                             {!readOnly && (
-                              <button type="button" draggable={false}
+                              <button type="button" draggable={false} className="cal-quitar"
                                 onClick={e => { e.stopPropagation(); remove(dia, cod); }}
                                 onTouchStart={e => e.stopPropagation()}
                                 aria-label={`Quitar ${displayCode(cod)} de ${DNOM[dia]}`}
                                 style={{
-                                  marginLeft: 8, opacity: 0.45,
+                                  marginLeft: 'auto', flex: 'none',
                                   cursor: 'pointer', lineHeight: 1,
-                                  transition: 'opacity 0.15s',
-                                  padding: 3, borderRadius: 4,
+                                  padding: 5, borderRadius: 5,
                                   border: 'none', background: 'transparent', color: '#334155',
                                   display: 'flex', alignItems: 'center',
                                 }}
-                                onMouseEnter={e => { (e.currentTarget as HTMLElement).style.opacity = '1'; }}
-                                onMouseLeave={e => { (e.currentTarget as HTMLElement).style.opacity = '0.45'; }}
                               ><X size={12} /></button>
                             )}
                           </div>
@@ -1250,12 +1388,23 @@ export default function CalendarioColumnas({
     </div>
 
     {panelOrden}
-    </>
-  );
-}
 
-/**
- * El arrastre con el dedo de UNA columna    </>
+    {deshacer && createPortal(
+      <div role="status" style={{
+        position: 'fixed', left: '50%', bottom: 24, transform: 'translateX(-50%)', zIndex: 9000,
+        display: 'flex', alignItems: 'center', gap: 10, maxWidth: 'calc(100vw - 32px)',
+        background: '#0F172A', color: '#fff', borderRadius: 10, padding: '6px 6px 6px 14px',
+        fontSize: 13.5, boxShadow: '0 10px 22px -10px rgba(0,0,0,0.6)',
+      }}>
+        <span>Quitaste <b>{displayCode(deshacer.cod)}</b> del {nombreDelDia(deshacer.dia)}</span>
+        <button type="button" onClick={deshacerUltimo} style={{
+          border: 'none', background: 'transparent', color: '#93C5FD', cursor: 'pointer',
+          fontSize: 13.5, fontWeight: 700, padding: '6px 10px',
+        }}>Deshacer</button>
+      </div>,
+      document.body,
+    )}
+    </>
   );
 }
 
