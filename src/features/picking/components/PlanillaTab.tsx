@@ -20,7 +20,8 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Printer, Download, Loader2, RotateCcw, Search, X, ClipboardCheck, ChevronDown, FileText, Clock } from 'lucide-react';
+import { Printer, Download, Loader2, RotateCcw, Search, X, ClipboardCheck, ChevronDown, FileText, Clock, MoreHorizontal } from 'lucide-react';
+import { useIsMobile } from '@/features/despacho/rutas/utils/useIsMobile';
 import { AUTO_REFRESH_MS } from '../picking-types';
 import { fechaISOLocal } from '@/features/despacho/shared/fechaLocal';
 import { refreshCalendario } from '@/features/despacho/utils/useCalendario';
@@ -40,6 +41,7 @@ import { auditadas, auditadoDeOtrosDias, auditoriasPorCelda, conAuditadoCorregid
          type AuditadoDeOtroDia, type AuditoriaFila } from '../planilla/filasDeCelda';
 import { auditoresDelBloque, bloquesPorTipo } from '../planilla/tipoMovimiento';
 import { CLAVE_VER_HORAS, estadoCompacto, leerVerHoras, mapaDeTandasLargas } from '../planilla/celdaCompacta';
+import { marcaDeTarjeta, resumenDeAlertas } from '../planilla/tarjetaPlanilla';
 import DetalleCeldaPlanilla, { type DetalleAbierto } from './DetalleCeldaPlanilla';
 import { COLOR_ZONA, ZONAS, zonaPlanilla, type ZonaPlanilla } from '../planilla/zonaPlanilla';
 import { contarPorZona, describirFiltro, filtrarExtras, filtrarMovimientos, filtrarPlanilla, sinFiltro,
@@ -120,6 +122,12 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
     try { localStorage.setItem(CLAVE_VER_HORAS, v ? '0' : '1'); } catch { /* sin almacenamiento: vale para esta vez */ }
     return !v;
   }), []);
+  // En el teléfono (27/12/2026): una tarjeta por tienda en vez de la tabla, una cabecera corta con lo demás en «⋯»,
+  // y las alertas plegadas en una franja. Por ancho, con el corte del calendario (640 px): el notebook y una ventana
+  // angosta del computador siguen con la tabla. Ver `planilla/tarjetaPlanilla.ts`.
+  const telefono = useIsMobile(640);
+  const [masAbierto, setMasAbierto] = useState(false);
+  const [alertasAbiertas, setAlertasAbiertas] = useState(false);
   const [crudos, setCrudos]   = useState<MovimientoOdoo[] | null>(null);
   // Las auditorías van aparte de los movimientos: la consulta de la planilla las excluye en
   // Odoo —no son trabajo de picking— y acá solo sirven para poner el nombre de quien revisó.
@@ -786,8 +794,70 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
       {/* La leyenda va en ESTA fila y no en una propia: una fila sola para cinco pastillas chicas
           costaba unos 30 px de alto que las tiendas necesitan. Con `flexWrap` baja sola si la
           ventana es angosta. */}
-      {/* zIndex 4 mientras el menú de Imprimir está abierto: el menú baja por encima de la tabla,
-          y su encabezado fijo va en 3. Con el 2 de siempre, el encabezado tapaba el menú. */}
+      {/* ── EN EL TELÉFONO, UNA CABECERA CORTA (27/12/2026) ────────────────────────────────────
+          La barra de abajo, en un teléfono, se partía en cinco o seis líneas fijas arriba. Acá queda lo
+          que se usa caminando por la bodega —Planilla o Detalle, el día, «Horas» y el buscador— y lo
+          demás va en «⋯», con los mismos botones y las mismas acciones (`HojaMasPlanilla`). */}
+      {telefono ? (
+        <div style={{ position: 'sticky', top: 0, zIndex: 2, flexShrink: 0, background: '#fff',
+                      borderBottom: '1px solid #E2E8F0', padding: '8px 12px', display: 'grid', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div style={{ display: 'flex', border: '1.5px solid #CBD5E1', borderRadius: 9, overflow: 'hidden', flex: 'none' }}>
+              {(['planilla', 'detalle'] as Vista[]).map(v => (
+                <button key={v} type="button" onClick={() => setVista(v)} aria-pressed={vista === v} style={{
+                  minHeight: 38, padding: '0 11px', fontSize: 13, fontWeight: 700, border: 'none',
+                  cursor: 'pointer', fontFamily: 'inherit',
+                  background: vista === v ? '#1E40AF' : '#fff',
+                  color: vista === v ? '#fff' : '#475569',
+                }}>{v === 'planilla' ? 'Planilla' : 'Detalle'}</button>
+              ))}
+            </div>
+            {/* Qué día y de qué hora: con la barra corta es lo único que dice si lo que se ve es de hoy. */}
+            <span style={{ flex: 1, minWidth: 0, fontSize: 12.5, fontWeight: 700, whiteSpace: 'nowrap',
+                           overflow: 'hidden', textOverflow: 'ellipsis', color: esHoy ? '#64748B' : '#1E3A8A' }}>
+              {esHoy ? 'Hoy' : `${diaDeLaSemana(fecha)} ${fecha.slice(8, 10)}/${fecha.slice(5, 7)}`}
+              {actualizado && (
+                <span style={{ fontWeight: 500, color: error ? '#B91C1C' : '#94A3B8' }}>
+                  {' · '}{horaChile(actualizado.toISOString())}{error ? ' sin actualizar' : ''}
+                </span>
+              )}
+            </span>
+            {vista === 'planilla' && (
+              <button type="button" onClick={cambiarVerHoras} aria-pressed={verHoras}
+                      style={{ ...BTN_SEC, minHeight: 38, padding: '0 10px',
+                               ...(verHoras ? { background: '#1E40AF', borderColor: '#1E40AF', color: '#fff' } : null) }}>
+                <Clock size={15} /> Horas
+              </button>
+            )}
+            <button type="button" onClick={() => setMasAbierto(true)} aria-haspopup="dialog"
+                    aria-label="Más: día, actualizar, imprimir, bajar archivo y registrar"
+                    style={{ ...BTN_SEC, minHeight: 38, width: 40, padding: 0, justifyContent: 'center' }}>
+              <MoreHorizontal size={18} aria-hidden="true" />
+            </button>
+          </div>
+          {/* Letra de 16 px: con menos, el iPhone agranda la página al tocar el campo. */}
+          <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+            <Search size={15} style={{ position: 'absolute', left: 10, color: '#94A3B8', pointerEvents: 'none' }} />
+            <input
+              type="text" value={texto} onChange={e => setTexto(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Escape') setTexto(''); }}
+              placeholder="Buscar tienda, picker o tipo…"
+              aria-label="Buscar por código de tienda, nombre de tienda o nombre del picker"
+              style={{ width: '100%', minHeight: 40, boxSizing: 'border-box', padding: '0 36px 0 32px',
+                       fontSize: 16, fontFamily: 'inherit', borderRadius: 9,
+                       border: `1.5px solid ${texto ? '#1E40AF' : '#CBD5E1'}` }} />
+            {texto && (
+              <button type="button" onClick={() => setTexto('')} aria-label="Limpiar la búsqueda"
+                      style={{ position: 'absolute', right: 4, display: 'flex', padding: 8, border: 'none',
+                               background: 'transparent', cursor: 'pointer', color: '#64748B', borderRadius: 6 }}>
+                <X size={15} />
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+      // zIndex 4 mientras el menú de Imprimir está abierto: el menú baja por encima de la tabla,
+      // y su encabezado fijo va en 3. Con el 2 de siempre, el encabezado tapaba el menú.
       <div style={{ position: 'sticky', top: 0, zIndex: menuImprimir ? 4 : 2, flexShrink: 0, background: '#fff',
                     borderBottom: '1px solid #E2E8F0', padding: '9px 16px 8px',
                     display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -930,48 +1000,11 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
             entran todas en la primera línea, o bajan todas juntas a la segunda. */}
         <div style={{ display: 'flex', gap: 7, alignItems: 'center', flexWrap: 'wrap' }}>
           <span style={{ width: 1, alignSelf: 'stretch', background: '#E2E8F0', margin: '0 3px' }} />
-
-          {/* Las cinco zonas son la leyenda Y el filtro: el color ya enseña qué es cada una, así
-              que agregarles el clic no cuesta ninguna fila más de pantalla. Se pueden tocar
-              varias —Norte y Costa juntas, como salen los camiones— y «Todas» las suelta.
-
-              Las cinco están siempre, incluso en cero: una zona que desaparece se leería como un
-              dato que falta. En cero va apagada y sin clic, porque filtrar por ella dejaría la
-              hoja vacía sin que se entienda por qué. */}
-          <button type="button" onClick={() => setZonas(new Set())}
-                  aria-pressed={zonas.size === 0}
-                  title="Ver las cinco zonas del día"
-                  style={{
-                    ...PASTILLA, cursor: 'pointer',
-                    background: zonas.size === 0 ? '#0F172A' : '#fff',
-                    color: zonas.size === 0 ? '#fff' : '#475569',
-                    border: `1px solid ${zonas.size === 0 ? '#0F172A' : '#CBD5E1'}`,
-                  }}>
-            Todas <span style={{ fontSize: 9.5, fontWeight: 800, opacity: 0.6 }}>{planillaCompleta.filas.length}</span>
-          </button>
-          {ZONAS.map(z => {
-            const n = porZona[z];
-            const c = COLOR_ZONA[z];
-            const on = zonas.has(z);
-            return (
-              <button key={z} type="button" onClick={() => alternarZona(z)}
-                      disabled={n === 0} aria-pressed={on}
-                      title={n === 0 ? `Hoy no hay tiendas de ${c.label}`
-                                     : on ? `Dejar de filtrar por ${c.label}`
-                                          : `Ver solo ${c.label}`}
-                      style={{
-                        ...PASTILLA, background: c.bg, color: c.text,
-                        cursor: n === 0 ? 'default' : 'pointer',
-                        border: `1px solid ${on ? c.text : c.border}`,
-                        boxShadow: on ? `inset 0 0 0 1px ${c.text}` : undefined,
-                        opacity: n === 0 ? 0.4 : 1,
-                      }}>
-                {c.label} <span style={{ fontSize: 9.5, fontWeight: 800, opacity: 0.6 }}>{n}</span>
-              </button>
-            );
-          })}
+          <PastillasZona zonas={zonas} porZona={porZona} total={planillaCompleta.filas.length}
+                         onTodas={() => setZonas(new Set())} onAlternar={alternarZona} />
         </div>
       </div>
+      )}
 
       {/* El aviso de días sin registrar y la banda de «no estás en hoy». Van ARRIBA de la barra
           de avance: son lo primero que hay que leer, porque los dos cambian el significado de
@@ -1029,9 +1062,20 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
             style={{ ...BTN_SEC, borderColor: '#8A4A06', color: '#8A4A06' }}>Volver a hoy</button>
         </div>
       )}
-      {alertas && <AlertasDeTandas alertas={alertas} quien={quienEnAlerta} />}
+      {alertas && (telefono
+        ? <AlertasPlegadas alertas={alertas} quien={quienEnAlerta} abiertas={alertasAbiertas}
+                           onAlternar={() => setAlertasAbiertas(v => !v)} />
+        : <AlertasDeTandas alertas={alertas} quien={quienEnAlerta} />)}
       <BarraAvance a={avance} onReporte={() => setVerReporte(true)} />
       <BarraEstados porEstado={porEstado} estados={estados} onAlternar={alternarEstado} auditorias={deAuditorias} />
+      {telefono && (
+        // Las zonas, en el teléfono, en una sola fila que se desliza de lado: a lo ancho no entran las seis.
+        <div style={{ flexShrink: 0, display: 'flex', gap: 7, overflowX: 'auto', padding: '9px 16px 2px',
+                      scrollbarWidth: 'none' }}>
+          <PastillasZona zonas={zonas} porZona={porZona} total={planillaCompleta.filas.length}
+                         onTodas={() => setZonas(new Set())} onAlternar={alternarZona} />
+        </div>
+      )}
 
       {/* Mientras hay filtro, lo que se ve NO es el día: eso tiene que estar dicho en pantalla
           y no deducirse de que faltan filas. Dice cuántas de cuántas, y suelta el filtro de un
@@ -1066,8 +1110,11 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
       )}
 
       {/* La tabla scrollea adentro para que su cabecera pueda quedar fija. `minHeight` es el piso
-          que impide que se comprima a cero cuando la ventana es corta: ese fue el bug del 04/11. */}
-      <div style={{ flex: 1, minHeight: 220, display: 'flex', padding: '9px 16px 0' }}>
+          que impide que se comprima a cero cuando la ventana es corta: ese fue el bug del 04/11.
+          En el teléfono no hay tabla que scrollee adentro: la caja crece con las tarjetas (`1 0 auto`)
+          y scrollea la hoja entera. Con `flex: 1` se encogía al alto que sobraba, las tarjetas se le
+          salían por abajo y la leyenda y el pie quedaban encima de ellas. */}
+      <div style={{ flex: telefono ? '1 0 auto' : 1, minHeight: 220, display: 'flex', padding: '9px 16px 0' }}>
         {filtrando && (vista === 'planilla' ? planilla.filas.length : delDia.length) === 0
           ? (
             // Una tabla con la cabecera y ninguna fila no dice por qué está vacía, y con un
@@ -1087,6 +1134,13 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
               <button type="button" onClick={limpiar} style={BTN_PRI}>Ver el día completo</button>
             </div>
           )
+          : vista === 'planilla' && telefono
+            ? <TarjetasPlanilla planilla={planilla} auditorias={auditoriasCelda} diaDe={diaDe} verHoras={verHoras}
+                                largas={largas} onCorregir={abrirCorreccion} ahora={ahora}
+                                onCorregirAuditor={abrirAuditor}
+                                extras={extrasVisibles.porTienda} fueraDelDia={extrasVisibles.fueraDelDia}
+                                onCorregirExtra={abrirCorreccionExtra}
+                                auditadoOtroDia={auditadoOtroDia} onIrADia={setFecha} />
           : vista === 'planilla'
             ? <TablaPlanilla planilla={planilla} auditorias={auditoriasCelda} diaDe={diaDe} verHoras={verHoras} largas={largas}
                             onCorregir={abrirCorreccion} ahora={ahora}
@@ -1187,6 +1241,19 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
           tandas={tandasDelCuadro}
           onCerrar={cerrarQuien}
           onGuardado={() => void cargar()}
+        />,
+        document.body,
+      )}
+
+      {montado && telefono && masAbierto && createPortal(
+        <HojaMasPlanilla
+          fecha={fecha} hoy={hoy} esHoy={esHoy} onFecha={setFecha}
+          cargando={cargando} onActualizar={() => void cargar()} actualizado={actualizado} error={!!error}
+          vista={vista} onImprimir={imprimir} tiendasConChocolates={tiendasConChocolates}
+          onBajar={bajar}
+          onOlas={() => void llamarOlas(false)} consultandoOlas={consultandoOlas}
+          onAuditoria={abrirAuditoria} consultandoAud={consultandoAud}
+          onCerrar={() => setMasAbierto(false)}
         />,
         document.body,
       )}
@@ -1641,6 +1708,344 @@ function TablaPlanilla({ planilla, auditorias, diaDe, onCorregir, onCorregirAudi
           onCambiarNombre={() => { onCorregir(detalle.celda, detalle.cod, detalle.seccion); setDetalle(null); }}
           onCerrar={() => setDetalle(null)} />
       )}
+    </div>
+  );
+}
+
+/**
+ * La Planilla en el teléfono: una tarjeta por tienda (y por tipo, como las filas de la tabla) con sus cuatro
+ * secciones. Es lo mismo que `TablaPlanilla` —los mismos movimientos, auditorías y agregados, con las mismas celdas
+ * y el mismo detalle— apilado a lo alto en vez de a lo ancho. Ver `planilla/tarjetaPlanilla.ts`.
+ */
+function TarjetasPlanilla({ planilla, auditorias, diaDe, onCorregir, onCorregirAuditor, ahora, extras, fueraDelDia,
+                            onCorregirExtra, auditadoOtroDia, onIrADia, verHoras, largas }: Parameters<typeof TablaPlanilla>[0]) {
+  const bloques = useMemo(() => bloquesPorTipo(planilla.filas), [planilla]);
+  const extrasPorTienda = useMemo(
+    () => bloques.map(b => extrasPorColumna(b.primero ? (extras.get(b.fila.cod) ?? []) : [])),
+    [bloques, extras]);
+  const filasPorTienda = useMemo(
+    () => bloques.map(b => SECCIONES.map(s => filasDeCelda(b.fila.celdas[s],
+      auditoresDelBloque(auditorias.get(claveCelda(b.fila.cod, s)) ?? [], b)))),
+    [bloques, auditorias]);
+  const [detalle, setDetalle] = useState<DetalleAbierto | null>(null);
+  return (
+    <div style={{ flex: 1, minWidth: 0, display: 'grid', gap: 8, alignContent: 'start', paddingBottom: 2 }}>
+      {bloques.map((b, i) => {
+        const f = b.fila;
+        const c = COLOR_ZONA[f.zona];
+        const porSeccion = filasPorTienda[i];
+        const deExtras = extrasPorTienda[i];
+        const e = estadoDeTienda(f);
+        const marca = marcaDeTarjeta(SECCIONES.flatMap(s => f.celdas[s]), ahora, largas);
+        // La tarjeta de la tienda con una tanda de más de 2 h 30 también va en rojo, además de su celda.
+        const borde = marca?.marca === 'alerta' ? '#E8A49C' : '#CBD5E1';
+        return (
+          <article key={`${f.cod}|${b.tipo ?? ''}`} aria-label={`Tienda ${f.cod}`}
+                   style={{ background: '#fff', borderRadius: 10, padding: '7px 10px 5px', opacity: f.sinCarga ? 0.65 : 1,
+                            // Por lado y no con `border`: si `border` cambia, React lo reescribe y se lleva la franja
+                            // de color de la izquierda, que no cambió y no se vuelve a poner.
+                            borderTop: `1px solid ${borde}`, borderRight: `1px solid ${borde}`,
+                            borderBottom: `1px solid ${borde}`, borderLeft: `5px solid ${c.text}`,
+                            boxShadow: marca?.marca === 'alerta' ? 'inset 0 0 0 1px #E8A49C' : undefined }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 3, minHeight: 26 }}>
+              {e && (
+                <span role="img" aria-label={TITULO_ESTADO[e]} title={TITULO_ESTADO[e]}
+                      style={{ width: 14, textAlign: 'center', fontSize: 14, fontWeight: 800, lineHeight: 1,
+                               color: COLOR_ESTADO[e], flex: 'none' }}>
+                  {SIMBOLO_ESTADO[e]}
+                </span>
+              )}
+              <span style={{ display: 'inline-block', padding: '2px 8px', borderRadius: 5, flex: 'none',
+                             background: c.bg, color: c.text, border: `1px solid ${c.border}`,
+                             fontFamily: 'ui-monospace, monospace', fontSize: 14, fontWeight: 700 }}>{f.cod}</span>
+              {b.tipo && b.tipo !== 'Abastecimiento' && (
+                <span style={b.tipo === 'Urgencia' ? CHIP_URGENCIA_CHICO : CHIP_APERTURA}>
+                  {b.tipo === 'Urgencia' ? 'URGENCIA' : 'APERTURA'}
+                </span>
+              )}
+              <span style={{ fontSize: 12, color: '#64748B', whiteSpace: 'nowrap', overflow: 'hidden',
+                             textOverflow: 'ellipsis', minWidth: 0 }}>{c.label}</span>
+              <span style={{ marginLeft: 'auto', flex: 'none' }}>
+                {marca?.marca === 'alerta' ? (
+                  <span title={`Una tanda de esta tienda lleva ${marca.tiempo} abierta: pasó las 2 h 30`}
+                        style={{ ...PILDORA_TARJETA, background: '#FDE2E0', color: '#B91C1C' }}>
+                    <span className="pk-latido" aria-hidden="true"
+                          style={{ width: 6, height: 6, borderRadius: '50%', background: 'currentColor', flex: 'none' }} />
+                    {marca.tiempo}
+                  </span>
+                ) : marca?.marca === 'curso' ? (
+                  <span style={{ ...PILDORA_TARJETA, background: '#FEF3C7', color: '#B45309' }}>en curso</span>
+                ) : (
+                  <span style={{ fontSize: 11, color: '#94A3B8', fontVariantNumeric: 'tabular-nums' }}>{i + 1}</span>
+                )}
+              </span>
+            </div>
+            {SECCIONES.map((s, j) => {
+              const filas = porSeccion[j];
+              const suyos = deExtras.porSeccion[s];
+              return (
+                <div key={s} style={SECCION_TARJETA}>
+                  <span style={ETIQUETA_SECCION_TARJETA}>{s === 'Chocolates' ? 'Choc.' : s}</span>
+                  <div style={{ display: 'grid', gap: 3, minWidth: 0 }}>
+                    {filas.length === 0 && suyos.length === 0 && (
+                      <span style={{ fontSize: 11.5, color: '#94A3B8', paddingTop: 2 }}>sin carga</span>
+                    )}
+                    {filas.map((fila, k) => (
+                      <div key={k} style={{ minWidth: 0 }}>
+                        {fila.movimiento && (
+                          <CeldaPicker celda={fila.movimiento} cod={f.cod} seccion={s} ahora={ahora}
+                                       verHoras={verHoras} largas={largas} onDetalle={setDetalle} />
+                        )}
+                        {/* La auditoría debajo de su movimiento, como en la tabla va al lado. */}
+                        {fila.auditorias.length > 0 && (
+                          <div style={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', gap: '0 6px',
+                                        paddingLeft: 38, marginTop: 1 }}>
+                            <span style={{ ...ETIQUETA_SECCION_TARJETA, fontSize: 10 }}>Aud.</span>
+                            <CeldaAuditor quienes={fila.auditorias} ahora={ahora} fechaHoja={diaDe(f.cod)}
+                              cuentasDelPicker={fila.movimiento?.cuenta ? [fila.movimiento.cuenta] : []}
+                              onCorregir={a => onCorregirAuditor(f.cod, s, a)} />
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                    {suyos.map(x => <ItemExtra key={x.ref} x={x} onCorregir={onCorregirExtra} ahora={ahora} />)}
+                  </div>
+                </div>
+              );
+            })}
+            {deExtras.sinSeccion.length > 0 && (
+              <div style={SECCION_TARJETA}>
+                <span style={{ ...ETIQUETA_SECCION_TARJETA, color: '#0F766E' }}
+                      title="Sus productos no son de ninguna sección: no va a olas">Sin sec.</span>
+                <div style={{ display: 'grid', gap: 3, minWidth: 0 }}>
+                  {deExtras.sinSeccion.map(x => <ItemExtra key={x.ref} x={x} onCorregir={onCorregirExtra} ahora={ahora} />)}
+                </div>
+              </div>
+            )}
+          </article>
+        );
+      })}
+      {bloques.length > 0 && (
+        <div style={{ border: '1px solid #CBD5E1', borderRadius: 10, background: '#F8FAFC', padding: '7px 10px' }}>
+          <div style={{ fontSize: 12.5, fontWeight: 800, marginBottom: 2 }}>Total</div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 6 }}>
+            {SECCIONES.map(s => (
+              <div key={s} style={{ minWidth: 0 }}>
+                <div style={ETIQUETA_SECCION_TARJETA}>{s === 'Chocolates' ? 'Choc.' : s}</div>
+                <div style={{ fontFamily: 'ui-monospace, monospace', fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>
+                  {planilla.totales[s]}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {/* Las dos franjas del final son tablas anchas: se corren de lado dentro de su caja. */}
+      {(fueraDelDia.length > 0 || auditadoOtroDia.length > 0) && (
+        <div style={{ overflowX: 'auto', background: '#fff', border: '1px solid #CBD5E1', borderRadius: 10 }}>
+          {fueraDelDia.length > 0 && <BloqueFueraDelDia extras={fueraDelDia} onCorregir={onCorregirExtra} />}
+          {auditadoOtroDia.length > 0 && <BloqueAuditadoOtroDia grupos={auditadoOtroDia} ahora={ahora} onIrADia={onIrADia} />}
+        </div>
+      )}
+      {detalle && (
+        <DetalleCeldaPlanilla hoja abierto={detalle} ahora={ahora ?? null} largas={largas}
+          onCambiarNombre={() => { onCorregir(detalle.celda, detalle.cod, detalle.seccion); setDetalle(null); }}
+          onCerrar={() => setDetalle(null)} />
+      )}
+    </div>
+  );
+}
+
+const SECCION_TARJETA = {
+  display: 'grid', gridTemplateColumns: '50px minmax(0, 1fr)', gap: '0 6px', padding: '3px 0',
+  borderTop: '1px solid #F1F5F9',
+} as const;
+const ETIQUETA_SECCION_TARJETA = {
+  fontSize: 10.5, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em', color: '#64748B',
+  paddingTop: 3,
+} as const;
+const PILDORA_TARJETA = {
+  display: 'inline-flex', alignItems: 'center', gap: 4, borderRadius: 999, padding: '1px 8px',
+  fontSize: 11.5, fontWeight: 800, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums',
+} as const;
+
+/** En el teléfono, las dos alertas en una franja roja que se abre al tocarla (maqueta del 27/12/2026). */
+function AlertasPlegadas({ alertas, quien, abiertas, onAlternar }: {
+  alertas: AlertasDePicking;
+  quien: (cuenta: string, esp: Especialidad) => string;
+  abiertas: boolean;
+  onAlternar: () => void;
+}) {
+  const resumen = resumenDeAlertas(alertas);
+  if (!resumen) return null;
+  return (
+    <div style={{ flexShrink: 0, margin: '9px 16px 0' }}>
+      <button type="button" onClick={onAlternar} aria-expanded={abiertas}
+              style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8,
+                       border: '1.5px solid #A3271A', background: '#FCE9E7', color: '#7F1D1D', borderRadius: 10,
+                       padding: '10px 12px', font: 'inherit', fontSize: 13.5, fontWeight: 700, textAlign: 'left',
+                       cursor: 'pointer' }}>
+        <span>{resumen}</span>
+        <span style={{ fontWeight: 600, color: '#A3271A', textDecoration: 'underline', flex: 'none' }}>
+          {abiertas ? 'Ocultar' : 'Ver'}
+        </span>
+      </button>
+      {abiertas && <div style={{ marginTop: 8 }}><AlertasDeTandas alertas={alertas} quien={quien} /></div>}
+    </div>
+  );
+}
+
+/**
+ * Las cinco zonas son la leyenda Y el filtro: el color ya enseña qué es cada una, así que agregarles el clic no
+ * cuesta ninguna fila más de pantalla. Se pueden tocar varias —Norte y Costa juntas, como salen los camiones— y
+ * «Todas» las suelta.
+ *
+ * Las cinco están siempre, incluso en cero: una zona que desaparece se leería como un dato que falta. En cero va
+ * apagada y sin clic, porque filtrar por ella dejaría la hoja vacía sin que se entienda por qué.
+ *
+ * Son las mismas en la barra del computador y en la fila que se desliza en el teléfono (por eso `flexShrink: 0`:
+ * ahí no se encogen, se corren).
+ */
+function PastillasZona({ zonas, porZona, total, onTodas, onAlternar }: {
+  zonas: ReadonlySet<ZonaPlanilla>;
+  porZona: Record<ZonaPlanilla, number>;
+  total: number;
+  onTodas: () => void;
+  onAlternar: (z: ZonaPlanilla) => void;
+}) {
+  return (
+    <>
+      <button type="button" onClick={onTodas}
+              aria-pressed={zonas.size === 0}
+              title="Ver las cinco zonas del día"
+              style={{
+                ...PASTILLA, flexShrink: 0, cursor: 'pointer',
+                background: zonas.size === 0 ? '#0F172A' : '#fff',
+                color: zonas.size === 0 ? '#fff' : '#475569',
+                border: `1px solid ${zonas.size === 0 ? '#0F172A' : '#CBD5E1'}`,
+              }}>
+        Todas <span style={{ fontSize: 9.5, fontWeight: 800, opacity: 0.6 }}>{total}</span>
+      </button>
+      {ZONAS.map(z => {
+        const n = porZona[z];
+        const c = COLOR_ZONA[z];
+        const on = zonas.has(z);
+        return (
+          <button key={z} type="button" onClick={() => onAlternar(z)}
+                  disabled={n === 0} aria-pressed={on}
+                  title={n === 0 ? `Hoy no hay tiendas de ${c.label}`
+                                 : on ? `Dejar de filtrar por ${c.label}`
+                                      : `Ver solo ${c.label}`}
+                  style={{
+                    ...PASTILLA, flexShrink: 0, background: c.bg, color: c.text,
+                    cursor: n === 0 ? 'default' : 'pointer',
+                    border: `1px solid ${on ? c.text : c.border}`,
+                    boxShadow: on ? `inset 0 0 0 1px ${c.text}` : undefined,
+                    opacity: n === 0 ? 0.4 : 1,
+                  }}>
+            {c.label} <span style={{ fontSize: 9.5, fontWeight: 800, opacity: 0.6 }}>{n}</span>
+          </button>
+        );
+      })}
+    </>
+  );
+}
+
+/**
+ * «⋯» en el teléfono: lo de la barra del computador que no se usa caminando por la bodega —el día, actualizar,
+ * imprimir, bajar el archivo y registrar—, con los mismos botones y las mismas acciones. Sube desde abajo, como el
+ * detalle de un movimiento.
+ */
+function HojaMasPlanilla({ fecha, hoy, esHoy, onFecha, cargando, onActualizar, actualizado, error, vista, onImprimir,
+                           tiendasConChocolates, onBajar, onOlas, consultandoOlas, onAuditoria, consultandoAud, onCerrar }: {
+  fecha: string;
+  hoy: string;
+  esHoy: boolean;
+  onFecha: (f: string) => void;
+  cargando: boolean;
+  onActualizar: () => void;
+  actualizado: Date | null;
+  error: boolean;
+  vista: Vista;
+  onImprimir: (hoja?: 'seco' | 'chocolates') => void;
+  tiendasConChocolates: number;
+  onBajar: () => void;
+  onOlas: () => void;
+  consultandoOlas: boolean;
+  onAuditoria: () => void;
+  consultandoAud: boolean;
+  onCerrar: () => void;
+}) {
+  useEffect(() => {
+    const tecla = (e: KeyboardEvent) => { if (e.key === 'Escape') onCerrar(); };
+    document.addEventListener('keydown', tecla);
+    return () => document.removeEventListener('keydown', tecla);
+  }, [onCerrar]);
+  // Lo que hace algo o abre otro cuadro cierra la hoja primero. Cambiar de día no: así se puede ir de a uno.
+  const yCerrar = (accion: () => void) => () => { onCerrar(); accion(); };
+  const boton = { ...BTN_SEC, minHeight: 44, width: '100%', justifyContent: 'flex-start' } as const;
+  const aparte = { marginLeft: 'auto', fontSize: 12, fontWeight: 500 } as const;
+  return (
+    <div style={{ position: 'fixed', inset: 0, zIndex: 60 }}>
+      <button type="button" aria-label="Cerrar" onClick={onCerrar}
+              style={{ position: 'absolute', inset: 0, border: 'none', padding: 0, cursor: 'default',
+                       background: 'rgba(15,23,42,0.35)' }} />
+      <div role="dialog" aria-modal="true" aria-label="Más opciones de la Planilla"
+           style={{ position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '85vh', overflowY: 'auto',
+                    background: '#fff', borderRadius: '16px 16px 0 0', boxShadow: '0 -10px 26px -12px rgba(15,23,42,.45)',
+                    // El borde de abajo del iPhone, aparte: si `env()` no se entiende, queda el padding de siempre.
+                    padding: '8px 16px 16px', paddingBottom: 'calc(16px + env(safe-area-inset-bottom))',
+                    display: 'grid', gap: 10 }}>
+        <div aria-hidden="true" style={{ width: 40, height: 5, borderRadius: 3, background: '#CBD5E1', margin: '0 auto 2px' }} />
+        <div role="group" aria-label="Día de la Planilla" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <button type="button" onClick={() => onFecha(moverDia(fecha, -1, hoy))} aria-label="Día anterior"
+                  style={{ ...BTN_DIA, minHeight: 44, width: 44 }}>‹</button>
+          <input type="date" value={fecha} max={hoy} aria-label="Elegir el día de la Planilla"
+                 onChange={ev => { const f = diaElegible(ev.target.value, hoy); if (f) onFecha(f); }}
+                 style={{ ...CAMPO_DIA, ...(esHoy ? null : CAMPO_DIA_OTRO), minHeight: 44, flex: 1, minWidth: 0, fontSize: 16 }} />
+          <button type="button" onClick={() => onFecha(moverDia(fecha, 1, hoy))} disabled={esHoy} aria-label="Día siguiente"
+                  style={{ ...BTN_DIA, minHeight: 44, width: 44, opacity: esHoy ? 0.4 : 1, cursor: esHoy ? 'default' : 'pointer' }}>›</button>
+          <button type="button" onClick={() => onFecha(hoy)} disabled={esHoy}
+                  style={{ ...BTN_SEC, minHeight: 44, opacity: esHoy ? 0.5 : 1, cursor: esHoy ? 'default' : 'pointer' }}>Hoy</button>
+        </div>
+        <button type="button" onClick={yCerrar(onActualizar)} disabled={cargando} style={{ ...boton, opacity: cargando ? 0.6 : 1 }}>
+          <RotateCcw size={16} /> Actualizar
+          {actualizado && (
+            <span style={{ ...aparte, color: error ? '#B91C1C' : '#64748B' }}>
+              {horaChile(actualizado.toISOString())}{error ? ' · sin actualizar' : ' · cada 3 min'}
+            </span>
+          )}
+        </button>
+        {vista === 'planilla' ? (
+          <>
+            <button type="button" onClick={yCerrar(() => onImprimir('seco'))} style={boton}>
+              <Printer size={16} /> Imprimir Comida, Aseo y Hogar
+            </button>
+            <button type="button" onClick={yCerrar(() => onImprimir('chocolates'))} disabled={tiendasConChocolates === 0}
+                    style={{ ...boton, ...(tiendasConChocolates === 0 ? OPCION_APAGADA : null) }}>
+              <Printer size={16} /> Imprimir Chocolates
+              {tiendasConChocolates === 0 && <span style={{ ...aparte, color: '#64748B' }}>sin chocolates hoy</span>}
+            </button>
+          </>
+        ) : (
+          <button type="button" onClick={yCerrar(() => onImprimir())} style={boton}>
+            <Printer size={16} /> Imprimir el detalle
+          </button>
+        )}
+        <button type="button" onClick={yCerrar(onBajar)} style={boton}><Download size={16} /> Bajar archivo</button>
+        <button type="button" onClick={yCerrar(onOlas)} disabled={consultandoOlas}
+                style={{ ...boton, borderColor: '#A7F3D0', background: '#ECFDF5', color: '#065F46', opacity: consultandoOlas ? 0.6 : 1 }}>
+          <ClipboardCheck size={16} /> {consultandoOlas ? 'Revisando…' : 'Registrar en olas'}
+        </button>
+        <button type="button" onClick={yCerrar(onAuditoria)} disabled={consultandoAud}
+                style={{ ...boton, borderColor: '#C7D2FE', background: '#EEF2FF', color: '#3730A3', opacity: consultandoAud ? 0.6 : 1 }}>
+          <ClipboardCheck size={16} /> Registrar auditoría
+        </button>
+        <button type="button" onClick={onCerrar}
+                style={{ ...boton, justifyContent: 'center', border: 'none', background: 'transparent', color: '#64748B' }}>
+          Cerrar
+        </button>
+      </div>
     </div>
   );
 }
