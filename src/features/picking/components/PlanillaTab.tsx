@@ -71,8 +71,9 @@ import { auditaronEnElDia, celdasDeLaCuenta, conAuditoresCorregidos, type Correc
 import { PRIMER_DIA_DEL_BOTON } from '../planilla/registroAuditoria';
 import { resolvedorDeDuenos, seccionDeLado, type CambioDueno } from '../ajustes/duenosPorSeccion';
 import { alertasDePicking, type AlertasDePicking, type SinTanda } from '../planilla/alertasDePicking';
-import { aplicarQuitados, claveQuitados, clavesViejas, devolver, leerQuitados, quitar, type Quitado } from '../planilla/quitarDelAviso';
-import { BotonQuitar, QuitadosDelAviso } from './QuitarDelAviso';
+import { aColacion, aplicarQuitados, claveQuitados, clavesViejas, devolver, leerQuitados, quitar, type Quitado } from '../planilla/quitarDelAviso';
+import { celdasDelDestino, destinoDeSinTanda, destinoDeTandaLarga, hayQueSoltarElFiltro, type Destino } from '../planilla/irAlMovimiento';
+import { AvisoDeshacer, BotonColacion, BotonQuitar, LineaEnColacion } from './QuitarDelAviso';
 import { NOMBRE_ESPECIALIDAD, type Especialidad } from '../seguimiento/especialidad';
 import { fmtHoraChile } from '@/lib/fechaChile';
 
@@ -421,11 +422,13 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
     return persona.toLowerCase() !== cuenta.toLowerCase() ? `${persona} (${cuenta})` : cuenta;
   }, [personaEnAlerta]);
 
-  // ── Quitar del aviso «sin tanda» (28/12/2026) ─────────────────────────────────────────────
+  // ── «Colación» o × en el aviso «sin tanda» (28/12/2026) ────────────────────────────────────
   //
-  // Una × al lado del nombre lo saca del aviso en ESTE equipo hasta que valide algo nuevo; al día siguiente se parte
-  // de cero. Sin Supabase ni motivo: el coordinador eligió lo más simple, que el aviso no incomode. Se guarda en el
-  // navegador; si no se puede, dura mientras la pantalla siga abierta. Ver `planilla/quitarDelAviso.ts`.
+  // La × lo saca del aviso en ESTE equipo sin dejarlo en ninguna lista (con «Deshacer» unos segundos); «Colación» lo
+  // pasa a «En colación», que vuelve a avisar si en una hora no tomó una tanda. Las dos se olvidan si valida algo
+  // nuevo, y al día siguiente se parte de cero. Sin Supabase: el coordinador eligió lo más simple, que el aviso no
+  // incomode. Se guarda en el navegador; si no se puede, dura mientras la pantalla siga abierta. Ver
+  // `planilla/quitarDelAviso.ts`.
   //
   // Va con `hoy` y no con `fecha`: el aviso es solo de hoy, y limpiar «los otros días» mirando un día pasado
   // borraría lo de hoy.
@@ -440,9 +443,27 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
     setQuitados(lista);
     try { localStorage.setItem(claveQuitados(hoy), JSON.stringify(lista)); } catch { /* sin almacenamiento: dura la sesión */ }
   }, [hoy]);
-  const conQuitados = useMemo(() => (alertas ? aplicarQuitados(alertas, quitados) : null), [alertas, quitados]);
-  const quitarDelAviso = useCallback((s: SinTanda) => guardarQuitados(quitar(quitados, s)), [quitados, guardarQuitados]);
+  const conQuitados = useMemo(
+    () => (alertas && ahora ? aplicarQuitados(alertas, quitados, ahora.getTime()) : null),
+    [alertas, quitados, ahora]);
+  /** Lo último que se quitó con la ×, para el «Deshacer» de unos segundos: es lo único que queda de la ×. */
+  const [deshacer, setDeshacer] = useState<{ cuenta: string; persona: string } | null>(null);
+  useEffect(() => {
+    if (!deshacer) return;
+    const t = window.setTimeout(() => setDeshacer(null), 8000);
+    return () => window.clearTimeout(t);
+  }, [deshacer]);
+  const quitarDelAviso = useCallback((s: SinTanda) => {
+    guardarQuitados(quitar(quitados, s, Date.now()));
+    setDeshacer({ cuenta: s.cuenta, persona: quienEnAlerta(s.cuenta, s.especialidad) });
+  }, [quitados, guardarQuitados, quienEnAlerta]);
+  const marcarColacion = useCallback((s: SinTanda) => guardarQuitados(aColacion(quitados, s, Date.now())),
+    [quitados, guardarQuitados]);
   const volverAAvisar = useCallback((cuenta: string) => guardarQuitados(devolver(quitados, cuenta)), [quitados, guardarQuitados]);
+  const deshacerQuitar = useCallback(() => {
+    if (deshacer) guardarQuitados(devolver(quitados, deshacer.cuenta));
+    setDeshacer(null);
+  }, [deshacer, quitados, guardarQuitados]);
 
   // Lo de Odoo con las correcciones de la Planilla, todavía sin el nombre de Picking.
   const movimientosBase: MovimientoPlanilla[] = useMemo(() => {
@@ -542,6 +563,43 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
   const estadoDeCod = useMemo(() => estadoPorCod(planillaCompleta), [planillaCompleta]);
   const deAuditorias = useMemo(() => contarAuditorias(auditores), [auditores]);
   const limpiar = useCallback(() => { setTexto(''); setZonas(new Set()); setEstados(new Set()); }, []);
+
+  // ── Del nombre al movimiento (28/12/2026) ─────────────────────────────────────────────────
+  //
+  // Tocar un nombre de los avisos corre la tabla hasta su celda y la hace latir: la de la tanda de 2 h 30, o el
+  // último movimiento validado de quien está sin tanda. Si un filtro esconde la fila, se suelta (pasa a «Todas»); en
+  // «Detalle», se vuelve a «Planilla». Las celdas llevan su tienda y su tanda en `data-pl-cod` y `data-pl-tanda`.
+  // Ver `planilla/irAlMovimiento.ts`.
+  const cajaRef = useRef<HTMLDivElement>(null);
+  const [irA, setIrA] = useState<(Destino & { vez: number }) | null>(null);
+  const irAlMovimiento = useCallback((d: Destino) => {
+    setVista('planilla');
+    setIrA({ ...d, vez: Date.now() });
+  }, []);
+  useEffect(() => {
+    if (!irA) return;
+    if (filtrando && hayQueSoltarElFiltro(planilla.filas.map(f => f.cod), irA)) { limpiar(); return; }
+    // Un cuadro después de dibujar: la fila recién mostrada ya está en la página.
+    const cuadro = requestAnimationFrame(() => {
+      setIrA(null);
+      const caja = cajaRef.current;
+      if (!caja) return;
+      const marcadas = Array.from(caja.querySelectorAll<HTMLElement>('[data-pl-tanda]'))
+        .map(el => ({ el, cod: el.dataset.plCod ?? '', tanda: el.dataset.plTanda ?? '' }));
+      let blancos = celdasDelDestino(marcadas, irA).map(x => x.el);
+      // Si la tanda ya no está en la tabla, al menos su tienda.
+      if (!blancos.length) {
+        const fila = irA.cods.map(c => caja.querySelector<HTMLElement>(`[data-pl-fila="${CSS.escape(c)}"]`))
+          .find((el): el is HTMLElement => !!el);
+        if (fila) blancos = [fila];
+      }
+      if (!blancos.length) return;
+      const quieto = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+      blancos[0].scrollIntoView({ block: 'center', inline: 'center', behavior: quieto ? 'auto' : 'smooth' });
+      for (const el of blancos) resaltar(el, quieto);
+    });
+    return () => cancelAnimationFrame(cuadro);
+  }, [irA, filtrando, planilla, limpiar]);
 
   // Tocar una zona la suma o la saca. Varias a la vez son la unión: así se puede mirar Norte y
   // Costa juntas, que es como salen los camiones.
@@ -1079,12 +1137,15 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
       )}
       {conQuitados && (telefono
         ? <AlertasPlegadas alertas={conQuitados.alertas} quien={quienEnAlerta} abiertas={alertasAbiertas}
-                           onAlternar={() => setAlertasAbiertas(v => !v)} onQuitar={quitarDelAviso} />
-        : <AlertasDeTandas alertas={conQuitados.alertas} quien={quienEnAlerta} onQuitar={quitarDelAviso} />)}
+                           onAlternar={() => setAlertasAbiertas(v => !v)} onQuitar={quitarDelAviso}
+                           onColacion={marcarColacion} onIr={irAlMovimiento} />
+        : <AlertasDeTandas alertas={conQuitados.alertas} quien={quienEnAlerta} onQuitar={quitarDelAviso}
+                           onColacion={marcarColacion} onIr={irAlMovimiento} />)}
+      {deshacer && <AvisoDeshacer persona={deshacer.persona} onDeshacer={deshacerQuitar} telefono={telefono} />}
       {conQuitados && (
-        // Fuera de la franja: si se quitaron todos, la franja se va y esta línea queda, con «Volver a avisar».
-        <QuitadosDelAviso fuera={conQuitados.fuera} quien={s => quienEnAlerta(s.cuenta, s.especialidad)}
-                          onVolver={volverAAvisar} telefono={telefono} />
+        // Fuera de la franja: si todos salieron a almorzar, la franja se va y esta línea queda, con «Volver a avisar».
+        <LineaEnColacion lista={conQuitados.enColacion} quien={s => quienEnAlerta(s.cuenta, s.especialidad)}
+                         onVolver={volverAAvisar} telefono={telefono} />
       )}
       <BarraAvance a={avance} onReporte={() => setVerReporte(true)} />
       <BarraEstados porEstado={porEstado} estados={estados} onAlternar={alternarEstado} auditorias={deAuditorias} />
@@ -1134,7 +1195,7 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
           En el teléfono no hay tabla que scrollee adentro: la caja crece con las tarjetas (`1 0 auto`)
           y scrollea la hoja entera. Con `flex: 1` se encogía al alto que sobraba, las tarjetas se le
           salían por abajo y la leyenda y el pie quedaban encima de ellas. */}
-      <div style={{ flex: telefono ? '1 0 auto' : 1, minHeight: 220, display: 'flex', padding: '9px 16px 0' }}>
+      <div ref={cajaRef} style={{ flex: telefono ? '1 0 auto' : 1, minHeight: 220, display: 'flex', padding: '9px 16px 0' }}>
         {filtrando && (vista === 'planilla' ? planilla.filas.length : delDia.length) === 0
           ? (
             // Una tabla con la cabecera y ninguna fila no dice por qué está vacía, y con un
@@ -1333,21 +1394,37 @@ const FRANJA_ROJA = {
   alignItems: 'baseline', gap: '6px 16px', fontSize: 13.5,
 };
 
+/** El nombre de un aviso que lleva a su movimiento: el mismo nombre en negrita, con un subrayado suave. */
+const NOMBRE_QUE_LLEVA = {
+  font: 'inherit', fontWeight: 700, color: 'inherit', background: 'none', border: 0, padding: 0, cursor: 'pointer',
+  textDecoration: 'underline', textDecorationColor: 'rgba(163,39,26,.35)', textUnderlineOffset: 3,
+} as const;
+
 /**
  * Las dos alertas de hoy, en rojo y arriba de la barra de avance: una tanda abierta más de 2 h 30
  * y una cuenta sin tanda más de 15 minutos. Es el mockup aprobado el 26/12/2026: cada tanda dice
- * sus SKU y cuánto lleva, y cada cuenta sin tanda dice su última tienda y a qué hora validó. Un
- * hueco que puede ser la colación lleva «¿colación?» en gris, para no leerlo como tiempo perdido.
- * Ver `planilla/alertasDePicking.ts`.
+ * sus SKU y cuánto lleva, y cada cuenta sin tanda dice su última tienda y a qué hora validó.
+ *
+ * Desde el 28/12/2026 (maqueta https://claude.ai/artifact/V1FJ24i8YarPy6EfnuG7vq) cada cuenta sin tanda lleva
+ * «Colación» y ×, y el «¿colación?» gris pasó a ser el botón: va en gris cuando el hueco parece la colación. Y el
+ * nombre, en las dos, lleva a su movimiento en la tabla, salvo Congelados, que la Planilla no dibuja. Ver
+ * `planilla/alertasDePicking.ts`, `planilla/quitarDelAviso.ts` y `planilla/irAlMovimiento.ts`.
  */
-function AlertasDeTandas({ alertas, quien, onQuitar }: {
+function AlertasDeTandas({ alertas, quien, onQuitar, onColacion, onIr }: {
   alertas: AlertasDePicking;
   quien: (cuenta: string, esp: Especialidad) => string;
-  /** La × de cada nombre «sin tanda»: lo quita del aviso en este equipo (28/12/2026). Ver `QuitarDelAviso.tsx`. */
+  /** La × de cada nombre «sin tanda»: lo saca del aviso en este equipo. Ver `QuitarDelAviso.tsx`. */
   onQuitar?: (s: SinTanda) => void;
+  /** «Colación»: lo pasa a «En colación» por una hora. */
+  onColacion?: (s: SinTanda) => void;
+  /** Tocar el nombre: corre la tabla hasta su movimiento. */
+  onIr?: (d: Destino) => void;
 }) {
   const { tandasLargas, sinTanda } = alertas;
   const resto = (n: number) => n > ALERTAS_A_LA_VISTA ? <span>y {n - ALERTAS_A_LA_VISTA} más</span> : null;
+  const nombre = (texto: string, destino: Destino | null, esp: Especialidad, ayuda: string) => (destino && onIr
+    ? <button type="button" onClick={() => onIr(destino)} title={ayuda} style={NOMBRE_QUE_LLEVA}>{texto}</button>
+    : <b title={esp === 'congelados' ? 'Congelados no está en la Planilla' : undefined}>{texto}</b>);
   return (
     <>
       {tandasLargas.length > 0 && (
@@ -1357,7 +1434,8 @@ function AlertasDeTandas({ alertas, quien, onQuitar }: {
           </b>
           {tandasLargas.slice(0, ALERTAS_A_LA_VISTA).map(t => (
             <span key={t.tanda} title={t.tanda}>
-              <b>{quien(t.cuentas[0] ?? '', t.especialidad)}</b>
+              {nombre(quien(t.cuentas[0] ?? '', t.especialidad), destinoDeTandaLarga(t), t.especialidad,
+                      'Ir a esta tanda en la Planilla')}
               {t.tiendas.length > 0 && <> en {t.tiendas.join(', ')}</>} ({NOMBRE_ESPECIALIDAD[t.especialidad]})
               {' · '}{t.sku.toLocaleString('es-CL')} SKU · hace {formatearDuracion(t.minutos)}
             </span>
@@ -1368,18 +1446,20 @@ function AlertasDeTandas({ alertas, quien, onQuitar }: {
       {sinTanda.length > 0 && (
         <div role="region" aria-label="Sin tanda hace más de 15 minutos" style={FRANJA_ROJA}>
           <b style={{ color: '#A3271A' }}>Sin tanda hace más de 15 min</b>
-          {sinTanda.slice(0, ALERTAS_A_LA_VISTA).map(s => (
-            <span key={s.cuenta}>
-              <b>{quien(s.cuenta, s.especialidad)}</b> hace {formatearDuracion(s.minutos)}
-              {s.colacion
-                ? <span style={{ marginLeft: 6, padding: '0 7px', borderRadius: 999, background: '#E2E8F0',
-                                 color: '#475569', fontWeight: 600, fontSize: 12, whiteSpace: 'nowrap' }}>
-                    ¿colación? desde las {fmtHoraChile(s.validadaEn)}
-                  </span>
-                : <> (última: {s.ultimaTienda || '—'}, validada a las {fmtHoraChile(s.validadaEn)})</>}
-              {onQuitar && <BotonQuitar persona={quien(s.cuenta, s.especialidad)} onClick={() => onQuitar(s)} />}
-            </span>
-          ))}
+          {sinTanda.slice(0, ALERTAS_A_LA_VISTA).map(s => {
+            const persona = quien(s.cuenta, s.especialidad);
+            return (
+              <span key={s.cuenta}>
+                {nombre(persona, destinoDeSinTanda(s), s.especialidad, 'Ir a su último movimiento en la Planilla')}
+                {' '}hace {formatearDuracion(s.minutos)}
+                {s.colacion
+                  ? <> · desde las {fmtHoraChile(s.validadaEn)}</>
+                  : <> (última: {s.ultimaTienda || '—'}, validada a las {fmtHoraChile(s.validadaEn)})</>}
+                {onColacion && <BotonColacion persona={persona} sugerida={s.colacion} onClick={() => onColacion(s)} />}
+                {onQuitar && <BotonQuitar persona={persona} onClick={() => onQuitar(s)} />}
+              </span>
+            );
+          })}
           {resto(sinTanda.length)}
         </div>
       )}
@@ -1595,7 +1675,7 @@ function TablaPlanilla({ planilla, auditorias, diaDe, onCorregir, onCorregirAudi
                         <CeldaEstado e={estadoDeTienda(f)} n={i + 1} />
                       </td>
                       <td rowSpan={alto} className="fija" style={{ ...H_TD, ...FIJA_TIENDA }}>
-                        <span style={{
+                        <span data-pl-fila={f.cod} style={{
                           display: 'inline-block', padding: '2px 8px', borderRadius: 5,
                           background: c.bg, color: c.text, border: `1px solid ${c.border}`,
                           fontFamily: 'ui-monospace, monospace', fontSize: 13, fontWeight: 700,
@@ -1780,7 +1860,8 @@ function TarjetasPlanilla({ planilla, auditorias, diaDe, onCorregir, onCorregirA
                   {SIMBOLO_ESTADO[e]}
                 </span>
               )}
-              <span style={{ display: 'inline-block', padding: '2px 8px', borderRadius: 5, flex: 'none',
+              <span data-pl-fila={f.cod}
+                    style={{ display: 'inline-block', padding: '2px 8px', borderRadius: 5, flex: 'none',
                              background: c.bg, color: c.text, border: `1px solid ${c.border}`,
                              fontFamily: 'ui-monospace, monospace', fontSize: 14, fontWeight: 700 }}>{f.cod}</span>
               {b.tipo && b.tipo !== 'Abastecimiento' && (
@@ -1895,12 +1976,14 @@ const PILDORA_TARJETA = {
 } as const;
 
 /** En el teléfono, las dos alertas en una franja roja que se abre al tocarla (maqueta del 27/12/2026). */
-function AlertasPlegadas({ alertas, quien, abiertas, onAlternar, onQuitar }: {
+function AlertasPlegadas({ alertas, quien, abiertas, onAlternar, onQuitar, onColacion, onIr }: {
   alertas: AlertasDePicking;
   quien: (cuenta: string, esp: Especialidad) => string;
   abiertas: boolean;
   onAlternar: () => void;
   onQuitar?: (s: SinTanda) => void;
+  onColacion?: (s: SinTanda) => void;
+  onIr?: (d: Destino) => void;
 }) {
   const resumen = resumenDeAlertas(alertas);
   if (!resumen) return null;
@@ -1916,7 +1999,11 @@ function AlertasPlegadas({ alertas, quien, abiertas, onAlternar, onQuitar }: {
           {abiertas ? 'Ocultar' : 'Ver'}
         </span>
       </button>
-      {abiertas && <div style={{ marginTop: 8 }}><AlertasDeTandas alertas={alertas} quien={quien} onQuitar={onQuitar} /></div>}
+      {abiertas && (
+        <div style={{ marginTop: 8 }}>
+          <AlertasDeTandas alertas={alertas} quien={quien} onQuitar={onQuitar} onColacion={onColacion} onIr={onIr} />
+        </div>
+      )}
     </div>
   );
 }
@@ -2480,7 +2567,7 @@ function CeldaPicker({ celda, cod, seccion, ahora, verHoras = false, largas = SI
   // Sin cuenta no hay tarjeta a la que ponerle nombre: una línea agregada a mano, un movimiento que
   // nadie tomó todavía, o un resto que Odoo creó sin responsable. Va como texto, no como botón.
   if (!celda.ref || !celda.cuenta) return (
-    <div className="mov" style={{ background: fondo, borderRadius: 5 }}>
+    <div className="mov" data-pl-cod={cod} data-pl-tanda={celda.tanda} style={{ background: fondo, borderRadius: 5 }}>
       <div style={{ display: 'flex', gap: 8, alignItems: 'baseline' }}>
         {numero}<span style={estiloTexto} title={bo ? tituloBackorder(bo) : undefined}>{texto}</span>
         {celda.apoyo && celda.picker && <span className="pk-apoyo-tag">AP</span>}
@@ -2490,7 +2577,8 @@ function CeldaPicker({ celda, cod, seccion, ahora, verHoras = false, largas = SI
     </div>
   );
   return (
-    <div className="mov" style={{ display: 'flex', gap: 8, alignItems: 'baseline', background: fondo, borderRadius: 5 }}>
+    <div className="mov" data-pl-cod={cod} data-pl-tanda={celda.tanda}
+         style={{ display: 'flex', gap: 8, alignItems: 'baseline', background: fondo, borderRadius: 5 }}>
       {numero}
       <div style={{ minWidth: 0 }}>
       {/* El borde aparece al pasar el mouse, no antes. Con 29 tiendas × 4 secciones, cien
@@ -2554,6 +2642,19 @@ function CeldaPicker({ celda, cod, seccion, ahora, verHoras = false, largas = SI
  * punto que late y la tilde son dos formas distintas, no solo dos colores, por lo mismo que
  * `Contador`. La duración baja a la línea siguiente si la celda es angosta.
  */
+/**
+ * La celda a la que llevó un nombre de los avisos late en azul dos segundos (28/12/2026). Con «reducir movimiento»
+ * el anillo queda quieto el mismo tiempo. Sin la animación del navegador no se marca, y la tabla igual se corre.
+ */
+function resaltar(el: HTMLElement, quieto: boolean) {
+  if (typeof el.animate !== 'function') return;
+  const anillo = '0 0 0 3px #2563EB, 0 0 0 7px rgba(37,99,235,.25)';
+  el.animate(quieto
+    ? [{ boxShadow: anillo }, { boxShadow: anillo }]
+    : [{ boxShadow: anillo }, { boxShadow: '0 0 0 3px #2563EB, 0 0 0 12px rgba(37,99,235,0)' }, { boxShadow: anillo }],
+  { duration: quieto ? 2200 : 1100, iterations: quieto ? 1 : 2 });
+}
+
 function LineaDelReloj({ linea }: { linea: LineaReloj }) {
   const corre = linea.estado === 'corre';
   return (

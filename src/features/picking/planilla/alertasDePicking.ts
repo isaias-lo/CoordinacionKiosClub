@@ -95,6 +95,9 @@ export interface SinTanda {
   /** El área de su última tanda. */
   especialidad: Especialidad;
   ultimaTienda: string;
+  /** La tanda de lo último que validó: tocar su nombre lleva a esa celda de la Planilla (28/12/2026). Ver
+   *  `irAlMovimiento.ts`. */
+  ultimaTanda: string;
   /** Cuándo validó lo último, en milisegundos. */
   validadaEn: number;
   minutos: number;
@@ -263,6 +266,7 @@ export function alertasDePicking(crudos: readonly MovimientoOdoo[], ahora: Date)
         cuenta,
         especialidad,
         ultimaTienda: tiendaDe(ultima.m),
+        ultimaTanda: (ultima.m.tanda ?? '').trim(),
         validadaEn: ultima.en,
         minutos,
         colacion: !yaAlmorzo && empezo >= COLACION_DESDE && empezo < COLACION_HASTA,
