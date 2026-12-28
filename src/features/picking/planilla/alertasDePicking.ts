@@ -31,6 +31,20 @@
 // un hueco de 40 minutos o más en ese horario: la colación medida dura 59 minutos, sobre todo de 13
 // a 14 h, y sin la marca la alerta culparía a alguien que está almorzando.
 //
+// ── SOLO MIENTRAS QUEDE ALGO POR ASIGNAR (decidido el 27/12/2026) ─────────────────────────────
+//
+// «Sin tanda» avisa solo si en el área de esa cuenta —Seco, Chocolates o Congelados— todavía queda
+// algo por asignar. Con todo asignado, quien termina no tiene qué tomar y la alerta solo suma ruido:
+// el 24/12, de 12:30 a 13:30, habría marcado a 17 a 28 personas que ya habían terminado, mientras
+// otras seguían cerrando sus tandas. Pedido del coordinador: si ya todo está asignado no aparecen más
+// alertas entre tandas, solo se ven los tiempos de quienes están terminando. La de 2 h 30 sigue igual.
+//
+// «Por asignar» es lo mismo que cuenta la barra de avance de la Planilla (`avanceAsignacion`): un
+// movimiento sin nadie, sin responsable o a nombre de la cuenta que lo creó y sin darse
+// (`aunSinDar`). Solo con stock (`assigned`): lo que espera stock no se puede asignar y la Planilla
+// tampoco lo cuenta como trabajo. Va por área y no para todo el CD: lo que falta en Congelados no
+// tiene por qué dejar en rojo a quien terminó en Seco.
+//
 // No avisa al terminar el día: ni después del fin del turno, ni por una validación de la última
 // media hora del turno, ni cuando en todo el CD no se valida nada hace 45 minutos. Lo último es la
 // regla de los días especiales del 26/12 (salida = último movimiento validado + 45 min): el 24/12 se
@@ -204,6 +218,11 @@ export function alertasDePicking(crudos: readonly MovimientoOdoo[], ahora: Date)
     || minutoDe(msAhora) - minutoDe(ultimaDelCD) >= FIN_SIN_VALIDAR
     || (finDeTurno !== null && hoy.minutos >= finDeTurno);
 
+  // Las áreas donde todavía queda algo por asignar (ver la cabecera). En las demás nadie sale.
+  const areasConPendientes = new Set<Especialidad>(crudos
+    .filter(m => m.estado === 'assigned' && (!(m.responsable ?? '').trim() || aunSinDar(m)))
+    .map(m => especialidadDeOrigin(m.origin)));
+
   const sinTanda: SinTanda[] = [];
   if (!diaTerminado) {
     const porCuenta = new Map<string, MovimientoOdoo[]>();
@@ -218,6 +237,8 @@ export function alertasDePicking(crudos: readonly MovimientoOdoo[], ahora: Date)
       const ultima = validadas.filter(x => x.m.responsable === cuenta)
         .reduce<{ m: MovimientoOdoo; en: number } | null>((u, x) => (!u || x.en > u.en ? x : u), null);
       if (!ultima) continue;
+      const especialidad = especialidadDeOrigin(ultima.m.origin);
+      if (!areasConPendientes.has(especialidad)) continue;
       const minutos = minutoDe(msAhora) - minutoDe(ultima.en);
       if (minutos < ALERTA_SIN_TANDA_MINUTOS) continue;
       const empezo = relojChile(ultima.en).minutos;
@@ -240,7 +261,7 @@ export function alertasDePicking(crudos: readonly MovimientoOdoo[], ahora: Date)
 
       sinTanda.push({
         cuenta,
-        especialidad: especialidadDeOrigin(ultima.m.origin),
+        especialidad,
         ultimaTienda: tiendaDe(ultima.m),
         validadaEn: ultima.en,
         minutos,
