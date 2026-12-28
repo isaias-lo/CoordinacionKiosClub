@@ -20,7 +20,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Printer, Download, Loader2, RotateCcw, Search, X, ClipboardCheck, ChevronDown, FileText } from 'lucide-react';
+import { Printer, Download, Loader2, RotateCcw, Search, X, ClipboardCheck, ChevronDown, FileText, Clock } from 'lucide-react';
 import { AUTO_REFRESH_MS } from '../picking-types';
 import { fechaISOLocal } from '@/features/despacho/shared/fechaLocal';
 import { refreshCalendario } from '@/features/despacho/utils/useCalendario';
@@ -38,7 +38,9 @@ import { auditoresPorCelda, claveCelda, seAuditoSolo, type AuditorCelda }
   from '../planilla/auditores';
 import { auditadas, auditadoDeOtrosDias, auditoriasPorCelda, conAuditadoCorregido, diaCorto, diaSiDistinto, filasDeCelda,
          type AuditadoDeOtroDia, type AuditoriaFila } from '../planilla/filasDeCelda';
-import { auditoresDelBloque, bloquesPorTipo, textoDeTipo } from '../planilla/tipoMovimiento';
+import { auditoresDelBloque, bloquesPorTipo } from '../planilla/tipoMovimiento';
+import { CLAVE_VER_HORAS, estadoCompacto, leerVerHoras, mapaDeTandasLargas } from '../planilla/celdaCompacta';
+import DetalleCeldaPlanilla, { type DetalleAbierto } from './DetalleCeldaPlanilla';
 import { COLOR_ZONA, ZONAS, zonaPlanilla, type ZonaPlanilla } from '../planilla/zonaPlanilla';
 import { contarPorZona, describirFiltro, filtrarExtras, filtrarMovimientos, filtrarPlanilla, sinFiltro,
          type FiltroPlanilla } from '../planilla/filtrarPlanilla';
@@ -108,6 +110,16 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
   const VACIO = useMemo<string[]>(() => [], []);
   const cods = esHoy ? codsHoy : (codsOtroDia ?? VACIO);
   const [vista, setVista]     = useState<Vista>('planilla');
+  // «Horas» (27/12/2026): la línea de horas bajo cada nombre sale solo si se pide; sin ella, lo que está en
+  // curso dice su tiempo en la misma línea. Se guarda en cada equipo. Ver `planilla/celdaCompacta.ts`.
+  const [verHoras, setVerHoras] = useState(false);
+  useEffect(() => {
+    try { setVerHoras(leerVerHoras(localStorage.getItem(CLAVE_VER_HORAS))); } catch { /* sin almacenamiento: apagado */ }
+  }, []);
+  const cambiarVerHoras = useCallback(() => setVerHoras(v => {
+    try { localStorage.setItem(CLAVE_VER_HORAS, v ? '0' : '1'); } catch { /* sin almacenamiento: vale para esta vez */ }
+    return !v;
+  }), []);
   const [crudos, setCrudos]   = useState<MovimientoOdoo[] | null>(null);
   // Las auditorías van aparte de los movimientos: la consulta de la planilla las excluye en
   // Odoo —no son trabajo de picking— y acá solo sirven para poner el nombre de quien revisó.
@@ -387,6 +399,8 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
   const alertas = useMemo(
     () => (esHoy && ahora && crudos ? alertasDePicking(crudos, ahora) : null),
     [esHoy, ahora, crudos]);
+  // Las mismas tandas de la franja, para pintar en rojo su celda (27/12/2026).
+  const largas = useMemo(() => mapaDeTandasLargas(alertas?.tandasLargas), [alertas]);
   // Quién tiene esa cuenta en el área de la alerta, con su «vale desde»: «Josué Suazo (Pickers 8)».
   const quienEnAlerta = useMemo(() => {
     const r = resolvedorDeDuenos(historialDuenos, nombres);
@@ -849,6 +863,13 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
             {error ? ' · sin actualizar' : ' · cada 3 min'}
           </span>
         )}
+        {vista === 'planilla' && (
+          <button type="button" onClick={cambiarVerHoras} aria-pressed={verHoras}
+                  title={verHoras ? 'Ocultar la línea de horas bajo cada nombre' : 'Mostrar la línea de horas bajo cada nombre'}
+                  style={verHoras ? { ...BTN_SEC, background: '#1E40AF', borderColor: '#1E40AF', color: '#fff' } : BTN_SEC}>
+            <Clock size={15} /> Horas
+          </button>
+        )}
         <button type="button" onClick={bajar} style={BTN_SEC}><Download size={15} /> Bajar archivo</button>
         {/* Registrar es la acción que CAMBIA algo afuera, así que va separada de las que solo
             miran o imprimen, y nunca escribe de una: abre el cuadro con lo que haría. */}
@@ -1067,7 +1088,7 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
             </div>
           )
           : vista === 'planilla'
-            ? <TablaPlanilla planilla={planilla} auditorias={auditoriasCelda} diaDe={diaDe}
+            ? <TablaPlanilla planilla={planilla} auditorias={auditoriasCelda} diaDe={diaDe} verHoras={verHoras} largas={largas}
                             onCorregir={abrirCorreccion} ahora={ahora}
                             onCorregirAuditor={abrirAuditor}
                             extras={extrasVisibles.porTienda} fueraDelDia={extrasVisibles.fueraDelDia}
@@ -1081,10 +1102,18 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
         // coordinador no entendió que las horas eran un EJEMPLO: ahora lo dice.
         <div style={{ flexShrink: 0, margin: '9px 16px 0', display: 'flex', gap: 18, flexWrap: 'wrap',
                       fontSize: 12, color: '#475569' }}>
+          {verHoras ? (<>
           <span style={{ fontWeight: 700, color: '#334155' }}>Cómo leer la línea de horas bajo cada nombre (ejemplos):</span>
           <span><b style={{ color: '#15803D' }}>✓ 08:24–10:24 · 2 h 00</b> se asignó a las 08:24, se validó a las 10:24 y tardó 2 h</span>
           <span><b style={{ color: '#B45309' }}>● desde 10:33 · 1 h 18</b> se asignó a las 10:33 y sigue en curso: lleva 1 h 18</span>
           <span>La auditoría cuenta igual: desde que se le asigna al auditor hasta que la valida.</span>
+          </>) : (<>
+          {/* Sin «Horas» (27/12/2026): ver `planilla/celdaCompacta.ts`. */}
+          <span style={{ fontWeight: 700, color: '#334155' }}>Cómo leer la planilla:</span>
+          <span><b style={{ color: '#B45309' }}>● 1 h 18</b> en ámbar: está en curso y lleva ese tiempo</span>
+          <span><b style={{ color: '#B91C1C' }}>● 2 h 51</b> en rojo: su tanda pasó las 2 h 30</span>
+          <span>Toca un nombre para ver sus horas o cambiarlo; «Horas» las muestra todas.</span>
+          </>)}
         </div>
       )}
       <div style={{ flexShrink: 0, margin: '9px 16px 12px',
@@ -1353,8 +1382,12 @@ function BarraAvance({ a, onReporte }: { a: AvanceAsignacion; onReporte?: () => 
 
 /** La matriz: una fila por tienda; una celda con varios movimientos los apila. */
 function TablaPlanilla({ planilla, auditorias, diaDe, onCorregir, onCorregirAuditor, ahora, extras, fueraDelDia,
-                         onCorregirExtra, auditadoOtroDia, onIrADia }: {
+                         onCorregirExtra, auditadoOtroDia, onIrADia, verHoras, largas }: {
   planilla: Planilla;
+  /** «Horas»: la línea de horas bajo cada nombre. Ver `planilla/celdaCompacta.ts`. */
+  verHoras: boolean;
+  /** Las tandas abiertas más de 2 h 30 (la alerta de la franja): tanda → minutos. Su celda va en rojo. */
+  largas: ReadonlyMap<string, number>;
   /** Abre «¿Quién auditó?» para una auditoría de la celda. */
   onCorregirAuditor: (cod: string, seccion: SeccionPlanilla, a: AuditorCelda) => void;
   /** `cod|seccion` → cada auditoría de esa celda, una por una: va en la fila de su movimiento.
@@ -1402,6 +1435,8 @@ function TablaPlanilla({ planilla, auditorias, diaDe, onCorregir, onCorregirAudi
       return { auditadas: t.auditadas + a.auditadas, movimientos: t.movimientos + a.movimientos };
     }, { auditadas: 0, movimientos: 0 })),
     [filasPorTienda]);
+  // El detalle de un movimiento, al tocar su nombre: horas y «Cambiar nombre». Ver `DetalleCeldaPlanilla.tsx`.
+  const [detalle, setDetalle] = useState<DetalleAbierto | null>(null);
   return (
     // `pk-hoja` trae el resalte de la fila al pasar el mouse y el rayado de las filas (marco.css).
     // Los fondos de celda van por clase y no en línea: un estilo en línea le gana a cualquier
@@ -1418,7 +1453,7 @@ function TablaPlanilla({ planilla, auditorias, diaDe, onCorregir, onCorregirAudi
           Todas las celdas con borde, las cuatro secciones separadas por una línea más marcada,
           el encabezado fijo al bajar y el estado y la tienda fijos al correrse a la derecha.
           Antes la separación era blanca y las celdas se confundían. */}
-      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, minWidth: 1180 }}>
+      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, minWidth: 1040 }}>
         <thead>
           {/* Dos filas de encabezado, igual que la hoja impresa: cada sección abre su par
               «Pickeó / Auditó». El auditor AL LADO y no debajo — apilado, el nombre que cobra
@@ -1427,7 +1462,6 @@ function TablaPlanilla({ planilla, auditorias, diaDe, onCorregir, onCorregirAudi
             <th style={{ ...H_TH, ...FIJA_EST, zIndex: 3, textAlign: 'center', padding: '7px 4px' }} rowSpan={2}
                 title="✓ lista · ● en curso · ○ sin empezar">Est.</th>
             <th style={{ ...H_TH, ...FIJA_TIENDA, zIndex: 3 }} rowSpan={2}>Tienda</th>
-            <th style={{ ...H_TH, ...FIJA_TIPO, zIndex: 3 }} rowSpan={2}>Tipo</th>
             {SECCIONES.map(s => (
               <th key={s} colSpan={2} style={{ ...H_TH, textAlign: 'center', borderLeft: SEPARADOR }}>
                 {s === 'Chocolates' ? 'Choc.' : s}
@@ -1459,10 +1493,6 @@ function TablaPlanilla({ planilla, auditorias, diaDe, onCorregir, onCorregirAudi
             // Filas intercaladas por TIENDA, como la hoja impresa: todas las sub-filas de una
             // tienda llevan el mismo fondo, también las de sus dos bloques cuando se repite.
             const clase = b.indiceTienda % 2 ? 'fila par' : 'fila';
-            const deLaTienda = porSeccion.reduce((t, xs) => {
-              const a = auditadas(xs);
-              return { auditadas: t.auditadas + a.auditadas, movimientos: t.movimientos + a.movimientos };
-            }, { auditadas: 0, movimientos: 0 });
             return (
               <Fragment key={`${f.cod}|${b.tipo ?? ''}`}>
               {Array.from({ length: altoColumnas }, (_, k) => (
@@ -1479,20 +1509,21 @@ function TablaPlanilla({ planilla, auditorias, diaDe, onCorregir, onCorregirAudi
                           fontFamily: 'ui-monospace, monospace', fontSize: 13, fontWeight: 700,
                           opacity: f.sinCarga ? 0.45 : 1,
                         }}>{f.cod}</span>
-                        {alto > 1 && (
-                          <div style={{ fontSize: 10.5, color: '#64748B', marginTop: 4, lineHeight: 1.35 }}>
-                            {deLaTienda.movimientos} movimientos<br />{deLaTienda.auditadas} auditados
-                            {nExtras > 0 && (
-                              <><br /><span style={{ color: '#0F766E', fontWeight: 700 }}>
-                                + {nExtras} {nExtras === 1 ? 'agregado' : 'agregados'}</span></>
-                            )}
+                        {/* El tipo, solo cuando no es abastecimiento (27/12/2026): desde el 20/12 no hubo urgencias
+                            y la columna Tipo decía «Abastecimiento» en todas las filas. La fila de la urgencia
+                            sigue aparte, como se aprobó el 19/12 (`tipoMovimiento.ts`). */}
+                        {b.tipo && b.tipo !== 'Abastecimiento' && (
+                          <div style={{ marginTop: 4 }}>
+                            <span style={b.tipo === 'Urgencia' ? CHIP_URGENCIA_CHICO : CHIP_APERTURA}>
+                              {b.tipo === 'Urgencia' ? 'URGENCIA' : 'APERTURA'}
+                            </span>
                           </div>
                         )}
-                      </td>
-                      <td rowSpan={alto} className="fija" style={{ ...H_TD, ...FIJA_TIPO, verticalAlign: 'middle' }}>
-                        {b.tipo === 'Urgencia'
-                          ? <span style={CHIP_URGENCIA}>URGENCIA</span>
-                          : <span style={{ fontSize: 12, color: '#475569' }}>{textoDeTipo(b.tipo)}</span>}
+                        {nExtras > 0 && (
+                          <div style={{ fontSize: 10.5, color: '#0F766E', fontWeight: 700, marginTop: 4, lineHeight: 1.35 }}>
+                            + {nExtras} {nExtras === 1 ? 'agregado' : 'agregados'}
+                          </div>
+                        )}
                       </td>
                     </>
                   )}
@@ -1526,8 +1557,8 @@ function TablaPlanilla({ planilla, auditorias, diaDe, onCorregir, onCorregirAudi
                       <Fragment key={s}>
                         <td style={{ ...H_TD, borderLeft: SEPARADOR }}>
                           {fila.movimiento && (
-                            <CeldaPicker celda={fila.movimiento} cod={f.cod} seccion={s}
-                                         onCorregir={onCorregir} ahora={ahora} />
+                            <CeldaPicker celda={fila.movimiento} cod={f.cod} seccion={s} ahora={ahora}
+                                         verHoras={verHoras} largas={largas} onDetalle={setDetalle} />
                           )}
                         </td>
                         <td style={H_TD}>
@@ -1561,7 +1592,6 @@ function TablaPlanilla({ planilla, auditorias, diaDe, onCorregir, onCorregirAudi
             <td className="fija" style={{ ...H_TD_NUM, ...FIJA_EST, ...FONDO_TOTAL }} />
             <td className="fija" style={{ ...H_TD, ...FIJA_TIENDA, ...FONDO_TOTAL, fontWeight: 800,
                                           paddingTop: 7, paddingBottom: 7 }}>Total</td>
-            <td className="fija" style={{ ...H_TD, ...FIJA_TIPO, ...FONDO_TOTAL }} />
             {/* Dos celdas por sección, como el encabezado: los registros bajo «Pickeó», y bajo
                 «Auditó» cuántos movimientos tienen su auditoría validada. */}
             {SECCIONES.map((s, j) => (
@@ -1591,7 +1621,6 @@ function TablaPlanilla({ planilla, auditorias, diaDe, onCorregir, onCorregirAudi
                   </div>
                 )}
               </td>
-              <td className="fija extra" style={{ ...H_TD, ...FIJA_TIPO }} />
               {SECCIONES.map(s => (
                 <td key={s} colSpan={2} className="extra" style={{ ...H_TD, ...NUM_EXTRA, borderLeft: SEPARADOR }}>
                   {totalesExtras.porSeccion[s] || <span style={{ color: '#94A3B8' }}>—</span>}
@@ -1606,6 +1635,11 @@ function TablaPlanilla({ planilla, auditorias, diaDe, onCorregir, onCorregirAudi
       )}
       {auditadoOtroDia.length > 0 && (
         <BloqueAuditadoOtroDia grupos={auditadoOtroDia} ahora={ahora} onIrADia={onIrADia} />
+      )}
+      {detalle && (
+        <DetalleCeldaPlanilla abierto={detalle} ahora={ahora ?? null} largas={largas}
+          onCambiarNombre={() => { onCorregir(detalle.celda, detalle.cod, detalle.seccion); setDetalle(null); }}
+          onCerrar={() => setDetalle(null)} />
       )}
     </div>
   );
@@ -1754,7 +1788,7 @@ function BotonPickerExtra({ x, onCorregir }: { x: ExtraPlanilla; onCorregir: (x:
                 ...(corregido ? { fontWeight: 700 } : null),
               }}>
         {x.picker || '— sin asignar'}
-        {x.apoyo && x.picker && <span className="pk-apoyo-tag" style={{ marginLeft: 6 }}>APOYO</span>}
+        {x.apoyo && x.picker && <span className="pk-apoyo-tag" style={{ marginLeft: 6 }}>AP</span>}
       </button>
       {corregido && x.pickerOdoo && (
         <span style={{ fontSize: 10.5, color: '#B45309' }}>Odoo decía: {x.pickerOdoo}</span>
@@ -1957,13 +1991,20 @@ function TablaDetalle({ movimientos, onCorregir }: {
  * tienda + cuenta del día. Una celda sin referencia de Odoo o sin cuenta no tiene tarjeta a la que
  * ponerle nombre, y se muestra como texto.
  */
-function CeldaPicker({ celda, cod, seccion, onCorregir, ahora }: {
+function CeldaPicker({ celda, cod, seccion, ahora, verHoras = false, largas = SIN_LARGAS, onDetalle, onCorregir }: {
   celda: CeldaPlanilla;
   cod: string;
   seccion: SeccionPlanilla;
-  onCorregir: (celda: CeldaPlanilla, cod: string, seccion: SeccionPlanilla) => void;
   /** El reloj compartido. `null` = todavía no montó, y entonces no se dibuja contador. */
   ahora?: Date | null;
+  /** «Horas»: la línea del reloj y de dónde salió el nombre van bajo el nombre, como antes del 27/12/2026. */
+  verHoras?: boolean;
+  /** Las tandas de la alerta de 2 h 30: su celda va en rojo. */
+  largas?: ReadonlyMap<string, number>;
+  /** Tocar el nombre abre el detalle, con las horas y «Cambiar nombre». */
+  onDetalle?: (d: DetalleAbierto) => void;
+  /** En el Detalle las horas ya van en sus columnas: tocar el nombre va directo a «¿Quién lo hizo?». */
+  onCorregir?: (celda: CeldaPlanilla, cod: string, seccion: SeccionPlanilla) => void;
 }) {
   const corregido = celda.origen === 'corregido';
   const bo = celda.backorderDe;
@@ -1971,8 +2012,28 @@ function CeldaPicker({ celda, cod, seccion, onCorregir, ahora }: {
   // validó, y Odoo lo creó solo. Mostrarlo como «— sin asignar» en naranja era leerlo al revés.
   const texto = celda.picker || (bo ? `↳ ${textoBackorder(bo)}` : '— sin asignar');
   const estiloTexto = celda.picker ? undefined : bo ? ESTILO_RESTO : ESTILO_SIN_ASIGNAR;
-  const linea = ahora ? lineaDeReloj(celda.asignadoEn, celda.validadoEn, ahora) : null;
+  const est = estadoCompacto(celda, ahora ?? null, largas);
+  const linea = est.linea;
   const lineaNombre = lineaDelNombre(celda);
+  // Lo que corre dice su tiempo en la misma línea: ámbar en curso (sin «Horas»), y rojo siempre que su tanda
+  // pasó las 2 h 30, además de la franja de arriba. Ver `planilla/celdaCompacta.ts`.
+  const marca = est.marca === 'alerta' || (est.marca === 'curso' && !verHoras) ? (
+    <span title={est.marca === 'alerta' ? `Su tanda lleva ${est.tiempo} abierta: pasó las 2 h 30` : `En curso: lleva ${est.tiempo}`}
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginLeft: 6, whiteSpace: 'nowrap', fontSize: 11.5,
+                   fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: est.marca === 'alerta' ? '#B91C1C' : '#B45309' }}>
+      <span className="pk-latido" aria-hidden="true"
+            style={{ width: 6, height: 6, borderRadius: '50%', background: 'currentColor', flex: 'none' }} />
+      {est.tiempo}
+    </span>
+  ) : null;
+  const fondo = est.marca === 'alerta' ? '#FDE2E0' : est.marca === 'curso' && !verHoras ? '#FEF3C7' : undefined;
+  const accion = onCorregir ? 'Tocar para elegir quién lo hizo' : 'Tocar para ver sus horas o cambiar el nombre';
+  const abrir = (el: HTMLElement) => {
+    if (onCorregir) { onCorregir(celda, cod, seccion); return; }
+    const r = el.getBoundingClientRect();
+    onDetalle?.({ celda, cod, seccion, lineaNombre, porQuien: celda.elegido?.por ?? null,
+                nota: bo ? tituloBackorder(bo) : null, ancla: { left: r.left, top: r.top, bottom: r.bottom } });
+  };
 
   // El número y el nombre en la MISMA línea, alineados por su base. El número va en tipografía
   // tabular y con ancho mínimo para que las unidades de todas las filas queden en columna
@@ -1986,30 +2047,33 @@ function CeldaPicker({ celda, cod, seccion, onCorregir, ahora }: {
   // Sin cuenta no hay tarjeta a la que ponerle nombre: una línea agregada a mano, un movimiento que
   // nadie tomó todavía, o un resto que Odoo creó sin responsable. Va como texto, no como botón.
   if (!celda.ref || !celda.cuenta) return (
-    <div className="mov">
+    <div className="mov" style={{ background: fondo, borderRadius: 5 }}>
       <div style={{ display: 'flex', gap: 8, alignItems: 'baseline' }}>
         {numero}<span style={estiloTexto} title={bo ? tituloBackorder(bo) : undefined}>{texto}</span>
-        {celda.apoyo && celda.picker && <span className="pk-apoyo-tag">APOYO</span>}
+        {celda.apoyo && celda.picker && <span className="pk-apoyo-tag">AP</span>}
+        {marca}
       </div>
-      {linea && <LineaDelReloj linea={linea} />}
+      {verHoras && linea && <LineaDelReloj linea={linea} />}
     </div>
   );
   return (
-    <div className="mov" style={{ display: 'flex', gap: 8, alignItems: 'baseline' }}>
+    <div className="mov" style={{ display: 'flex', gap: 8, alignItems: 'baseline', background: fondo, borderRadius: 5 }}>
       {numero}
       <div style={{ minWidth: 0 }}>
       {/* El borde aparece al pasar el mouse, no antes. Con 29 tiendas × 4 secciones, cien
           recuadros punteados fijos eran más tinta que datos — por eso el estilo B los saca.
           La afordancia no se pierde: `pk-pick:hover` pone el borde y el fondo, y
           `:focus-visible` hace lo mismo para quien llega con el teclado. */}
-      <button type="button" className="pk-pick" onClick={() => onCorregir(celda, cod, seccion)}
+      {/* El nombre en una línea y el tiempo al lado (o debajo, si no cabe): el número queda a la altura del nombre. */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline' }}>
+      <button type="button" className="pk-pick" onClick={e => abrir(e.currentTarget)}
               title={bo
                 // Las dos cosas: qué es esta línea Y que se puede tocar. Dejando solo la
                 // explicación del resto, la celda perdía la única señal de que es un botón.
-                ? `${tituloBackorder(bo)} · Tocar para elegir quién lo hizo.`
-                : 'Tocar para elegir quién lo hizo'}
+                ? `${tituloBackorder(bo)} · ${accion}.`
+                : accion}
               style={{
-                font: 'inherit', cursor: 'pointer', textAlign: 'left',
+                font: 'inherit', cursor: 'pointer', textAlign: 'left', whiteSpace: 'nowrap',
                 padding: '1px 5px', marginLeft: -5, borderRadius: 5,
                 // Corregido SÍ lleva borde siempre: es una marca de que ese nombre no es el que
                 // dijo Odoo, y eso tiene que verse sin pasar el mouse por encima.
@@ -2021,8 +2085,10 @@ function CeldaPicker({ celda, cod, seccion, onCorregir, ahora }: {
         {texto}
         {/* La marca va DENTRO del botón: es parte del nombre, y así el borde al pasar el mouse
             encierra las dos cosas en vez de cortar entre el nombre y la marca. */}
-        {celda.apoyo && celda.picker && <span className="pk-apoyo-tag" style={{ marginLeft: 6 }}>APOYO</span>}
+        {celda.apoyo && celda.picker && <span className="pk-apoyo-tag" style={{ marginLeft: 6 }}>AP</span>}
       </button>
+      {marca}
+      </div>
       {bo && celda.picker && (
         // Con picker, el nombre manda y la marca va debajo: igual hay que saber que esta línea
         // es el resto de otra y no un segundo movimiento entero.
@@ -2034,7 +2100,7 @@ function CeldaPicker({ celda, cod, seccion, onCorregir, ahora }: {
         // El nombre original queda A LA VISTA: la hoja no reemplaza en silencio lo que dijo Odoo.
         <div style={{ fontSize: 10.5, color: '#B45309' }}>Odoo decía: {celda.pickerOdoo}</div>
       )}
-      {lineaNombre && (
+      {verHoras && lineaNombre && (
         // Igual que «Odoo decía»: el nombre no es el del dueño de la cuenta, y se dice de dónde y
         // cuándo salió —y de qué tanda, si la cuenta tuvo otra en la tienda—. Quién lo eligió va al
         // pasar el mouse: es dato de consulta, no de lectura.
@@ -2043,7 +2109,7 @@ function CeldaPicker({ celda, cod, seccion, onCorregir, ahora }: {
           {lineaNombre}
         </div>
       )}
-      {linea && <LineaDelReloj linea={linea} />}
+      {verHoras && linea && <LineaDelReloj linea={linea} />}
       </div>
     </div>
   );
@@ -2204,15 +2270,19 @@ const H_TD_NUM    = { ...H_TD, padding: '4px 4px', textAlign: 'center', color: '
 // El estado y la tienda quedan a la vista al correr la hoja a la derecha, como una columna
 // inmovilizada. Su fondo va por la clase `fija` (marco.css), para que el rayado y el resalte sigan.
 const FIJA_EST    = { position: 'sticky', left: 0, zIndex: 1, width: ANCHO_EST, minWidth: ANCHO_EST } as const;
-// La tienda lleva ancho fijo desde que la columna Tipo (19/12/2026) quedó fija a su lado: sin él, la
-// tienda se acomodaba a su contenido y no se sabía dónde empezar a fijar el tipo. 128 alcanza para el
-// código y «+ 12 agregados» a 10,5 px.
-const ANCHO_TIENDA = 128;
+// La tienda lleva ancho fijo para que la columna fija no cambie de ancho de una fila a otra. Desde el 27/12/2026
+// no lleva la columna Tipo al lado ni las líneas «N movimientos / N auditados»: 104 alcanza para el código,
+// la marca URGENCIA y «+ 12 agregados» a 10,5 px.
+const ANCHO_TIENDA = 104;
 const FIJA_TIENDA = { position: 'sticky', left: ANCHO_EST, zIndex: 1, width: ANCHO_TIENDA, minWidth: ANCHO_TIENDA } as const;
-const FIJA_TIPO   = { position: 'sticky', left: ANCHO_EST + ANCHO_TIENDA, zIndex: 1 } as const;
 /** URGENCIA en la columna Tipo: negra, como en la hoja impresa y la banda de la etiqueta. */
 const CHIP_URGENCIA = { display: 'inline-block', background: '#111827', color: '#FFFFFF', fontSize: 11,
                         fontWeight: 800, letterSpacing: '.08em', padding: '3px 8px', borderRadius: 4 } as const;
+/** La marca bajo el código de la tienda: más chica, para caber en los 104 px de la columna. */
+const CHIP_URGENCIA_CHICO = { ...CHIP_URGENCIA, fontSize: 9.5, padding: '2px 6px' } as const;
+const CHIP_APERTURA = { ...CHIP_URGENCIA_CHICO, background: '#475569' } as const;
+/** Sin alerta (otro día, o el Detalle): ninguna tanda en rojo. */
+const SIN_LARGAS: ReadonlyMap<string, number> = new Map();
 const FONDO_TOTAL = { background: '#F1F5F9', borderTop: SEPARADOR } as const;
 const H_TH_FRANJA = { padding: '5px 10px', fontSize: 10, fontWeight: 800, textTransform: 'uppercase',
                       letterSpacing: '.07em', color: '#475569', background: '#F1F5F9', border: LINEA } as const;
