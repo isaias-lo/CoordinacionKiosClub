@@ -27,6 +27,7 @@ import { frecuenciasPorTienda } from './frecuencia';
 import { normalizarVentana } from '@/features/despacho/rutas/utils/ventanaHoraria';
 import { fetchCalendarioCompleto, subscribeToCalendarChanges } from '../despacho/utils/useCalendario';
 import { fetchCalendarioCongelados, subscribeToCalendarioCongelados } from '@/lib/calendarioCongeladosSync';
+import { useIsMobile } from '@/features/despacho/rutas/utils/useIsMobile';
 
 export interface Tienda {
   codigo: string; nombre: string; direccion: string; region: string;
@@ -195,6 +196,8 @@ export default function TiendasAdminContent({
     borrando: boolean;
   } | null>(null);
   const [skipped,      setSkipped]      = useState<{ row: number; raw: string; reason: string }[]>([]);
+  // Teléfono: pestañas en una línea y el calendario de un día a la vez (ver `calendarioMovil.ts`).
+  const telefono = useIsMobile(640);
   const [activeTab,    setActiveTab]    = usePestanaRecordada('config_tab',
     ['tiendas', 'calendario', 'congelados', 'transportistas', 'topes', 'bitacora'] as const, 'tiendas');
   const [activeFilter, setActiveFilter] = useState<'all' | 'activas' | 'inactivas'>('all');
@@ -628,38 +631,43 @@ export default function TiendasAdminContent({
       </div>
 
       {/* ── Tab bar ──────────────────────────────────────────────────────────── */}
-      <div style={{ background: '#fff', borderBottom: '1px solid #E2E8F0', display: 'flex', gap: 0, paddingLeft: 24, flexShrink: 0 }}>
+      {/* En el teléfono las seis pestañas iban en una fila y se partían en tres líneas («Calendario de Congelados»):
+          ahí van en una línea que se desliza, con nombres cortos (27/12/2026). */}
+      <div style={{ background: '#fff', borderBottom: '1px solid #E2E8F0', display: 'flex', gap: 0, paddingLeft: telefono ? 6 : 24, flexShrink: 0,
+                    overflowX: telefono ? 'auto' : undefined, scrollbarWidth: telefono ? 'none' : undefined }}>
         {([
-          { id: 'tiendas'    as const, label: 'Tiendas',    Icon: Store        },
-          { id: 'calendario' as const, label: source === 'armado' ? 'Calendario Armado' : 'Calendario de Abastecimiento', Icon: CalendarDays },
+          { id: 'tiendas'    as const, label: 'Tiendas',    corto: 'Tiendas', Icon: Store        },
+          { id: 'calendario' as const, label: source === 'armado' ? 'Calendario Armado' : 'Calendario de Abastecimiento',
+            corto: source === 'armado' ? 'Armado' : 'Abastecimiento', Icon: CalendarDays },
           // El calendario de Congelados es propio del flujo de despacho (no aplica a "armado").
           ...(source === 'despacho'
             ? [
-                { id: 'congelados'     as const, label: 'Calendario de Congelados', Icon: Snowflake },
-                { id: 'transportistas' as const, label: 'Transportistas',           Icon: Truck },
-                { id: 'topes'          as const, label: 'Topes',                    Icon: Ruler },
-                { id: 'bitacora' as const,       label: 'Bitácora',                 Icon: History },
+                { id: 'congelados'     as const, label: 'Calendario de Congelados', corto: 'Congelados',     Icon: Snowflake },
+                { id: 'transportistas' as const, label: 'Transportistas',           corto: 'Transportistas', Icon: Truck },
+                { id: 'topes'          as const, label: 'Topes',                    corto: 'Topes',          Icon: Ruler },
+                { id: 'bitacora' as const,       label: 'Bitácora',                 corto: 'Bitácora',       Icon: History },
               ]
             : []),
-        ]).map(({ id, label, Icon }) => {
+        ]).map(({ id, label, corto, Icon }) => {
           const active = activeTab === id;
           return (
             <button key={id} onClick={() => setActiveTab(id)} style={{
               display: 'flex', alignItems: 'center', gap: 7,
-              padding: '11px 18px', fontSize: 13, fontWeight: active ? 700 : 500,
+              padding: telefono ? '11px 12px' : '11px 18px', fontSize: 13, fontWeight: active ? 700 : 500,
+              whiteSpace: 'nowrap', flexShrink: 0,
               color: active ? '#2563EB' : '#64748B',
               background: 'none', borderBottom: active ? '2px solid #2563EB' : '2px solid transparent',
               cursor: 'pointer', transition: 'all 0.15s', marginBottom: -1,
             }}>
               <Icon size={14} strokeWidth={active ? 2.2 : 1.8} />
-              {label}
+              {telefono ? corto : label}
             </button>
           );
         })}
       </div>
 
       {/* ── Content ──────────────────────────────────────────────────────────── */}
-      <div style={{ flex: 1, overflowY: 'auto', padding: '20px 24px' }}>
+      <div style={{ flex: 1, overflowY: 'auto', padding: !telefono ? '20px 24px' : activeTab === 'calendario' || activeTab === 'congelados' ? '0 0 12px' : '12px 10px' }}>
 
         {/* Calendario tab */}
         {activeTab === 'calendario' && <CalendarioColumnas readOnly={!canEditCalendario} source={source} />}
