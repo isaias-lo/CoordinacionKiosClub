@@ -17,6 +17,8 @@ import { tipoTienda } from '@/features/despacho/rutas/utils/tipoTienda';
 import { useReordenarTactil } from '@/features/despacho/rutas/utils/useReordenarTactil';
 import { ladoDeLinea, moverEnLista } from '@/features/despacho/rutas/utils/reordenarTactil';
 import PanelOrdenSugerido from './components/PanelOrdenSugerido';
+import CalendarioMovil from './components/CalendarioMovil';
+import { useIsMobile } from '@/features/despacho/rutas/utils/useIsMobile';
 import {
   grupoCalendario, tipoVisual, buscarTiendas, fueraDeGrupo, moverASuGrupo,
   fusionarCalendario, mismoCalendario, type Sugerencia,
@@ -134,6 +136,9 @@ export default function CalendarioColumnas({
   // manteniendo presionada la tienda (`ReordenTactil`). Y se apaga `draggable`, para que el
   // mantener presionado no lo tome el sistema como su propio arrastre.
   const [tactil, setTactil] = useState(false);
+  // En el teléfono, un día a la vez (Diseño 1, aprobado el 27/12/2026): ver `calendarioMovil.ts`. Por ancho y no
+  // por `tactil`: una tablet táctil tiene lugar para el tablero.
+  const esTelefono = useIsMobile(640);
   // El panel «Orden sugerido» (ver `components/PanelOrdenSugerido.tsx`): el día con que se abrió, o null.
   const [ordenSugeridoDe, setOrdenSugeridoDe] = useState<string | null>(null);
   useEffect(() => {
@@ -620,6 +625,95 @@ export default function CalendarioColumnas({
   const grpInfo = GRUPOS.find(g => g[0] === grp);
   const TODAY_DIA = diaDeHoy();
 
+  // Los avisos y el panel «Orden sugerido» son los mismos en el computador y en el teléfono.
+  const hayAvisos = (!!remotoPendiente && hasChanges) || fuera.length > 0;
+  const avisos = (
+    <>
+      {remotoPendiente && hasChanges && (
+        <div role="status" style={{
+          display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
+          background: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: 6,
+          padding: '8px 12px', marginBottom: 12, fontSize: 13, color: '#1E3A8A',
+        }}>
+          <span style={{ flex: 1, minWidth: 200 }}>
+            Otra persona guardó cambios en este calendario. Al guardar se juntan con los tuyos, sin borrar los de nadie.
+          </span>
+          <button type="button" onClick={() => { setCal(remotoPendiente); setRemotoPendiente(null); }}
+            style={{ height: 30, padding: '0 12px', borderRadius: 6, border: '1px solid #BFDBFE', background: '#fff', color: '#1E40AF', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
+            Descartar lo mío y ver lo nuevo
+          </button>
+        </div>
+      )}
+
+      {/* ── Tiendas en la pestaña equivocada ── */}
+      {fuera.length > 0 && (
+        <div role="alert" style={{
+          display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
+          background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: 6,
+          padding: '8px 12px', marginBottom: 12, fontSize: 13, color: '#92400E',
+        }}>
+          <AlertTriangle size={15} aria-hidden="true" />
+          <span style={{ flex: 1, minWidth: 200 }}>
+            {[...new Set(fuera.map(f => `${displayCode(f.cod)} está en ${GRUPOS.find(g => g[0] === f.esta)?.[1]} y su sector dice ${GRUPOS.find(g => g[0] === f.va)?.[1]}`))].join(' · ')}
+          </span>
+          {!readOnly && (
+            <button type="button" onClick={moverFuera}
+              style={{ height: 30, padding: '0 12px', borderRadius: 6, border: 'none', background: '#B45309', color: '#fff', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
+              Mover a su pestaña
+            </button>
+          )}
+        </div>
+      )}
+    </>
+  );
+  const panelOrden = (
+    <>
+    {/* «Aplicar» solo ordena el día en pantalla: queda como un cambio más, y se guarda con «Guardar». */}
+    {ordenSugeridoDe && local && (
+      <PanelOrdenSugerido
+        local={local}
+        dias={DIAS.filter(d => ['rm', 'costa', 'fal'].some(g => (local[d]?.[g as 'rm'] ?? []).length > 0))}
+        diaInicial={ordenSugeridoDe}
+        onAplicar={(dia, lista) => {
+          setLocal(prev => (prev ? { ...prev, [dia]: lista } : prev));
+          setOrdenSugeridoDe(null);
+        }}
+        onCerrar={() => setOrdenSugeridoDe(null)}
+      />
+    )}
+    </>
+  );
+
+  if (esTelefono && !forceGeneral && local) {
+    return (
+      <>
+        {notificaciones}
+        <CalendarioMovil
+          local={local}
+          readOnly={readOnly}
+          onCambiar={nuevo => setLocal(nuevo)}
+          diasVisibles={visibleCount}
+          onDiasVisibles={updateVisibleCount}
+          hayCambios={hasChanges}
+          estadoGuardado={saveStatus}
+          textoGuardar={saveLabel}
+          ultimoGuardado={lastSaved}
+          onGuardar={() => { void handleSave(); }}
+          nombre={getNombre}
+          color={cod => TYPE_STYLE[getTipo(cod)].accent}
+          codigo={displayCode}
+          buscar={(q, g) => buscarTiendas(tiendasAll, q, g)}
+          leyenda={Object.values(TYPE_STYLE).map(s => ({ color: s.accent, texto: s.label }))}
+          onImprimir={handlePrint}
+          onOrdenSugerido={!readOnly && source === 'despacho' ? d => setOrdenSugeridoDe(d) : undefined}
+          avisos={hayAvisos ? avisos : undefined}
+          hoy={TODAY_DIA}
+        />
+        {panelOrden}
+      </>
+    );
+  }
+
   return (
     <>
     {notificaciones}
@@ -758,41 +852,7 @@ export default function CalendarioColumnas({
       )}
 
       {/* ── Otra persona guardó mientras se editaba ── */}
-      {remotoPendiente && hasChanges && (
-        <div role="status" style={{
-          display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
-          background: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: 6,
-          padding: '8px 12px', marginBottom: 12, fontSize: 13, color: '#1E3A8A',
-        }}>
-          <span style={{ flex: 1, minWidth: 200 }}>
-            Otra persona guardó cambios en este calendario. Al guardar se juntan con los tuyos, sin borrar los de nadie.
-          </span>
-          <button type="button" onClick={() => { setCal(remotoPendiente); setRemotoPendiente(null); }}
-            style={{ height: 30, padding: '0 12px', borderRadius: 6, border: '1px solid #BFDBFE', background: '#fff', color: '#1E40AF', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
-            Descartar lo mío y ver lo nuevo
-          </button>
-        </div>
-      )}
-
-      {/* ── Tiendas en la pestaña equivocada ── */}
-      {fuera.length > 0 && (
-        <div role="alert" style={{
-          display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
-          background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: 6,
-          padding: '8px 12px', marginBottom: 12, fontSize: 13, color: '#92400E',
-        }}>
-          <AlertTriangle size={15} aria-hidden="true" />
-          <span style={{ flex: 1, minWidth: 200 }}>
-            {[...new Set(fuera.map(f => `${displayCode(f.cod)} está en ${GRUPOS.find(g => g[0] === f.esta)?.[1]} y su sector dice ${GRUPOS.find(g => g[0] === f.va)?.[1]}`))].join(' · ')}
-          </span>
-          {!readOnly && (
-            <button type="button" onClick={moverFuera}
-              style={{ height: 30, padding: '0 12px', borderRadius: 6, border: 'none', background: '#B45309', color: '#fff', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
-              Mover a su pestaña
-            </button>
-          )}
-        </div>
-      )}
+      {avisos}
 
       {/* ── Legend (oculta en General) ── */}
       {grp !== 'general' && (
@@ -1189,20 +1249,13 @@ export default function CalendarioColumnas({
       )}
     </div>
 
-    {/* «Aplicar» solo ordena el día en pantalla: queda como un cambio más, y se guarda con «Guardar». */}
-    {ordenSugeridoDe && local && (
-      <PanelOrdenSugerido
-        local={local}
-        dias={DIAS.filter(d => ['rm', 'costa', 'fal'].some(g => (local[d]?.[g as 'rm'] ?? []).length > 0))}
-        diaInicial={ordenSugeridoDe}
-        onAplicar={(dia, lista) => {
-          setLocal(prev => (prev ? { ...prev, [dia]: lista } : prev));
-          setOrdenSugeridoDe(null);
-        }}
-        onCerrar={() => setOrdenSugeridoDe(null)}
-      />
-    )}
+    {panelOrden}
     </>
+  );
+}
+
+/**
+ * El arrastre con el dedo de UNA columna    </>
   );
 }
 
