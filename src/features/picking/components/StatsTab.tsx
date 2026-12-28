@@ -13,6 +13,7 @@ import { escapeHtml } from '@/lib/escapeHtml';
 import { InlineConfirm } from './InlineConfirm';
 import { avisoOdoo, motivoOdoo } from '../avisoOdoo';
 import { VistaEstadisticas } from '../seguimiento/VistaEstadisticas';
+import { avisosDeLaCarga } from '../seguimiento/cargaDeEstadisticas';
 import { repartirPorListaDePickers } from '../seguimiento/filtroPickers';
 
 type SortKey = keyof PickerStatRow;
@@ -131,6 +132,8 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
         unidadesDudosas?: boolean; porEspecialidad?: Record<string, PickerStatRow[]>;
         /** `false` = la hoja de olas no respondió y los nombres son los dueños actuales. */
         registroOlas?: boolean;
+        /** `false` = no se pudo leer (27/12/2026): la tabla de nombres, lo anotado, las unidades como la hoja. */
+        nombres?: boolean; anotado?: boolean; conPacks?: boolean;
         /** Las tandas abiertas más de 7 h (#935): la lista «No validadas a tiempo». */
         noValidadasATiempo?: TandaNoValidada[] };
       if (!res.ok || data.error) throw new Error(data.error ?? 'Error Odoo');
@@ -143,7 +146,11 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
         rowsPrevio: dPrevio?.stats ?? undefined, previoDesde: previo.desde, previoHasta: previo.hasta,
         sinMedir: data.sinMedir, truncado: data.truncado, unidadesDudosas: data.unidadesDudosas,
         porEspecialidad: data.porEspecialidad, porEspecialidadPrevio: dPrevio?.porEspecialidad ?? undefined,
-        registroOlas: data.registroOlas, noValidadasATiempo: data.noValidadasATiempo };
+        registroOlas: data.registroOlas, noValidadasATiempo: data.noValidadasATiempo,
+        // Qué llegó, para avisar lo que no (`cargaDeEstadisticas.ts`). El período anterior falla en
+        // silencio a propósito —la pantalla sigue sin flechas—, pero ahora se dice.
+        llegoPrevio: Array.isArray(dPrevio?.stats), llegaronNombres: data.nombres, llegoAnotado: data.anotado,
+        llegoConPacks: data.conPacks };
       setCache(newCache);
       // Números nuevos: el desglose guardado ya no es el de esta tabla.
       pedidosRef.current = null;
@@ -321,7 +328,10 @@ footer{margin-top:10px;font-size:10px;color:#999;text-align:right}
           void loadStats(desde, hasta);
         }}
         onActualizar={() => void loadStats()} onImprimir={exportStats}
-        cargando={loading} hayDatos={!!cache} actualizado={cachedAt} error={error} sinMedir={cache?.sinMedir ?? 0}
+        cargando={loading} hayDatos={!!cache} actualizadoEn={cache?.cachedAt ?? null} error={error}
+        avisos={avisosDeLaCarga({ previo: cache?.llegoPrevio, nombres: cache?.llegaronNombres,
+                                  anotado: cache?.llegoAnotado, conPacks: cache?.llegoConPacks })}
+        sinMedir={cache?.sinMedir ?? 0}
         truncado={cache?.truncado} unidadesDudosas={cache?.unidadesDudosas}
         registroOlas={cache?.registroOlas}
         noValidadas={cache?.noValidadasATiempo}

@@ -23,6 +23,7 @@ import type { RendimientoPicker } from './rendimiento';
 import { chipsDeAtribucion, ordenarConPuestos, textoOperaciones, type Orden } from './puestosTabla';
 import { filasNoValidadas, textoNoches } from './listaNoValidadas';
 import type { TandaNoValidada } from './noValidadasATiempo';
+import { estadoDeActualizado, type AvisoDeCarga } from './cargaDeEstadisticas';
 
 /** `132.2` a partir de los minutos. Una hora con decimal es como la jefatura lee el tiempo. */
 const textoHoras = (min: number): string =>
@@ -46,9 +47,11 @@ const COLUMNAS: {
     total: t => (t.lph > 0 ? miles(t.lph) : '—') },
   { key: 'avgSecondsPerLine', label: 'T. PROM. / SKU', hint: 'Tiempo promedio entre pistolazos, en minutos:segundos (1:30 es un minuto y medio). Es la misma medida que SKU por hora, al revés.',
     celda: r => textoSegundos(r.avgSecondsPerLine), total: t => textoSegundos(t.segPorSku) },
-  // Es la «CPH_Real» de la planilla del bono. Antes del 01/12/2026 era la métrica de la flecha.
+  // Unidades de Odoo por hora de reloj. Hasta el 27/12/2026 decía ser la «CPH_Real» del bono, y no lo es: la
+  // hoja cuenta cada pack cerrado como 1 (Odoo, unas 3,4 veces más) y suma las tandas en vez de unirlas. Debajo
+  // va la de la hoja, con las mismas horas. Antes del 01/12/2026 era la métrica de la flecha.
   { key: 'cph', label: 'U / HORA',
-    hint: 'Unidades por hora de reloj: la misma «CPH_Real» con la que se paga el bono. Depende de cuántas unidades traía cada línea, así que compara surtidos además de personas.',
+    hint: 'Unidades de Odoo por hora de reloj. No es la CPH del bono: la hoja del bono cuenta cada pack cerrado como 1 y suma las tandas en vez de unirlas. Debajo, en ámbar, las mismas horas con las unidades contadas como la hoja. Depende de cuántas unidades traía cada línea, así que compara surtidos además de personas.',
     celda: r => miles(r.cph), total: t => miles(t.cph) },
   { key: 'ops', label: 'OPERACIONES', hint: 'Operaciones completadas',
     celda: r => miles(r.ops), total: t => miles(t.ops) },
@@ -78,7 +81,10 @@ interface Props {
   onImprimir: () => void;
   cargando: boolean;
   hayDatos: boolean;
-  actualizado: string | null;
+  /** Cuándo se cargó lo que se ve (ISO). Va arriba, en ámbar si está atrasado: ver `cargaDeEstadisticas.ts`. */
+  actualizadoEn?: string | null;
+  /** Lo que no llegó en la carga (nombres, lo anotado, unidades como la hoja, período anterior). */
+  avisos?: readonly AvisoDeCarga[];
   error: string | null;
   /** Aviso cuando Odoo no está; null si está. */
   sinOdoo: { titulo: string; detalle: string } | null;
@@ -129,7 +135,7 @@ function useHoy(): Date {
 }
 
 export function VistaEstadisticas({
-  rows: rowsTodas, rowsPrevio, canonicalNames, desde, hasta, onPeriodo, onActualizar, onImprimir, cargando, hayDatos, actualizado, error, sinOdoo,
+  rows: rowsTodas, rowsPrevio, canonicalNames, desde, hasta, onPeriodo, onActualizar, onImprimir, cargando, hayDatos, actualizadoEn, avisos, error, sinOdoo,
   sinMedir, truncado, unidadesDudosas, fueraDeLista, onAbrirConfig, porEspecialidad, porEspecialidadPrevio,
   registroOlas, pedirPedidos, noValidadas,
 }: Props) {
@@ -146,6 +152,7 @@ export function VistaEstadisticas({
   const [montado, setMontado] = useState(false);
   useEffect(() => { setMontado(true); }, []);
   const ahora = useHoy();
+  const actualizado = estadoDeActualizado(actualizadoEn, ahora, hasta);
   /** El tope de «Elegir»: un día que todavía no pasa no tiene nada que medir. */
   const hoy = diaLocal(ahora);
   const periodo = periodoDe(desde, hasta, ahora);
@@ -274,13 +281,16 @@ export function VistaEstadisticas({
           )}
         </td>
         {COLUMNAS.map(c => {
-          // El número de la hoja del bono va DEBAJO del de reloj, y solo en las filas donde se
+          // Las horas de la hoja del bono van DEBAJO de las de reloj, y solo en las filas donde se
           // separan: repetirlo en las que coinciden es ruido que esconde las que importan. Ver
-          // `desacuerdoPlanilla.ts`.
-          const d = c.key === 'totalMinutes' || c.key === 'cph' ? desacuerdoConLaPlanilla(r) : null;
+          // `desacuerdoPlanilla.ts`. Solo bajo las horas desde el 27/12/2026: bajo U/h daba unidades de
+          // Odoo sobre las horas de la hoja, un número que no era ni el de la pantalla ni el del bono.
+          const d = c.key === 'totalMinutes' ? desacuerdoConLaPlanilla(r) : null;
           // Las unidades como la hoja del bono van al lado de las de Odoo, siempre que vengan: no son
           // un desacuerdo, son otra forma de contar (cada pack cerrado vale 1). Ver `unidadesComoLaHoja.ts`.
-          const hoja = c.key === 'units' && typeof r.unidadesHoja === 'number' ? r.unidadesHoja : null;
+          // Y bajo U/h, las mismas horas con esas unidades (27/12/2026).
+          const hoja = c.key === 'units' && typeof r.unidadesHoja === 'number' ? r.unidadesHoja
+            : c.key === 'cph' && typeof r.cphHoja === 'number' && r.cphHoja > 0 ? r.cphHoja : null;
           return (
             <td key={c.key} className={`pk-n${c.metrica && puesto !== null ? ' pk-prin' : ''}`}>
               {c.celda(r)}
@@ -290,7 +300,9 @@ export function VistaEstadisticas({
                 </span>
               )}
               {hoja !== null && (
-                <span className="pk-plan" title="Contadas como la hoja del bono: cada pack cerrado vale 1">como la hoja {miles(hoja)}</span>
+                <span className="pk-plan" title={c.key === 'cph'
+                  ? 'Unidades contadas como la hoja del bono (cada pack cerrado vale 1) por las mismas horas de reloj'
+                  : 'Contadas como la hoja del bono: cada pack cerrado vale 1'}>como la hoja {miles(hoja)}</span>
               )}
             </td>
           );
@@ -331,6 +343,13 @@ export function VistaEstadisticas({
               title={verBarras ? 'La tabla pasa a ocupar el ancho completo' : undefined}>
               {verBarras ? 'Ocultar gráfico' : 'Ver gráfico'}
             </button>
+          )}
+          {/* De cuándo son los números, al lado del botón que los trae: en ámbar si son de otro día y el
+              período seguía abierto al cargarlos. Ver `cargaDeEstadisticas.ts`. */}
+          {actualizado && (
+            <span className={`pk-actualizado${actualizado.viejo ? ' viejo' : ''}`} title={actualizado.ayuda}>
+              {actualizado.texto}
+            </span>
           )}
           <button type="button" className="pk-btn" onClick={onImprimir} disabled={rows.length === 0}>Imprimir</button>
           <button type="button" className="pk-btn pri" onClick={onActualizar} disabled={cargando || sinConexion}
@@ -391,7 +410,8 @@ export function VistaEstadisticas({
             <span className="v">{textoHoras(t.minutos)} <small>h</small></span></div>
           {/* La métrica de productividad del período, al lado de los volúmenes. */}
           <div className="pk-kpi"><span className="l">Unidades por hora</span>
-            <span className="v">{t.cph > 0 ? <>{miles(t.cph)} <small>u/h</small></> : '—'}</span></div>
+            <span className="v">{t.cph > 0 ? <>{miles(t.cph)} <small>u/h</small></> : '—'}</span>
+            {t.cphHoja !== null && t.cphHoja > 0 && <span className="pk-plan">como la hoja {miles(t.cphHoja)}</span>}</div>
           {/* La métrica con la que se ordena, resaltada igual que su columna. Sale del mismo
               cálculo que la columna, así que no se contradicen. Ver `skuPorHoraDelPeriodo`. */}
           <div className="pk-kpi metrica"><span className="l">SKU por hora</span>
@@ -457,6 +477,10 @@ export function VistaEstadisticas({
             «Actualizar datos» lo vuelve a intentar.
           </span></div>
         )}
+        {/* Lo que no llegó en la carga: antes se tragaba sin decir nada (revisión del 21/12/2026). */}
+        {(avisos ?? []).map(a => (
+          <div key={a.titulo} className="pk-alert warn" role="status"><span><b>{a.titulo}</b> {a.detalle}</span></div>
+        ))}
         {error && <div className="pk-alert" role="alert"><span><b>No se pudieron cargar:</b> {error}</span></div>}
 
         {!hayDatos && !cargando && !error ? (
@@ -492,11 +516,14 @@ export function VistaEstadisticas({
                 si es un mes desde el día 1, los mismos días del mes anterior. Menos de 5% de
                 diferencia se considera igual.</span></div>
               {/* Sin esto, el «planilla 238,8» de una fila no se puede interpretar. */}
-              <div><b>PLANILLA</b><span>Cuando aparece debajo de las horas o del ritmo, es el
-                número que da la hoja del bono de la jefatura. Difiere porque esa hoja SUMA los
+              <div><b>PLANILLA</b><span>Cuando aparece debajo de las horas, es el número de horas
+                que da la hoja del bono de la jefatura. Difiere porque esa hoja SUMA los
                 lapsos de trabajo y acá se unen los que se pisan: quien arma varias tandas en
                 paralelo —chocolate y congelados— sale con horas que no existen. Pasa en 6 de 30
                 cuentas; en las otras los dos números son iguales y no se muestra.</span></div>
+              <div><b>COMO LA HOJA</b><span>En ámbar, debajo de las unidades y de las unidades por
+                hora: las mismas contadas como la hoja del bono, donde cada pack cerrado vale 1. Odoo
+                cuenta cada unidad del pack, así que su número es varias veces el de la hoja.</span></div>
             </div>
           )}
           <div className={`pk-dos stats${verBarras ? '' : ' ancho'}`}>
@@ -510,9 +537,8 @@ export function VistaEstadisticas({
                   <span className="n">{miles(r.units)}</span>
                 </div>
               ))}
-              <span className="pk-sub">
-                {textoRango(desde, hasta)} · desde Odoo{actualizado ? ` · actualizado ${actualizado}` : ''}
-              </span>
+              {/* De cuándo son, arriba al lado de «Actualizar datos» desde el 27/12/2026: acá se iba con el gráfico. */}
+              <span className="pk-sub">{textoRango(desde, hasta)} · desde Odoo</span>
             </div>
             )}
             <div className="pk-card tabla">
@@ -545,6 +571,7 @@ export function VistaEstadisticas({
                     {COLUMNAS.map(c => (
                       <td key={c.key} className="pk-n">{c.total(t)}
                         {c.key === 'units' && t.unidadesHoja !== null && <span className="pk-plan">como la hoja {miles(t.unidadesHoja)}</span>}
+                        {c.key === 'cph' && t.cphHoja !== null && t.cphHoja > 0 && <span className="pk-plan">como la hoja {miles(t.cphHoja)}</span>}
                       </td>
                     ))}
                     {porNombre && conteo && (

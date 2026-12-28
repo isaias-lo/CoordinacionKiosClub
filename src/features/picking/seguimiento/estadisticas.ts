@@ -60,8 +60,12 @@ export interface Totales {
    *  como `minPorPedido × ops`: ese promedio se redondea por fila y, multiplicado de vuelta
    *  por 27 personas, el total se corre. */
   minutos: number;
-  /** Unidades por hora del período. La «CPH_Real» del bono. */
+  /** Unidades de Odoo por hora de reloj del período. NO es la «CPH_Real» del bono: esa cuenta cada pack
+   *  cerrado como 1 y suma las tandas en vez de unirlas (revisión de Estadísticas, 27/12/2026). */
   cph: number;
+  /** Lo mismo con las unidades contadas como la hoja (`unidadesHoja`), sobre las mismas horas: se calcula
+   *  igual que `cph` para que se puedan comparar lado a lado. `null` si las unidades como la hoja no llegaron. */
+  cphHoja: number | null;
   /** SKU por hora del período: la métrica con la que se ordena. Ver `skuPorHoraDelPeriodo`. */
   lph: number;
   /** Unidades contadas como la hoja del bono (cada pack cerrado vale 1). `null` si ninguna fila las
@@ -77,6 +81,9 @@ export function totales(rows: PickerStatRow[]): Totales {
   const segSku = rows.reduce((s, r) => s + r.avgSecondsPerLine * r.lineCount, 0);
   // El tiempo real del período: la suma de lo medido por persona, no un promedio reconstruido.
   const reales = rows.reduce((s, r) => s + r.totalMinutes, 0);
+  const unidadesHoja = rows.some(r => typeof r.unidadesHoja === 'number')
+    ? rows.reduce((s, r) => s + (r.unidadesHoja ?? 0), 0)
+    : null;
   return {
     ops, sku, unidades,
     minPorPedido: ops ? minutos / ops : 0,
@@ -84,10 +91,9 @@ export function totales(rows: PickerStatRow[]): Totales {
     unidadesPorOp: ops ? unidades / ops : 0,
     minutos: reales,
     cph: reales > 0 ? (unidades / reales) * 60 : 0,
+    cphHoja: unidadesHoja === null ? null : reales > 0 ? (unidadesHoja / reales) * 60 : 0,
     lph: skuPorHoraDelPeriodo(rows),
-    unidadesHoja: rows.some(r => typeof r.unidadesHoja === 'number')
-      ? rows.reduce((s, r) => s + (r.unidadesHoja ?? 0), 0)
-      : null,
+    unidadesHoja,
   };
 }
 
