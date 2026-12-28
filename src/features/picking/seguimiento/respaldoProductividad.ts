@@ -394,6 +394,27 @@ export interface DatosDelDia {
   total?: number | null;
 }
 
+/**
+ * Lo que respondió Estadísticas (`picking_stats_range` con `detalle`), como los datos de un día para el
+ * respaldo. Sin pedidos no es un error: es un día sin movimientos, y decide quien llama (el cierre lo salta;
+ * el botón no copia nada, para no borrar lo que ya estaba).
+ */
+export function leerDatosDelDia(ok: boolean, status: number, respuesta: unknown): DatosDelDia | { error: string } {
+  const j = (respuesta && typeof respuesta === 'object' ? respuesta : null) as {
+    error?: unknown; pedidos?: unknown; porEspecialidad?: unknown; noValidadasATiempo?: unknown; total?: unknown;
+  } | null;
+  if (!ok || !j || j.error) {
+    return { error: typeof j?.error === 'string' && j.error ? j.error : `Estadísticas respondió ${status}` };
+  }
+  return {
+    pedidos: Array.isArray(j.pedidos) ? j.pedidos as DatosDelDia['pedidos'] : [],
+    porEspecialidad: (j.porEspecialidad && typeof j.porEspecialidad === 'object'
+      ? j.porEspecialidad : {}) as DatosDelDia['porEspecialidad'],
+    noValidadasATiempo: Array.isArray(j.noValidadasATiempo) ? j.noValidadasATiempo as DatosDelDia['noValidadasATiempo'] : [],
+    total: typeof j.total === 'number' ? j.total : null,
+  };
+}
+
 /** Todas las pestañas de un día. La usan el botón de la Planilla y el cierre nocturno: una sola cuenta. */
 export function armarRespaldo(
   fecha: string, d: DatosDelDia, cuando: string,
@@ -480,6 +501,61 @@ export function filasDeLaFecha(columna: readonly unknown[], fecha: string): Arra
  */
 export function tramosDeLasFechas(columna: readonly unknown[], fechas: readonly string[]): Array<{ desde: number; hasta: number }> {
   return [...new Set(fechas)].flatMap(f => filasDeLaFecha(columna, f)).sort((a, b) => b.desde - a.desde);
+}
+
+// ── LA COPIA SEGURA (28/12/2026) ──────────────────────────────────────────────────────────────────
+//
+// Hasta acá se borraba la copia anterior de un día y DESPUÉS se escribía la nueva: si la escritura fallaba
+// a mitad de camino, el día quedaba sin filas. Ahora se escribe primero y se borra después lo viejo, sin
+// tocar lo recién escrito. Si falla la escritura no se borró nada; si falla el borrado quedan filas
+// repetidas, a la vista, y la copia siguiente las limpia (borra todas las de ese día menos las suyas).
+
+/**
+ * Lo que `values.append` dice que escribió («'Seco'!A412:Q430»), como tramo `[desde, hasta)` de índices de
+ * fila (0 es el encabezado). `null` si no se entiende: sin saber cuáles son las filas nuevas no se borra nada.
+ */
+export function bloqueEscrito(rango: string | null | undefined): { desde: number; hasta: number } | null {
+  const m = /!\$?[A-Z]+\$?(\d+)(?::\$?[A-Z]+\$?(\d+))?$/.exec(String(rango ?? '').trim());
+  if (!m) return null;
+  const inicio = Number(m[1]);
+  const fin = Number(m[2] ?? m[1]);
+  // La fila 1 es el encabezado: lo escrito al final empieza, como mínimo, en la 2.
+  if (!Number.isInteger(inicio) || !Number.isInteger(fin) || inicio < 2 || fin < inicio) return null;
+  return { desde: inicio - 1, hasta: fin };
+}
+
+/**
+ * ¿Lo recién escrito sigue donde Sheets dijo? Se mira en la columna «Fecha» releída justo antes de borrar:
+ * todas las filas del bloque tienen que ser de `fechas`. Si otra copia borró filas de arriba entre medio, el
+ * bloque se corrió y sus índices ya apuntan a otras filas: entonces no se borra nada (mejor filas repetidas
+ * que borrar lo nuevo).
+ */
+export function bloqueIntacto(
+  columna: readonly unknown[], fechas: readonly string[], escrito: { desde: number; hasta: number },
+): boolean {
+  if (escrito.desde < 1 || escrito.hasta <= escrito.desde || escrito.hasta > columna.length) return false;
+  const delDia = new Set<number>();
+  for (const t of tramosDeLasFechas(columna, fechas)) for (let i = t.desde; i < t.hasta; i++) delDia.add(i);
+  for (let i = escrito.desde; i < escrito.hasta; i++) if (!delDia.has(i)) return false;
+  return true;
+}
+
+/**
+ * La copia anterior de esos días, para borrarla DESPUÉS de escribir la nueva: las filas de `fechas` menos las
+ * del bloque recién escrito (`escrito`, o `null` si no se escribió nada). Del último tramo al primero, como
+ * `tramosDeLasFechas`, para que un solo `batchUpdate` las borre todas.
+ */
+export function tramosAReemplazar(
+  columna: readonly unknown[],
+  fechas: readonly string[],
+  escrito: { desde: number; hasta: number } | null,
+): Array<{ desde: number; hasta: number }> {
+  const tramos = tramosDeLasFechas(columna, fechas);
+  if (!escrito) return tramos;
+  return tramos.flatMap(t => [
+    ...(t.desde < escrito.desde ? [{ desde: t.desde, hasta: Math.min(t.hasta, escrito.desde) }] : []),
+    ...(t.hasta > escrito.hasta ? [{ desde: Math.max(t.desde, escrito.hasta), hasta: t.hasta }] : []),
+  ]).sort((a, b) => b.desde - a.desde);
 }
 
 /** Los dos colores aprobados el 22/11. */

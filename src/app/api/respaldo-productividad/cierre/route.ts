@@ -21,15 +21,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { fechaChile } from '@/lib/fechaChile';
 import { SinPermisoEnRespaldo, completarPlanilla, escribirRespaldo } from '@/lib/respaldoSheet';
 import {
-  armarRespaldo, diasDelCierre, juntarPestanas, registradoEl, type DatosDelDia,
+  armarRespaldo, diasDelCierre, juntarPestanas, registradoEl,
 } from '@/features/picking/seguimiento/respaldoProductividad';
 import { ultimosPorDia } from '@/features/picking/seguimiento/planillaFormulas';
 import { leerDatosDeControl } from '../datosDeControl';
+import { estadisticasDelDia } from '../estadisticasDelDia';
 
 // Los tres días se piden a la vez (unos segundos cada uno) y se escriben de una pasada.
 export const maxDuration = 60;
-
-type Resultado = DatosDelDia | { error: string };
 
 export async function GET(req: NextRequest) {
   const secreto = process.env.CRON_SECRET;
@@ -39,32 +38,9 @@ export async function GET(req: NextRequest) {
 
   const dias = diasDelCierre(fechaChile());
   const base = new URL(req.url).origin;
+  const credenciales = { authorization: `Bearer ${secreto}` };
 
-  const pedir = async (dia: string): Promise<Resultado> => {
-    try {
-      const r = await fetch(`${base}/api/odoo`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', authorization: `Bearer ${secreto}` },
-        body: JSON.stringify({ action: 'picking_stats_range', dateFrom: dia, dateTo: dia,
-                               detalle: true, conPacks: true, registroFresco: true }),
-        signal: AbortSignal.timeout(45_000),
-      });
-      const j = await r.json().catch(() => null) as {
-        error?: string; pedidos?: unknown; porEspecialidad?: unknown; noValidadasATiempo?: unknown; total?: unknown;
-      } | null;
-      if (!r.ok || !j || j.error) return { error: j?.error ?? `Estadísticas respondió ${r.status}` };
-      return {
-        pedidos: Array.isArray(j.pedidos) ? j.pedidos as DatosDelDia['pedidos'] : [],
-        porEspecialidad: (j.porEspecialidad && typeof j.porEspecialidad === 'object' ? j.porEspecialidad : {}) as DatosDelDia['porEspecialidad'],
-        noValidadasATiempo: Array.isArray(j.noValidadasATiempo) ? j.noValidadasATiempo as DatosDelDia['noValidadasATiempo'] : [],
-        total: typeof j.total === 'number' ? j.total : null,
-      };
-    } catch (e) {
-      return { error: e instanceof Error ? e.message : String(e) };
-    }
-  };
-
-  const resultados = await Promise.all(dias.map(pedir));
+  const resultados = await Promise.all(dias.map(dia => estadisticasDelDia(base, dia, credenciales)));
   const fallidos = dias.flatMap((dia, i) => {
     const r = resultados[i];
     return 'error' in r ? [{ dia, error: r.error }] : [];

@@ -5,7 +5,7 @@ import {
   ARENA, COLUMNAS, NIEBLA, alinear, armarRespaldo, claveDePersona, coloresPorBloque, columnasFaltantes, columnasQueFaltan,
   diasDelCierre, encabezadosAlDia, fechaHoraDeOdoo, filaDeControl, filasDeLaFecha, filasDeMovimientos, filasDeNoValidadas,
   filasDeResumen, filasReemplazadas, juntarPestanas, registradoEl, textoAtribucion, textoRespaldoListo, tipoDeOrigen,
-  tramosDeLasFechas,
+  tramosDeLasFechas, bloqueEscrito, bloqueIntacto, tramosAReemplazar, leerDatosDelDia,
 } from '../respaldoProductividad';
 import type { TandaNoValidada } from '../noValidadasATiempo';
 
@@ -404,5 +404,85 @@ describe('tramosDeLasFechas', () => {
   it('borra los tramos de varios días del último al primero, sin que uno corra al otro', () => {
     const col = ['Fecha', 46377, 46378, 46378, 46379, 46379, 46380];
     expect(tramosDeLasFechas(col, ['2026-12-22', '2026-12-23'])).toEqual([{ desde: 4, hasta: 6 }, { desde: 2, hasta: 4 }]);
+  });
+});
+
+describe('bloqueEscrito', () => {
+  it('lo que dice `values.append` que escribió, como índices de fila (0 es el encabezado)', () => {
+    expect(bloqueEscrito("'Seco'!A412:Q430")).toEqual({ desde: 411, hasta: 430 });
+    expect(bloqueEscrito("'Resumen diario'!A2:M3")).toEqual({ desde: 1, hasta: 3 });
+  });
+  it('una sola fila, y sin comillas', () => {
+    expect(bloqueEscrito('Seco!A5:Q5')).toEqual({ desde: 4, hasta: 5 });
+    expect(bloqueEscrito('Seco!A5')).toEqual({ desde: 4, hasta: 5 });
+  });
+  it('si no se entiende, o dice el encabezado, no hay bloque: entonces no se borra nada', () => {
+    expect(bloqueEscrito(undefined)).toBeNull();
+    expect(bloqueEscrito('')).toBeNull();
+    expect(bloqueEscrito("'Seco'!A1:Q1")).toBeNull();
+    expect(bloqueEscrito("'Seco'!A9:Q4")).toBeNull();
+  });
+});
+
+describe('tramosAReemplazar', () => {
+  // 46373 es el 17/12/2026, 46374 el 18/12 y 46376 el 20/12.
+  it('re-copiar el 17/12: borra las filas viejas del día y no las recién escritas al final', () => {
+    const col = ['Fecha', 46372, 46373, 46373, 46373, 46374, 46376, 46373, 46373];
+    expect(tramosAReemplazar(col, ['2026-12-17'], { desde: 7, hasta: 9 })).toEqual([{ desde: 2, hasta: 5 }]);
+  });
+  it('si el día era el último de la hoja, lo viejo queda pegado a lo nuevo y se corta justo antes', () => {
+    const col = ['Fecha', 46372, 46373, 46373, 46373, 46373];
+    expect(tramosAReemplazar(col, ['2026-12-17'], { desde: 4, hasta: 6 })).toEqual([{ desde: 2, hasta: 4 }]);
+  });
+  it('si no se escribió nada (el día no tiene filas en esa pestaña), se borra todo lo del día', () => {
+    const col = ['Fecha', 46372, 46373, 46373, 46374];
+    expect(tramosAReemplazar(col, ['2026-12-17'], null)).toEqual([{ desde: 2, hasta: 4 }]);
+  });
+  it('el cierre de tres días: borra lo viejo de los tres, del último tramo al primero', () => {
+    const col = ['Fecha', 46378, 46379, 46379, 46380, 46378, 46379, 46380];
+    expect(tramosAReemplazar(col, ['2026-12-22', '2026-12-23', '2026-12-24'], { desde: 5, hasta: 8 }))
+      .toEqual([{ desde: 4, hasta: 5 }, { desde: 2, hasta: 4 }, { desde: 1, hasta: 2 }]);
+  });
+  it('lo de otros días no se toca', () => {
+    const col = ['Fecha', 46372, 46374, 46373];
+    expect(tramosAReemplazar(col, ['2026-12-17'], { desde: 3, hasta: 4 })).toEqual([]);
+  });
+});
+
+describe('bloqueIntacto', () => {
+  it('lo recién escrito sigue en su lugar: se puede borrar lo viejo', () => {
+    const col = ['Fecha', 46372, 46373, 46373, 46374, 46373, 46373];
+    expect(bloqueIntacto(col, ['2026-12-17'], { desde: 5, hasta: 7 })).toBe(true);
+  });
+  it('el cierre: un bloque con tres días seguidos también está intacto', () => {
+    const col = ['Fecha', 46377, 46378, 46379, 46380];
+    expect(bloqueIntacto(col, ['2026-12-22', '2026-12-23', '2026-12-24'], { desde: 2, hasta: 5 })).toBe(true);
+  });
+  it('otra copia borró filas de arriba entre medio: el bloque se corrió y pasa del final', () => {
+    // Se escribió en las filas 5 y 6; otra copia borró 2 de arriba y ahora la columna tiene 5.
+    const col = ['Fecha', 46372, 46374, 46373, 46373];
+    expect(bloqueIntacto(col, ['2026-12-17'], { desde: 5, hasta: 7 })).toBe(false);
+  });
+  it('en el lugar del bloque hay una fila de otro día: no se borra nada', () => {
+    const col = ['Fecha', 46372, 46373, 46374, 46373];
+    expect(bloqueIntacto(col, ['2026-12-17'], { desde: 2, hasta: 4 })).toBe(false);
+  });
+});
+
+describe('leerDatosDelDia', () => {
+  it('la respuesta de Estadísticas, con lo que falte en vacío', () => {
+    expect(leerDatosDelDia(true, 200, { pedidos: [{ id: 1 }], porEspecialidad: { seco: [] }, total: 209 }))
+      .toEqual({ pedidos: [{ id: 1 }], porEspecialidad: { seco: [] }, noValidadasATiempo: [], total: 209 });
+  });
+  it('un día sin movimientos no es un error: viene sin pedidos y decide quien llama', () => {
+    expect(leerDatosDelDia(true, 200, { pedidos: [] })).toMatchObject({ pedidos: [], total: null });
+  });
+  it('Odoo apagado responde 200 con un error: es un error', () => {
+    expect(leerDatosDelDia(true, 200, { error: 'Odoo está desactivado por el administrador', disabled: true }))
+      .toEqual({ error: 'Odoo está desactivado por el administrador' });
+  });
+  it('sin sesión, o sin respuesta legible, dice qué pasó', () => {
+    expect(leerDatosDelDia(false, 401, { error: 'No autorizado' })).toEqual({ error: 'No autorizado' });
+    expect(leerDatosDelDia(false, 502, null)).toEqual({ error: 'Estadísticas respondió 502' });
   });
 });

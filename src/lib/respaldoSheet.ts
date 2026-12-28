@@ -3,15 +3,19 @@
 // La planilla es de la app: se creó el 21/11/2026 y el coordinador aprobó sus cuatro pestañas el
 // 22/11. Está en la Mi unidad de despachocd@ y compartida como Editora con la cuenta de servicio,
 // que es la ÚNICA credencial de Google del código —no pickingcd@—. Qué se escribe lo decide
-// `features/picking/seguimiento/respaldoProductividad.ts`; acá solo se lee, se borra el día y se
-// escribe.
+// `features/picking/seguimiento/respaldoProductividad.ts`; acá solo se lee, se escribe el día y se
+// borra su copia anterior.
 //
 // ── EL ORDEN, POR PESTAÑA ─────────────────────────────────────────────────────────────────────
 //
 //   1. Se lee el encabezado: se escribe por NOMBRE de columna, así la hoja se puede reordenar.
-//   2. Se borran las filas que ya son de esa fecha: registrar dos veces el mismo día no duplica.
-//   3. Se agregan las filas nuevas al final, con `USER_ENTERED`: así la fecha, las horas y los
+//   2. Se agregan las filas nuevas al final, con `USER_ENTERED`: así la fecha, las horas y los
 //      números quedan como fecha, hora y número, y no como texto.
+//   3. DESPUÉS se borra la copia anterior de esos días, sin tocar lo recién escrito: registrar dos
+//      veces el mismo día no duplica. Hasta el 28/12/2026 se borraba antes de escribir, y si la
+//      escritura fallaba el día quedaba sin filas. Ahora, si falla la escritura, no se borró nada; y si
+//      otra copia movió las filas entre medio (`bloqueIntacto`), no se borra y se avisa: mejor filas
+//      repetidas, a la vista, que perder lo nuevo. La copia siguiente las limpia.
 //   4. Se ordena todo por fecha (un día re-registrado no queda al final, después de los siguientes).
 //   5. Se relee la columna «Fecha» y se pinta la pestaña entera POR BLOQUE: cada día toma el color
 //      siguiente al de arriba (desde el 26/12/2026; antes iba por fecha par o impar, y una pestaña
@@ -27,8 +31,8 @@
 import { google, type sheets_v4 } from 'googleapis';
 import { aColorSheets } from '@/lib/coloresZona';
 import {
-  COLUMNAS, PESTANAS, alinear, claveDeEncabezado, coloresPorBloque, columnasQueFaltan, encabezadosAlDia,
-  tramosDeLasFechas, type FilaRespaldo, type PestanaRespaldo,
+  COLUMNAS, PESTANAS, alinear, bloqueEscrito, bloqueIntacto, claveDeEncabezado, coloresPorBloque, columnasQueFaltan,
+  encabezadosAlDia, tramosAReemplazar, type FilaRespaldo, type PestanaRespaldo,
 } from '@/features/picking/seguimiento/respaldoProductividad';
 import {
   PESTANAS_DE_FORMULAS, cambiosDiasEspeciales, contenidoBono, contenidoDiasHabiles, contenidoLeeme, contenidoTodo,
@@ -80,7 +84,7 @@ function letra(i: number): string {
 export interface ResultadoPestana {
   /** Filas escritas. */
   escritas: number;
-  /** Filas que ya había de ese día y se borraron antes de escribir. */
+  /** Filas que ya había de ese día: la copia anterior, borrada después de escribir la nueva. */
   reemplazadas: number;
   /** Columnas que la app escribe y la hoja no tiene: no se escriben, se avisan. */
   faltan: string[];
@@ -160,14 +164,36 @@ export async function escribirRespaldo(
       const iFecha = encabezados.findIndex(h => claveDeEncabezado(h) === 'fecha');
       if (iFecha < 0) throw new Error(`La pestaña «${titulo}» no tiene la columna «Fecha».`);
 
-      // 2. Lo que ya había de esos días. Sin formato: una fecha llega como su serial.
+      // La columna «Fecha», sin formato: una fecha llega como su serial.
       const col = letra(iFecha);
       const leerFechas = () => sheets.spreadsheets.values.get({
         spreadsheetId: RESPALDO_ID, range: rango(titulo, `${col}:${col}`), majorDimension: 'COLUMNS',
         valueRenderOption: 'UNFORMATTED_VALUE', dateTimeRenderOption: 'SERIAL_NUMBER',
       });
+
+      // 2. Las filas nuevas, al final, ANTES de tocar lo viejo. Sheets dice dónde las dejó.
+      let escrito: { desde: number; hasta: number } | null = null;
+      if (filas.length > 0) {
+        const agregado = await sheets.spreadsheets.values.append({
+          spreadsheetId: RESPALDO_ID, range: rango(titulo, 'A1'),
+          valueInputOption: 'USER_ENTERED', insertDataOption: 'INSERT_ROWS',
+          requestBody: { values: filas.map(f => alinear(encabezados, f)) },
+        });
+        escrito = bloqueEscrito(agregado.data.updates?.updatedRange);
+        if (!escrito) {
+          throw new Error(`En «${titulo}» lo nuevo quedó escrito, pero Sheets no dijo dónde y la copia anterior de ` +
+                          'ese día no se borró: puede haber filas repetidas. Vuelve a copiar el día.');
+        }
+      }
+
+      // 3. La copia anterior de esos días, menos lo recién escrito. Se relee justo antes de borrar.
       const leida = await leerFechas();
-      const tramos = tramosDeLasFechas(leida.data.values?.[0] ?? [], dias);
+      const columna = leida.data.values?.[0] ?? [];
+      if (escrito && !bloqueIntacto(columna, dias, escrito)) {
+        throw new Error(`En «${titulo}» lo nuevo quedó escrito, pero otra copia movió las filas al mismo tiempo y la ` +
+                        'copia anterior de ese día no se borró: puede haber filas repetidas. Vuelve a copiar el día.');
+      }
+      const tramos = tramosAReemplazar(columna, dias, escrito);
       if (tramos.length > 0) {
         await sheets.spreadsheets.batchUpdate({
           spreadsheetId: RESPALDO_ID,
@@ -177,14 +203,7 @@ export async function escribirRespaldo(
         });
       }
 
-      // 3. Las filas nuevas, al final.
       if (filas.length > 0) {
-        await sheets.spreadsheets.values.append({
-          spreadsheetId: RESPALDO_ID, range: rango(titulo, 'A1'),
-          valueInputOption: 'USER_ENTERED', insertDataOption: 'INSERT_ROWS',
-          requestBody: { values: filas.map(f => alinear(encabezados, f)) },
-        });
-
         // 4. El orden por fecha.
         await sheets.spreadsheets.batchUpdate({ spreadsheetId: RESPALDO_ID, requestBody: { requests: [{
           sortRange: {
