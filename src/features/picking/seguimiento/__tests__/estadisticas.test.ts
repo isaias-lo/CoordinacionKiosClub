@@ -47,6 +47,19 @@ describe('totales: las unidades por hora', () => {
     expect(Number.isFinite(t.cph)).toBe(true);
   });
 
+  it('como la hoja: las mismas horas con las unidades de la hoja, para leerlas lado a lado', () => {
+    // Con la razón medida en diciembre entre las unidades de Odoo y las de la hoja (3,42: Odoo cuenta cada
+    // unidad de un pack cerrado), 65.458 de Odoo son unas 19.140 como la hoja. Las mismas 64,5 h.
+    const t = totales([fila({ units: 65458, unidadesHoja: 19140, totalMinutes: 3870 })]);
+    expect(Math.round(t.cph)).toBe(1015);
+    expect(Math.round(t.cphHoja ?? -1)).toBe(297);
+  });
+
+  it('sin las unidades como la hoja no hay U/h como la hoja: null, no un cero', () => {
+    expect(totales([fila()]).cphHoja).toBeNull();
+    expect(totales([fila({ unidadesHoja: 100, totalMinutes: 0 })]).cphHoja).toBe(0);
+  });
+
   it('el caso real de Cristóbal Labra en noviembre', () => {
     // 65.458 unidades en 64,5 h → 1.014 u/h. Antes del #806 su tiempo era 1,7 veces más y el
     // ritmo salía 425.

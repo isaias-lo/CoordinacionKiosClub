@@ -178,6 +178,12 @@ export interface StatsCache {
   /** Las tandas abiertas más de 7 h del período (#935), para la lista «No validadas a tiempo».
    *  Ausente en los cache anteriores al 26/12/2026: no se muestra la lista hasta «Actualizar». */
   noValidadasATiempo?: TandaNoValidada[];
+  /** Qué llegó en la carga (27/12/2026): `false` = falló y la pantalla lo avisa. Ausentes en los cache
+   *  anteriores: no se avisa. Ver `seguimiento/cargaDeEstadisticas.ts`. */
+  llegoPrevio?: boolean;
+  llegaronNombres?: boolean;
+  llegoAnotado?: boolean;
+  llegoConPacks?: boolean;
 }
 
 export type PickerType = 'P' | 'C' | 'B' | 'CH' | 'CC' | 'CN';

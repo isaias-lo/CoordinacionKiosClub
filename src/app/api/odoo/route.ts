@@ -1408,13 +1408,18 @@ export async function POST(req: NextRequest) {
       // `nombre_olas` es como la hoja de olas escribe a cada persona: hace falta para traducir el
       // registro al nombre de la app. Ver `traductorDeRegistro`.
       let tablaNombres: Array<{ display_name?: string | null; nombre_olas?: string | null }> = [];
+      // Si se pudo leer, para que la pantalla lo avise cuando no (27/12/2026). Supabase no lanza: un error
+      // llega en `error`, y sin mirarlo la tabla vacía pasaba por una lectura buena.
+      let nombresLeidos = false;
       try {
-        const { data } = await supabaseServer()
+        const { data, error } = await supabaseServer()
           .from('picker_canonical_names').select('key, display_name, nombre_olas');
+        if (error) throw new Error(error.message);
         tablaNombres = data ?? [];
         for (const r of data ?? []) {
           if (r.key && r.display_name) canonicos[String(r.key)] = String(r.display_name);
         }
+        nombresLeidos = true;
       } catch (e) {
         // Sin la tabla las filas salen por cuenta, que es como estaban antes: peor, pero no
         // vacío. Un fallo de Supabase no puede dejar la pantalla de Estadísticas en blanco.
@@ -1590,6 +1595,10 @@ export async function POST(req: NextRequest) {
         // actual de cada cuenta. Ver `seguimiento/atribucion.ts`.
         atribucion: resumenAtribucion(crudas),
         registroOlas,
+        // `false` = no se pudo leer y la pantalla lo avisa (27/12/2026): la tabla de nombres, y lo anotado
+        // en Picking y en la Planilla. Ver `seguimiento/cargaDeEstadisticas.ts`.
+        nombres: nombresLeidos,
+        anotado: anotados !== undefined,
         // Solo si se pidieron: `false` = se pidieron y Odoo no respondió, y las filas no las traen.
         ...(body.conPacks === true ? { conPacks: packsPorMovimiento !== null } : {}),
         ...(pedidos ? { pedidos } : {}),
