@@ -15,10 +15,20 @@
 //
 // El tiempo de una celda en alerta es el de su TANDA, el mismo que dice la franja: la alerta se mide desde la
 // primera asignación de la tanda, y un movimiento asignado después mostraría menos que la franja.
+//
+// ── LO VALIDADO, EN VERDE (28/12/2026) ────────────────────────────────────────────────────────
+//
+// Hasta acá lo validado quedaba sin color, igual que lo que no empezó, y con «Horas» se apagaba también el
+// ámbar: no se veía de un vistazo qué estaba listo. El coordinador aprobó, sobre la maqueta
+// (https://claude.ai/artifact/1cejMTQnse8zmb9T53HetE), que lo validado vaya con fondo verde tenue y que los tres
+// colores se vean en los dos modos. «Auditó», «— sin asignar» y el resto (↳) quedan como estaban.
+//
+// El verde sale de `validadoEn`, no de la línea del reloj: un movimiento validado sin hora de asignación no
+// tiene línea (`lineaDeReloj` da `null`) y está igual de listo. Y no depende del reloj: lo validado ya no corre.
 
 import { formatearDuracion, lineaDeReloj, type FechaOdoo, type LineaReloj } from './horasPlanilla';
 
-export type MarcaCelda = 'nada' | 'curso' | 'alerta';
+export type MarcaCelda = 'nada' | 'curso' | 'alerta' | 'validado';
 
 export interface EstadoCompacto {
   marca: MarcaCelda;
@@ -28,13 +38,17 @@ export interface EstadoCompacto {
   linea: LineaReloj | null;
 }
 
-/** Qué marca lleva la celda: nada si no corre, en curso (ámbar) o alerta (rojo, su tanda pasó las 2 h 30). */
+/**
+ * Qué marca lleva la celda: validado (verde), en curso (ámbar), alerta (rojo, su tanda pasó las 2 h 30) o nada
+ * si todavía no corre. Lo validado gana aunque su tanda siga en la alerta: esa celda ya terminó.
+ */
 export function estadoCompacto(
   c: { asignadoEn?: FechaOdoo; validadoEn?: FechaOdoo; tanda?: string | null },
   ahora: Date | null,
   largas: ReadonlyMap<string, number>,
 ): EstadoCompacto {
   const linea = ahora ? lineaDeReloj(c.asignadoEn, c.validadoEn, ahora) : null;
+  if (c.validadoEn) return { marca: 'validado', tiempo: null, linea };
   if (!linea || linea.estado !== 'corre') return { marca: 'nada', tiempo: null, linea };
   const tanda = (c.tanda ?? '').trim();
   const minutos = tanda ? largas.get(tanda) : undefined;
