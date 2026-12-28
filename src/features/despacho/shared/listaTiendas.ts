@@ -109,6 +109,32 @@ export function avanceFila(cargadas: ConteoPesable, faltan: ConteoPesable): Avan
   return { pesadas, total, porTipo };
 }
 
+/**
+ * El avance de la baldosa desde lo guardado y lo que se espera de cada tipo: lo que Picking imprimió o,
+ * sin Picking, lo que espera el despacho o el calendario. Era la cuenta que cada `TiendaGridCard` (RM/Costa
+ * y Nacional) hacía por su lado; desde el 28/12/2026 la usan ellas y la «Tabla del día», así la tabla
+ * nunca dice otra cosa que la baldosa.
+ */
+export function avanceDeConteos(guardadas: ConteoPesable, esperadas: Partial<ConteoPesable>): AvanceTienda {
+  const falta = (k: Pesable) => Math.max(0, (esperadas[k] ?? 0) - (guardadas[k] || 0));
+  return avanceFila(guardadas, { pallet: falta('pallet'), bulto: falta('bulto'), contenedor: falta('contenedor'), chocolate: falta('chocolate') });
+}
+
+/**
+ * Nacional: sin nada de Picking y sin nada guardado, la estimación del calendario (`preset`) hace de lo
+ * esperado, para que una tienda sin empezar diga «P 0/4». Era la regla de su `TiendaGridCard`; vive acá
+ * para que la «Tabla del día» la use igual. Solo pallets y bultos, como la tenía.
+ */
+export function esperadasConEstimacion(
+  esperadas: ConteoPesable, itemsGuardados: number, estimacion?: { pallets: number; bultos: number } | null,
+): ConteoPesable {
+  const nadaDePicking = !esperadas.pallet && !esperadas.bulto && !esperadas.contenedor && !esperadas.chocolate;
+  if (nadaDePicking && estimacion && itemsGuardados === 0) {
+    return { pallet: estimacion.pallets, bulto: estimacion.bultos, contenedor: 0, chocolate: 0 };
+  }
+  return esperadas;
+}
+
 export interface ResumenDia {
   total: number;
   lista: number;
