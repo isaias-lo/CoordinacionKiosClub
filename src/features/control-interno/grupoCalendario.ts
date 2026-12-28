@@ -54,6 +54,23 @@ export function tipoVisual(inf: FichaCal | null | undefined): TipoVisual {
 
 export interface Sugerencia { cod: string; grupo: GrupoCal }
 
+// Mayúsculas, sin tildes y con la Ñ como N: «maipu» encuentra Maipú y «pen» encuentra 23PEÑ.
+const normal = (s: string): string => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
+// En el código, además, sin espacios: la pantalla lo muestra «51 SER» (`formatCod`) y está guardado «51SER».
+const normalCodigo = (s: string): string => normal(s).replace(/\s+/g, '');
+
+/**
+ * ¿La tienda coincide con lo buscado? Por código o por nombre, sin importar mayúsculas, tildes ni la Ñ, y en
+ * el código sin importar los espacios: buscar «51 SER» tal como se ve en pantalla no encontraba nada, porque
+ * el código está guardado «51SER». Es la regla de la lista del buscador y la del amarillo del tablero
+ * (`calendarioTablero.ts`), para que los dos digan lo mismo.
+ */
+export function coincideTienda(q: string, cod: string, nombre: string | null | undefined): boolean {
+  const qn = normal(q.trim());
+  if (!qn) return false;
+  return normalCodigo(cod).includes(normalCodigo(qn)) || normal(String(nombre ?? '')).includes(qn);
+}
+
 /**
  * Busca por código o nombre. Antes la búsqueda filtraba en silencio las tiendas de otro grupo: si la
  * clasificación fallaba, la tienda simplemente «no existía». Ahora aparecen las de todos los grupos
@@ -65,16 +82,15 @@ export function buscarTiendas(
   grupoActual: GrupoCal,
   limite = 8,
 ): Sugerencia[] {
-  const qup = q.trim().toUpperCase();
-  if (!qup) return [];
+  if (!q.trim()) return [];
+  const qc = normalCodigo(q.trim());
   const hits: Sugerencia[] = [];
   for (const [cod, inf] of Object.entries(tiendas)) {
-    const nombre = String(inf?.n ?? '').toUpperCase();
-    if (cod.toUpperCase().includes(qup) || nombre.includes(qup)) hits.push({ cod, grupo: grupoCalendario(inf) });
+    if (coincideTienda(q, cod, inf?.n)) hits.push({ cod, grupo: grupoCalendario(inf) });
   }
   hits.sort((a, b) =>
     Number(b.grupo === grupoActual) - Number(a.grupo === grupoActual)
-    || Number(b.cod.toUpperCase().startsWith(qup)) - Number(a.cod.toUpperCase().startsWith(qup))
+    || Number(normalCodigo(b.cod).startsWith(qc)) - Number(normalCodigo(a.cod).startsWith(qc))
     || a.cod.localeCompare(b.cod));
   return hits.slice(0, limite);
 }

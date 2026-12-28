@@ -11,17 +11,14 @@ import { useReordenarTactil } from '@/features/despacho/rutas/utils/useReordenar
 import { ladoDeLinea, moverEnLista } from '@/features/despacho/rutas/utils/reordenarTactil';
 import type { CalGrupos, Sugerencia } from '../grupoCalendario';
 import {
-  agregarAlFinal, barraConElegido, devolverTienda, diaVecino, diasDeLaBarra, diasDeTienda, DIAS_SEMANA,
-  GRUPOS_TIENDA, nombreDelDia, quitarTienda, rangoDeDias, textoDiasDeTienda, type GrupoTienda,
+  agregarAlFinal, barraConElegido, CLAVE_OCULTAR, DESHACER_MS, devolverTienda, diaVecino, diasDeLaBarra,
+  diasDeTienda, DIAS_SEMANA, GRUPOS_TIENDA, nombreDelDia, quitarTienda, rangoDeDias, textoDiasDeTienda,
+  type GrupoTienda,
 } from '../calendarioMovil';
 
 type Zona = GrupoTienda | 'general';
 const ZONAS: [Zona, string][] = [['rm', 'RM'], ['costa', 'Costa'], ['fal', 'Regiones'], ['general', 'General']];
 const NOMBRE_ZONA: Record<GrupoTienda, string> = { rm: 'RM', costa: 'Costa', fal: 'Regiones' };
-/** «Ocultar días sin tiendas», guardado en cada equipo como el «Días» (`cal_visible_count`). */
-const CLAVE_OCULTAR = 'cal_ocultar_vacios';
-/** Cuánto dura «Deshacer» después de quitar una tienda. */
-const DESHACER_MS = 6000;
 const conMayuscula = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export interface PropsCalendarioMovil {
