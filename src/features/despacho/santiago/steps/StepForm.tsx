@@ -62,9 +62,10 @@ import { tipoCodeSantiago } from '../../shared/tipoCode';
 import { registrarTiendasSantiagoBD } from '../data/tiendasSantiago';
 import { sheetsSantiagoWrite } from '../utils/sheetsSantiago';
 import { FilaTienda, UnidadesDelDia, FechasBodega, RotuloLista, RotuloGrupo, PieLista, BaldosaAgregar, ZonaGuias, GRILLA_MOSAICO } from '@/features/despacho/shared/ListaTiendasUI';
-import { contarSinPesar, type SinPesarPorTipo } from '@/features/despacho/shared/baldosaTienda';
+import { avancePesado, contarSinPesar, type SinPesarPorTipo } from '@/features/despacho/shared/baldosaTienda';
+import { filaTablaDia } from '@/features/despacho/shared/tablaDelDia';
 import { usePlegarCabecera } from '@/features/despacho/shared/usePlegarCabecera';
-import { avanceFila, estadoLista, gruposHoy, nuevasTrasTerminar, resumenDia, chipResumen, siguienteConFaltantes, textoFaltan, type EstadoLista, type Faltantes } from '@/features/despacho/shared/listaTiendas';
+import { avanceDeConteos, estadoLista, gruposHoy, nuevasTrasTerminar, resumenDia, chipResumen, siguienteConFaltantes, textoFaltan, type EstadoLista, type Faltantes } from '@/features/despacho/shared/listaTiendas';
 import { RegistrarTiendaButton } from '@/features/despacho/shared/RegistrarTiendaButton';
 import { useRegistroDeTiendas } from '@/features/despacho/shared/useRegistroDeTiendas';
 import { fechaDespachoBodega, fechasDelRegistro } from '@/features/despacho/shared/fechaLocal';
@@ -288,12 +289,10 @@ function TiendaGridCard({
   camion?: CargaCamion;
 }) {
   // El bulto ya NO sale por resta: así caían adentro las adquisiciones y los web/retiro. Lo que
-  // falta es lo que Picking imprimió (o el despacho espera) y Bodega todavía no cargó.
+  // falta es lo que Picking imprimió (o el despacho espera) y Bodega todavía no cargó: la misma
+  // cuenta que la «Tabla del día» (`avanceDeConteos`).
   const cargadas = { pallet: palletCount, bulto: bultoCount, contenedor: contenedorCount, chocolate: chocolateCount };
-  const faltan = {
-    pallet: Math.max(0, (despachoP ?? 0) - palletCount), bulto: Math.max(0, (despachoB ?? 0) - bultoCount),
-    contenedor: Math.max(0, (despachoC ?? 0) - contenedorCount), chocolate: Math.max(0, (despachoCH ?? 0) - chocolateCount),
-  };
+  const esperadas = { pallet: despachoP, bulto: despachoB, contenedor: despachoC, chocolate: despachoCH };
   const accion = onRemoveFromToday ? { tipo: 'retirar' as const, onClick: onRemoveFromToday }
     : onAddToday ? { tipo: 'agregar' as const, onClick: onAddToday } : undefined;
   return (
@@ -301,7 +300,7 @@ function TiendaGridCard({
       piso={pisoOcupado({ pallet: palletCount, contenedor: contenedorCount })} tope={tope}
       estado={estado ?? estadoLista({ cargadas: itemCount, terminada: !!terminada, nuevas, faltan: faltanPicking?.total, sinPesar: sinPesarCount })}
       activa={isActive} conGuia={!!hasGuide} nuevas={nuevas} faltan={faltanPicking}
-      avance={avanceFila(cargadas, faltan)}
+      avance={avanceDeConteos(cargadas, esperadas)}
       agregados={{ adquisicion: adquisicionCount, webRetiro: webRetiroCount }}
       sinPesar={sinPesarCount ?? 0} sinPesarPorTipo={sinPesarPorTipo}
       odoo={isToday ? { done: storeDoneOps, total: storeTotalOps } : undefined}
@@ -1072,6 +1071,24 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
   const tiendasBarra = todayTiendas
     .filter(t => !isRegionesCod(t.cod) && (t.region === 'VR' ? selectedGrps.has('costa') : selectedGrps.has('rm')));
   const resumenHoy = resumenDia(tiendasBarra.map(estadoDe));
+  // Lo que Picking imprimió de cada tipo o, sin Picking, lo que espera el despacho: el total de la baldosa.
+  // Lo usan las baldosas de «Hoy» y de «Todas» y la «Tabla del día», así las tres dicen lo mismo.
+  const esperadasDe = (cod: string) => {
+    const pkSlots = pickingSlotsFull[cod] ?? [];
+    const cnsS = consumedSlotsSant[cod] || { p: 0, b: 0, c: 0 };
+    const dc = despachoCounts[cod];
+    const n = (tipo: string) => pkSlots.filter(s => s.tipo === tipo).length;
+    const pk = pkSlots.length > 0 ? { p: Math.max(0, n('P') - cnsS.p), c: Math.max(0, n('C') - cnsS.c), b: Math.max(0, n('B') - cnsS.b) } : undefined;
+    return { pallet: pk?.p ?? dc?.p, bulto: pk?.b ?? dc?.b, contenedor: pk?.c ?? dc?.c, chocolate: n('CH') };
+  };
+  // La «Tabla del día» (pestaña al lado del Manual): las tiendas de la barra del día, en los grupos de «Hoy» y
+  // con los MISMOS números de su baldosa. Ver `tablaDelDia.ts`.
+  const filasTabla = gruposHoy(tiendasBarra, estadoDe).flatMap(g => g.tiendas).map(t => {
+    const tI = items[t.cod] || [];
+    return filaTablaDia(t.cod, t.tienda, estadoDe(t), avancePesado(
+      avanceDeConteos(contarPorClase(tI, i => claseSantiago(i.tipo)), esperadasDe(t.cod)),
+      contarSinPesar(tI, i => claseSantiago(i.tipo)), faltanDe(t.cod)));
+  });
   // Picking imprime algo en una tienda de hoy ya terminada: toast, aunque se esté en otra tienda.
   useAvisoNuevasTrasTerminar(
     tiendasBarra.map(t => ({ cod: t.cod, nombre: t.tienda, nuevas: nuevasDe(t.cod) })),
@@ -2578,10 +2595,7 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
               <RotuloGrupo key={`g-${g.estado}`} estado={g.estado} n={g.tiendas.length} />,
               ...g.tiendas.map(t => {
               const tI = items[t.cod] || [];
-              const dc = despachoCounts[t.cod];
-              const pkSlots = pickingSlotsFull[t.cod] ?? [];
-              const cnsS = consumedSlotsSant[t.cod] || { p: 0, b: 0, c: 0 };
-              const pk = pkSlots.length > 0 ? { p: Math.max(0, pkSlots.filter(s => s.tipo === 'P').length - cnsS.p), c: Math.max(0, pkSlots.filter(s => s.tipo === 'C').length - cnsS.c), b: Math.max(0, pkSlots.filter(s => s.tipo === 'B').length - cnsS.b) } : undefined;
+              const esp = esperadasDe(t.cod);
               // SECO excluye congelados: "N movimientos" de la card = total/done de Odoo
               // menos el subconteo de Abastecimiento Congelados (que vive en su propio módulo).
               const prog = odooProgress.get(t.cod);
@@ -2598,8 +2612,7 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
                   adquisicionCount={contarPorClase(tI, i => claseSantiago(i.tipo)).adquisicion}
                   webRetiroCount={contarPorClase(tI, i => claseSantiago(i.tipo)).webretiro}
                   juntado={juntadoDeTienda(tI)}
-                  despachoP={pk?.p ?? dc?.p} despachoB={pk?.b ?? dc?.b} despachoC={pk?.c ?? dc?.c}
-                  despachoCH={pkSlots.filter(s => s.tipo === 'CH').length}
+                  despachoP={esp.pallet} despachoB={esp.bulto} despachoC={esp.contenedor} despachoCH={esp.chocolate}
                   hasGuide={!!guides[guideKey(t.cod)]} storeStatus={prog?.status ?? 'none'} storeDoneOps={storeDoneOpsSeco} storeTotalOps={storeTotalOpsSeco}
                   terminada={terminadas.get(t.cod)?.terminada === true} nuevas={nuevasDe(t.cod)}
                   faltan={faltanDe(t.cod)} estado={estadoDe(t)}
@@ -2628,10 +2641,7 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
           <div className="border-t border-border">
             {othersList.map(t => {
               const tI = items[t.cod] || [];
-              const dc = despachoCounts[t.cod];
-              const pkSlots = pickingSlotsFull[t.cod] ?? [];
-              const cnsS = consumedSlotsSant[t.cod] || { p: 0, b: 0, c: 0 };
-              const pk = pkSlots.length > 0 ? { p: Math.max(0, pkSlots.filter(s => s.tipo === 'P').length - cnsS.p), c: Math.max(0, pkSlots.filter(s => s.tipo === 'C').length - cnsS.c), b: Math.max(0, pkSlots.filter(s => s.tipo === 'B').length - cnsS.b) } : undefined;
+              const esp = esperadasDe(t.cod);
               return (
                 <TiendaGridCard key={t.cod} t={t} tipoCat={tipoCatByCod[t.cod]} tope={topeByCod[t.cod]} camion={cargaCamion.get(claveTienda(t.cod))}
                   isActive={currentTienda?.cod === t.cod} isToday={false}
@@ -2643,8 +2653,7 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
                   adquisicionCount={contarPorClase(tI, i => claseSantiago(i.tipo)).adquisicion}
                   webRetiroCount={contarPorClase(tI, i => claseSantiago(i.tipo)).webretiro}
                   juntado={juntadoDeTienda(tI)}
-                  despachoP={pk?.p ?? dc?.p} despachoB={pk?.b ?? dc?.b} despachoC={pk?.c ?? dc?.c}
-                  despachoCH={pkSlots.filter(s => s.tipo === 'CH').length}
+                  despachoP={esp.pallet} despachoB={esp.bulto} despachoC={esp.contenedor} despachoCH={esp.chocolate}
                   hasGuide={!!guides[guideKey(t.cod)]} storeStatus="none" storeDoneOps={0} storeTotalOps={0}
                   terminada={terminadas.get(t.cod)?.terminada === true} nuevas={nuevasDe(t.cod)}
                   faltan={faltanDe(t.cod)} estado={estadoDe(t)}
@@ -3693,6 +3702,7 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
         onClose={() => setShowCalManual(false)}
         title="METROPOLITANA / COSTA"
         lines={calManualLines}
+        tabla={filasTabla}
       />
 
       <UndoBar pending={undoPending} onRevert={revertirUndo} onClose={descartarUndo} />

@@ -45,11 +45,12 @@ import { indicesABorrar } from '@/features/despacho/shared/borrarVarios';
 import { confirmarCambioGuardado, confirmarEliminarVarios, confirmarQuitarSinGuardar, PEDIDO_SIN_PESAR, PEDIDO_REABRIR_TIENDA, pedidoPesoRaro } from '@/features/despacho/shared/confirmarGuardado';
 import { confirmar } from '@/features/despacho/shared/confirmar';
 import { FilaTienda, UnidadesDelDia, FechasBodega, RotuloLista, RotuloGrupo, PieLista, BaldosaAgregar, ZonaGuias, GRILLA_MOSAICO } from '@/features/despacho/shared/ListaTiendasUI';
-import { contarSinPesar, type SinPesarPorTipo } from '@/features/despacho/shared/baldosaTienda';
+import { avancePesado, contarSinPesar, type SinPesarPorTipo } from '@/features/despacho/shared/baldosaTienda';
+import { filaTablaDia } from '@/features/despacho/shared/tablaDelDia';
 import { usePlegarCabecera } from '@/features/despacho/shared/usePlegarCabecera';
 import { avisoAntesDeRegistrar, chequeoAntesDeRegistrar } from '@/features/despacho/shared/resumenDia';
 import { useAvisoNuevasTrasTerminar } from '@/features/despacho/shared/avisoNuevasTrasTerminar';
-import { avanceFila, estadoLista, gruposHoy, nuevasTrasTerminar, resumenDia, chipResumen, siguienteConFaltantes, textoFaltan, type EstadoLista, type Faltantes } from '@/features/despacho/shared/listaTiendas';
+import { avanceDeConteos, esperadasConEstimacion, estadoLista, gruposHoy, nuevasTrasTerminar, resumenDia, chipResumen, siguienteConFaltantes, textoFaltan, type EstadoLista, type Faltantes } from '@/features/despacho/shared/listaTiendas';
 import { RegistrarTiendaButton } from '@/features/despacho/shared/RegistrarTiendaButton';
 import { useRegistroDeTiendas } from '@/features/despacho/shared/useRegistroDeTiendas';
 import { fechaDespachoBodega, fechasDelRegistro } from '@/features/despacho/shared/fechaLocal';
@@ -275,14 +276,10 @@ function TiendaGridCard({ name, isActive, isToday, itemCount, palletCount, conte
   const t = TIENDAS[name];
   // El bulto ya NO sale por resta: así caían adentro las adquisiciones y los web/retiro. Ver
   // `contarPorClase`. Lo que falta es lo que Picking imprimió y Bodega todavía no cargó; sin
-  // Picking ni carga, la estimación del calendario (`preset`) hace de total.
+  // Picking ni carga, la estimación del calendario (`preset`) hace de total. La misma cuenta que la
+  // «Tabla del día» (`avanceDeConteos`, `esperadasConEstimacion`).
   const cargadas = { pallet: palletCount, bulto: bultoCount, contenedor: contenedorCount, chocolate: chocolateCount };
-  const faltan = {
-    pallet: Math.max(0, pickingP - palletCount), bulto: Math.max(0, pickingB - bultoCount),
-    contenedor: Math.max(0, pickingC - contenedorCount), chocolate: Math.max(0, pickingCH - chocolateCount),
-  };
-  const sinPicking = !faltan.pallet && !faltan.bulto && !faltan.contenedor && !faltan.chocolate;
-  if (sinPicking && preset && itemCount === 0) { faltan.pallet = preset.pallets; faltan.bulto = preset.bultos; }
+  const esperadas = esperadasConEstimacion({ pallet: pickingP, bulto: pickingB, contenedor: pickingC, chocolate: pickingCH }, itemCount, preset);
   const accion = onRemoveFromToday ? { tipo: 'retirar' as const, onClick: onRemoveFromToday }
     : onAddToday ? { tipo: 'agregar' as const, onClick: onAddToday } : undefined;
   return (
@@ -290,7 +287,7 @@ function TiendaGridCard({ name, isActive, isToday, itemCount, palletCount, conte
       piso={pisoOcupado({ pallet: palletCount, contenedor: contenedorCount })} tope={tope}
       estado={estado ?? estadoLista({ cargadas: itemCount, terminada: !!terminada, nuevas, faltan: faltanPicking?.total, sinPesar: sinPesarCount })}
       activa={isActive} conGuia={!!hasPdf} nuevas={nuevas} faltan={faltanPicking}
-      avance={avanceFila(cargadas, faltan)}
+      avance={avanceDeConteos(cargadas, esperadas)}
       agregados={{ adquisicion: adquisicionCount, webRetiro: webRetiroCount }}
       sinPesar={sinPesarCount ?? 0} sinPesarPorTipo={sinPesarPorTipo}
       odoo={isToday ? { done: storeDoneOps, total: storeTotalOps } : undefined}
@@ -1058,6 +1055,26 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
   });
   const tiendasBarra = all.filter(t => allTodayCods.includes(t.cod));
   const resumenHoy = resumenDia(tiendasBarra.map(estadoDe));
+  // Lo que Picking imprimió de cada tipo (menos lo que «consumió» una unificación vieja): lo que espera la
+  // baldosa. Lo usan las baldosas de «Hoy» y de «Todas» y la «Tabla del día», así las tres dicen lo mismo.
+  const pickingDe = (t: { name: string }) => {
+    const pkSlots = pickingSlotsFull[t.name] ?? [];
+    const consumed = consumedPickingSlots[t.name] || { p: 0, b: 0, c: 0, ch: 0 };
+    const n = (tipo: string) => pkSlots.filter(s => s.tipo === tipo).length;
+    return {
+      pallet: Math.max(0, n('P') - consumed.p), bulto: Math.max(0, n('B') - consumed.b),
+      contenedor: Math.max(0, n('C') - consumed.c), chocolate: Math.max(0, n('CH') - consumed.ch),
+    };
+  };
+  // La «Tabla del día» (pestaña al lado del Manual): las tiendas de hoy, en los grupos de «Hoy» y con los
+  // MISMOS números de su baldosa. Espejo de RM/Costa. Ver `tablaDelDia.ts`.
+  const filasTabla = gruposHoy(tiendasBarra, estadoDe).flatMap(g => g.tiendas).map(t => {
+    const cardItems = dispatchData[t.name] || [];
+    return filaTablaDia(t.cod, TIENDAS[t.name]?.name ?? t.name, estadoDe(t), avancePesado(
+      avanceDeConteos(contarPorClase(cardItems, i => claseNacional(i.pkg)),
+        esperadasConEstimacion(pickingDe(t), cardItems.length, presets[t.name])),
+      contarSinPesar(cardItems, i => claseNacional(i.pkg)), faltanDe(t)));
+  });
   const avanceResumen = { listas: resumenHoy.lista, total: resumenHoy.total };
   // Picking imprime algo en una tienda de hoy ya terminada: toast, aunque se esté en otra tienda.
   useAvisoNuevasTrasTerminar(
@@ -2897,8 +2914,7 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
                   <RotuloGrupo key={`g-${g.estado}`} estado={g.estado} n={g.tiendas.length} />,
                   ...g.tiendas.map(t => {
                   const cardItems = dispatchData[t.name] || [];
-                  const pkSlots   = pickingSlotsFull[t.name] ?? [];
-                  const consumed  = consumedPickingSlots[t.name] || { p: 0, b: 0, c: 0, ch: 0 };
+                  const pk        = pickingDe(t);
                   // SECO excluye congelados: "N movimientos" de la card = total/done de Odoo
                   // menos el subconteo de Abastecimiento Congelados (que vive en su propio módulo).
                   const prog = odooProgress.get(TIENDAS[t.name]?.cod ?? '');
@@ -2916,10 +2932,7 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
                       adquisicionCount={contarPorClase(cardItems, i => claseNacional(i.pkg)).adquisicion}
                       webRetiroCount={contarPorClase(cardItems, i => claseNacional(i.pkg)).webretiro}
                       juntado={juntadoDeTienda(cardItems)}
-                      pickingP={Math.max(0, pkSlots.filter(s => s.tipo === 'P').length - consumed.p)}
-                      pickingB={Math.max(0, pkSlots.filter(s => s.tipo === 'B').length - consumed.b)}
-                      pickingC={Math.max(0, pkSlots.filter(s => s.tipo === 'C').length - consumed.c)}
-                      pickingCH={Math.max(0, pkSlots.filter(s => s.tipo === 'CH').length - consumed.ch)}
+                      pickingP={pk.pallet} pickingB={pk.bulto} pickingC={pk.contenedor} pickingCH={pk.chocolate}
                       preset={presets[t.name]}
                       hasPdf={!!state.pdfData[t.name]}
                       storeStatus={prog?.status ?? 'none'}
@@ -2959,8 +2972,7 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
                 <div className="border-t border-border">
                   {others.map(t => {
                     const cardItems = dispatchData[t.name] || [];
-                    const pkSlots   = pickingSlotsFull[t.name] ?? [];
-                    const consumed  = consumedPickingSlots[t.name] || { p: 0, b: 0, c: 0, ch: 0 };
+                    const pk        = pickingDe(t);
                     return (
                       <TiendaGridCard key={t.name} name={t.name} tipoCat={tipoCatByCod[t.cod]} tope={topeByCod[t.cod]} camion={cargaCamion.get(claveTienda(t.cod))}
                         isActive={selectedTienda === t.name} isToday={false}
@@ -2973,10 +2985,7 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
                         adquisicionCount={contarPorClase(cardItems, i => claseNacional(i.pkg)).adquisicion}
                         webRetiroCount={contarPorClase(cardItems, i => claseNacional(i.pkg)).webretiro}
                         juntado={juntadoDeTienda(cardItems)}
-                        pickingP={Math.max(0, pkSlots.filter(s => s.tipo === 'P').length - consumed.p)}
-                        pickingB={Math.max(0, pkSlots.filter(s => s.tipo === 'B').length - consumed.b)}
-                        pickingC={Math.max(0, pkSlots.filter(s => s.tipo === 'C').length - consumed.c)}
-                        pickingCH={Math.max(0, pkSlots.filter(s => s.tipo === 'CH').length - consumed.ch)}
+                        pickingP={pk.pallet} pickingB={pk.bulto} pickingC={pk.contenedor} pickingCH={pk.chocolate}
                         hasPdf={!!state.pdfData[t.name]}
                         storeStatus="none"
                         storeDoneOps={0}
@@ -3167,6 +3176,7 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
         onClose={() => setShowCalManual(false)}
         title="REGIONES"
         lines={calManualLines}
+        tabla={filasTabla}
       />
 
       <UndoBar pending={undoPending} onRevert={revertirUndo} onClose={descartarUndo} />

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { X, Copy, Check, Calendar, ClipboardList, TriangleAlert } from 'lucide-react';
+import { X, Copy, Check, Calendar, ClipboardList, TriangleAlert, Table as IconoTabla } from 'lucide-react';
 import CalendarioColumnas from '@/features/control-interno/CalendarioColumnas';
 import { fetchCounts, type SesionRow } from '@/lib/despachoSesion';
 import { todayStr } from '@/features/despacho/rutas/utils/helpers';
@@ -17,6 +17,10 @@ import {
   type TiposPorTienda,
 } from './tiendasPorTipo';
 import { MAX_ALTO_CM } from './palletLimits';
+import { textoTablaDia, tiposDeLaTabla, totalesTablaDia, type FilaTablaDia } from './tablaDelDia';
+import { textoFalta } from './baldosaTienda';
+import { gruposHoy, TITULO_GRUPO } from './listaTiendas';
+import { ESTILO_UNIDAD } from './unidadVisual';
 import { supabase } from '@/lib/supabase';
 
 export { partsOf, buildManualText };
@@ -36,6 +40,68 @@ interface Props {
   onClose: () => void;
   title: string;             // ej. "METROPOLITANA / COSTA" o "REGIONES"
   lines: ManualLine[];       // lo cargado en ESTA pantalla (overlay sobre la data global)
+  /** La «Tabla del día»: las tiendas de hoy de ESTA pantalla, con los números de su baldosa. Ver `tablaDelDia.ts`. */
+  tabla: FilaTablaDia[];
+}
+
+type Pestana = 'man' | 'tabla' | 'cal';
+
+/** La clase de cada letra, para pintar la columna con el color de su tipo. */
+const CLASE_DE_LETRA = { P: 'pallet', C: 'contenedor', B: 'bulto', CH: 'chocolate' } as const;
+
+/**
+ * La «Tabla del día» (28/12/2026): una fila por tienda y, por tipo, lo pesado sobre el total y lo que falta, en
+ * los grupos de «Hoy». Es para la jefatura, que en Bodega no veía cuánto imprimió Picking ni cuánto está pesado;
+ * el texto para WhatsApp lo arma `textoTablaDia`.
+ */
+function TablaDelDia({ filas }: { filas: FilaTablaDia[] }) {
+  const tipos = tiposDeLaTabla(filas);
+  const tot = totalesTablaDia(filas);
+  const celda = (x: { pesadas: number; total: number; faltan: number } | undefined, clave: string) => x ? (
+    <td key={clave} className="px-1.5 py-1.5 align-top">
+      <span className="font-extrabold text-text">{x.pesadas}/{x.total}</span>
+      <span className={`block text-rotulo font-bold ${x.faltan ? 'text-est-aviso' : 'text-est-ok'}`}>{textoFalta(x.faltan)}</span>
+    </td>
+  ) : <td key={clave} className="px-1.5 py-1.5 align-top text-text-3">—</td>;
+  if (!filas.length) return <div className="text-[13px] bg-bg-2 rounded-[12px] p-3 text-text-2">Sin tiendas hoy.</div>;
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full border-collapse text-apoyo leading-tight tabular-nums">
+        <thead>
+          <tr className="border-b border-border">
+            <th className="px-1.5 py-1.5 text-left font-barlow-condensed text-rotulo font-bold uppercase tracking-wide text-text-2">Tienda</th>
+            {tipos.map(l => (
+              <th key={l} className={`px-1.5 py-1.5 text-left font-barlow-condensed text-rotulo font-extrabold uppercase tracking-wide ${ESTILO_UNIDAD[CLASE_DE_LETRA[l]].texto}`}>{l}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {gruposHoy(filas, f => f.estado).map(g => [
+            <tr key={`g-${g.estado}`}>
+              <th colSpan={1 + tipos.length} className="px-1.5 pt-3 pb-1 text-left font-barlow-condensed text-rotulo font-bold uppercase tracking-wide text-text-sub">
+                {TITULO_GRUPO[g.estado].titulo} · {g.tiendas.length}
+              </th>
+            </tr>,
+            ...g.tiendas.map(f => (
+              <tr key={f.cod} className="border-t border-border">
+                <td className="px-1.5 py-1.5 align-top">
+                  <span className="block font-extrabold text-text">{f.cod}</span>
+                  <span className="block text-rotulo text-text-sub">{f.nombre}</span>
+                </td>
+                {tipos.map(l => celda(f.lineas.find(x => x.letra === l), l))}
+              </tr>
+            )),
+          ])}
+        </tbody>
+        <tfoot>
+          <tr className="border-t-2 border-border bg-bg-2">
+            <td className="px-1.5 py-1.5 align-top font-extrabold text-text">Total</td>
+            {tipos.map(l => celda(tot[l], l))}
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  );
 }
 
 /**
@@ -45,9 +111,10 @@ interface Props {
  *    (despacho_sesion, igual que el Enrutador), con filtros de grupo y botón copiar.
  *    Se hace overlay de lo cargado en esta pantalla para que vaya sin lag.
  */
-export function CalManualSheet({ open, onClose, title, lines }: Props) {
-  const [tab, setTab]       = useState<'cal' | 'man'>('man'); // abre en Manual (se usa más que el calendario)
+export function CalManualSheet({ open, onClose, title, lines, tabla }: Props) {
+  const [tab, setTab]       = useState<Pestana>('man'); // abre en Manual (se usa más que el calendario)
   const [copied, setCopied] = useState(false);
+  const [tablaCopiada, setTablaCopiada] = useState(false);
   const [activeGroups, setActiveGroups] = useState<Set<ManualGrupo>>(new Set(['rm', 'costa', 'fal']));
   const [globalRows, setGlobalRows] = useState<SesionRow[]>([]);
   // Peso y alto por bulto — no están en despacho_sesion (que solo lleva conteos), así que el
@@ -151,14 +218,25 @@ export function CalManualSheet({ open, onClose, title, lines }: Props) {
     } catch { /* clipboard no disponible */ }
   };
 
-  const TabBtn = ({ id, icon, label, count }: { id: 'cal' | 'man'; icon: React.ReactNode; label: string; count?: number }) => (
+  // «Copiar tabla»: la tabla en letra fija para WhatsApp (forma B, 28/12). No toca el texto del Manual.
+  const copiarTabla = async () => {
+    const texto = textoTablaDia({ filas: tabla, titulo: title, dia: diaCorto(todayStr()), hora: horaDelReporte(new Date()) });
+    if (!texto) return;
+    try {
+      await navigator.clipboard.writeText(texto);
+      setTablaCopiada(true);
+      setTimeout(() => setTablaCopiada(false), 1500);
+    } catch { /* clipboard no disponible */ }
+  };
+
+  const TabBtn = ({ id, icon, label, count }: { id: Pestana; icon: React.ReactNode; label: string; count?: number }) => (
     <button
       onClick={() => setTab(id)}
-      className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-card border-none font-barlow-condensed text-[15px] font-bold cursor-pointer transition-colors ${
+      className={`flex-1 min-w-0 flex items-center justify-center gap-1.5 px-1 py-2.5 rounded-card border-none font-barlow-condensed text-[15px] font-bold cursor-pointer transition-colors ${
         tab === id ? 'bg-navy text-white' : 'bg-bg-2 text-text-2'
       }`}
     >
-      {icon}{label}{count !== undefined ? <span className="opacity-70"> ({count})</span> : null}
+      {icon}<span className="truncate">{label}</span>{count !== undefined ? <span className="opacity-70"> ({count})</span> : null}
     </button>
   );
 
@@ -182,6 +260,7 @@ export function CalManualSheet({ open, onClose, title, lines }: Props) {
 
         <div className="flex gap-2 mb-4 flex-shrink-0">
           <TabBtn id="man" icon={<ClipboardList size={16} />} label="Manual" count={withItems.length} />
+          <TabBtn id="tabla" icon={<IconoTabla size={16} />}  label="Tabla del día" />
           <TabBtn id="cal" icon={<Calendar size={16} />}      label="Calendario" />
         </div>
 
@@ -189,6 +268,23 @@ export function CalManualSheet({ open, onClose, title, lines }: Props) {
           // El mismo calendario general de Picking: solo lectura, vista General.
           <div className="flex-1">
             <CalendarioColumnas readOnly forceGeneral />
+          </div>
+        ) : tab === 'tabla' ? (
+          // Al lado del Manual, no en su lugar: el Manual lo pega el coordinador en WhatsApp, lo copia el
+          // Reporte del día y lo lee el Enrutador. Ver `tablaDelDia.ts`.
+          <div className="flex-1 flex flex-col">
+            <div className="flex items-center justify-between gap-2 mb-2 flex-shrink-0">
+              <span className="text-sm text-text-2">{tabla.length} tiendas · pesado / de Picking</span>
+              <button
+                onClick={copiarTabla}
+                disabled={tabla.length === 0}
+                className="flex-shrink-0 flex items-center gap-1.5 px-3 py-1.5 bg-navy text-white rounded-card border-none font-bold text-[13px] cursor-pointer disabled:opacity-40"
+              >
+                {tablaCopiada ? <Check size={15} /> : <Copy size={15} />}
+                {tablaCopiada ? 'Copiado' : 'Copiar tabla'}
+              </button>
+            </div>
+            <TablaDelDia filas={tabla} />
           </div>
         ) : (
           <div className="flex-1 flex flex-col">
