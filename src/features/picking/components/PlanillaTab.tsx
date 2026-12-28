@@ -631,26 +631,15 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
     [eligiendo, movimientos, extras]);
 
   // Copia el día a «Productividad pickers · Respaldo» (paso 6 del plan del 01/12/2026) con lo MISMO
-  // que muestra Estadísticas: sus pedidos con la persona de cada uno y las filas por persona. El
-  // registro de olas se pide fresco: el día se acaba de escribir y la caché de 5 minutos puede no
-  // tenerlo. Ver `seguimiento/respaldoProductividad.ts`.
+  // que muestra Estadísticas. Desde el 28/12/2026 se manda solo la fecha: el día lo calcula el
+  // servidor, con el registro de olas fresco y las unidades como la hoja, igual que el cierre
+  // nocturno. Ver `api/respaldo-productividad/route.ts`.
   const respaldar = useCallback(async (dia: string) => {
     setRespaldo({ estado: 'copiando' });
     try {
-      // `conPacks`: la planilla nueva (26/12/2026) lleva al lado las unidades como la hoja del bono. Un
-      // día son unos segundos más.
-      const rs = await fetch('/api/odoo', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'picking_stats_range', dateFrom: dia, dateTo: dia,
-                               detalle: true, registroFresco: true, conPacks: true }),
-      });
-      const s = await rs.json().catch(() => null) as
-        { pedidos?: unknown; porEspecialidad?: unknown; noValidadasATiempo?: unknown; total?: unknown; error?: string } | null;
-      if (!rs.ok || !s || !Array.isArray(s.pedidos)) throw new Error(s?.error ?? 'Estadísticas no respondió.');
       const rr = await fetch('/api/respaldo-productividad', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fecha: dia, pedidos: s.pedidos, porEspecialidad: s.porEspecialidad,
-                               noValidadasATiempo: s.noValidadasATiempo, total: s.total }),
+        body: JSON.stringify({ fecha: dia }),
       });
       const j = await rr.json().catch(() => null) as { ok?: boolean; error?: string; url?: string;
         escritas?: Partial<Record<PestanaRespaldo, EscritasPorPestana>> } | null;

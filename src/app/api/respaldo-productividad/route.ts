@@ -1,51 +1,70 @@
 // POST /api/respaldo-productividad — copia un día a «Productividad pickers · Respaldo».
 //
-// Lo llama la Planilla después de registrar el día en olas (y su botón «Copiar el día al respaldo»).
-// El cuerpo trae lo mismo que Estadísticas: los pedidos del día con su persona (`detalle`), las
-// filas por persona de cada especialidad, las tandas no validadas a tiempo y cuántos movimientos se
-// midieron, tal como los devuelve `picking_stats_range`. Así el respaldo dice exactamente lo que dice
-// la pantalla. Ver `seguimiento/respaldoProductividad.ts`. El cierre nocturno de los últimos 3 días
-// está en `cierre/route.ts` y arma las filas con la misma función.
+// Lo llama la Planilla después de registrar el día en olas (y su botón «Copiar el día al respaldo»). El
+// cuerpo trae solo la fecha: el día lo calcula ESTE servidor, pidiéndole a Estadísticas lo mismo que muestra
+// la pantalla (`estadisticasDelDia.ts`), igual que el cierre nocturno de los últimos 3 días (`cierre/route.ts`).
+// Las filas salen de la misma función, `armarRespaldo`. Ver `seguimiento/respaldoProductividad.ts`.
+//
+// ── LA COPIA SEGURA (28/12/2026, punto de la revisión de Estadísticas del 21/12) ───────────────
+//
+// Hasta acá la ruta aceptaba a cualquiera con sesión, escribía los números que mandaba el navegador sin
+// recalcularlos, y borraba la copia anterior del día ANTES de escribir la nueva. Ahora:
+//   - solo copia quien puede abrir Picking, que es donde está el botón;
+//   - lo que se escribe lo calcula el servidor, con la sesión de quien copia;
+//   - primero se escribe y después se borra lo viejo (`escribirRespaldo`): si algo falla, no se pierde el día;
+//   - un día sin movimientos no se copia, para no borrar lo que ya estaba.
 
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyActor } from '@/lib/apiAuth';
+import { verifyRuta } from '@/lib/apiAuth';
+import { fechaChile } from '@/lib/fechaChile';
 import { SinPermisoEnRespaldo, URL_RESPALDO, completarPlanilla, escribirRespaldo } from '@/lib/respaldoSheet';
-import type { PedidoDeEstadisticas } from '@/features/picking/picking-types';
-import type { Especialidad } from '@/features/picking/seguimiento/especialidad';
-import type { RendimientoPicker } from '@/features/picking/seguimiento/rendimiento';
-import type { TandaNoValidada } from '@/features/picking/seguimiento/noValidadasATiempo';
 import { armarRespaldo, registradoEl } from '@/features/picking/seguimiento/respaldoProductividad';
 import { ultimosPorDia } from '@/features/picking/seguimiento/planillaFormulas';
 import { leerDatosDeControl } from './datosDeControl';
+import { estadisticasDelDia } from './estadisticasDelDia';
+
+// Calcular el día (unos segundos) y escribir las pestañas.
+export const maxDuration = 60;
 
 export async function POST(request: NextRequest) {
-  const actor = await verifyActor(request);
-  if (!actor) return NextResponse.json({ ok: false, error: 'No autorizado' }, { status: 401 });
+  if (!await verifyRuta(request, '/picking')) {
+    return NextResponse.json({ ok: false, error: 'Para copiar el día al respaldo hay que poder abrir Picking.' },
+                             { status: 403 });
+  }
 
-  const body = await request.json().catch(() => null) as {
-    fecha?: unknown; pedidos?: unknown; porEspecialidad?: unknown; noValidadasATiempo?: unknown; total?: unknown;
-  } | null;
+  const body = await request.json().catch(() => null) as { fecha?: unknown } | null;
   const fecha = typeof body?.fecha === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.fecha) ? body.fecha : null;
   if (!fecha) return NextResponse.json({ ok: false, error: 'Fecha inválida' }, { status: 400 });
-  if (!Array.isArray(body?.pedidos) || typeof body?.porEspecialidad !== 'object' || body.porEspecialidad === null) {
-    return NextResponse.json({ ok: false, error: 'Faltan los datos de Estadísticas' }, { status: 400 });
+  if (fecha > fechaChile()) {
+    return NextResponse.json({ ok: false, error: 'Ese día todavía no llega: no hay nada que copiar.' }, { status: 400 });
+  }
+
+  // La sesión de quien copia, reenviada a Estadísticas como en `picking-store-progress`.
+  const cookie = request.headers.get('cookie');
+  const authorization = request.headers.get('authorization');
+  const dia = await estadisticasDelDia(new URL(request.url).origin, fecha, {
+    ...(cookie ? { cookie } : {}),
+    ...(authorization ? { authorization } : {}),
+  });
+  if ('error' in dia) {
+    return NextResponse.json({ ok: false, error: `No se pudo calcular el día en Estadísticas: ${dia.error}. No se escribió nada.` },
+                             { status: 502 });
+  }
+  if (dia.pedidos.length === 0) {
+    return NextResponse.json({ ok: false,
+      error: 'Estadísticas no tiene movimientos de ese día: no se copió nada, para no borrar lo que ya estaba.' },
+      { status: 409 });
   }
 
   const cuando = registradoEl(new Date());
   const control = await leerDatosDeControl();
-  const pedidos = body.pedidos as PedidoDeEstadisticas[];
-  const filas = armarRespaldo(fecha, {
-    pedidos,
-    porEspecialidad: body.porEspecialidad as Partial<Record<Especialidad, RendimientoPicker[]>>,
-    noValidadasATiempo: Array.isArray(body.noValidadasATiempo) ? body.noValidadasATiempo as TandaNoValidada[] : [],
-    total: typeof body.total === 'number' ? body.total : null,
-  }, cuando, { ...control, cierre: false });
+  const filas = armarRespaldo(fecha, dia, cuando, { ...control, cierre: false });
 
   try {
     const escritas = await escribirRespaldo(fecha, filas);
     // Las pestañas de fórmulas y, si el día es especial, su último validado. Va aparte: si falla, el
     // día ya quedó copiado y la respuesta lo dice.
-    const planilla = await completarPlanilla(ultimosPorDia([[fecha, pedidos]])).catch((e: unknown) => {
+    const planilla = await completarPlanilla(ultimosPorDia([[fecha, dia.pedidos]])).catch((e: unknown) => {
       console.error('[respaldo-productividad] pestañas de fórmulas', e);
       return { error: e instanceof Error ? e.message : 'No se pudieron completar las pestañas de fórmulas' };
     });
