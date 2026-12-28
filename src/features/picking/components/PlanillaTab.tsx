@@ -70,9 +70,9 @@ import { auditaronEnElDia, celdasDeLaCuenta, conAuditoresCorregidos, type Correc
   from '../planilla/correccionAuditor';
 import { PRIMER_DIA_DEL_BOTON } from '../planilla/registroAuditoria';
 import { resolvedorDeDuenos, seccionDeLado, type CambioDueno } from '../ajustes/duenosPorSeccion';
-import { alertasDePicking, type SinTanda } from '../planilla/alertasDePicking';
-import { aplicarAusencias, ausenciaDeFila, motivosParaElegir, type AlertasConAusencias, type Ausencia } from '../planilla/ausencias';
-import { BotonNoVuelve, FueraDelAvisoHoy, MenuAusencia, NombreQueSeMarca } from './AusenciasDelAviso';
+import { alertasDePicking, type AlertasDePicking, type SinTanda } from '../planilla/alertasDePicking';
+import { aplicarQuitados, claveQuitados, clavesViejas, devolver, leerQuitados, quitar, type Quitado } from '../planilla/quitarDelAviso';
+import { BotonQuitar, QuitadosDelAviso } from './QuitarDelAviso';
 import { NOMBRE_ESPECIALIDAD, type Especialidad } from '../seguimiento/especialidad';
 import { fmtHoraChile } from '@/lib/fechaChile';
 
@@ -421,62 +421,28 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
     return persona.toLowerCase() !== cuenta.toLowerCase() ? `${persona} (${cuenta})` : cuenta;
   }, [personaEnAlerta]);
 
-  // ── Quién no vuelve hoy (28/12/2026) ──────────────────────────────────────────────────────
+  // ── Quitar del aviso «sin tanda» (28/12/2026) ─────────────────────────────────────────────
   //
-  // Se marca desde el aviso «sin tanda»: «No vuelve hoy» o «Vuelve a las…», con un motivo. La marca apaga el aviso
-  // de esa cuenta mientras no valide nada nuevo. Se guarda en la base (`/api/planilla-ausencias`) para que todos los
-  // equipos vean lo mismo. Si no llega, el aviso sale como siempre. Ver `planilla/ausencias.ts`.
-  const [ausencias, setAusencias] = useState<Ausencia[]>([]);
-  const [motivosUsados, setMotivosUsados] = useState<string[]>([]);
-  const [marcando, setMarcando] = useState<string | null>(null);
-  const cargarAusencias = useCallback(async () => {
-    if (!esHoy) { setAusencias([]); return; }
-    try {
-      const r = await fetch(`/api/planilla-ausencias?fecha=${fecha}`);
-      const j = await r.json().catch(() => null);
-      if (!r.ok || !j?.ok) return;
-      setAusencias((j.ausencias ?? []).map(ausenciaDeFila).filter((a: Ausencia | null): a is Ausencia => a !== null));
-      setMotivosUsados(Array.isArray(j.motivos) ? j.motivos.map(String) : []);
-    } catch { /* sin red: el aviso sale como siempre */ }
-  }, [esHoy, fecha]);
+  // Una × al lado del nombre lo saca del aviso en ESTE equipo hasta que valide algo nuevo; al día siguiente se parte
+  // de cero. Sin Supabase ni motivo: el coordinador eligió lo más simple, que el aviso no incomode. Se guarda en el
+  // navegador; si no se puede, dura mientras la pantalla siga abierta. Ver `planilla/quitarDelAviso.ts`.
+  //
+  // Va con `hoy` y no con `fecha`: el aviso es solo de hoy, y limpiar «los otros días» mirando un día pasado
+  // borraría lo de hoy.
+  const [quitados, setQuitados] = useState<Quitado[]>([]);
   useEffect(() => {
-    void cargarAusencias();
-    const id = setInterval(() => { if (document.visibilityState !== 'hidden') void cargarAusencias(); }, AUTO_REFRESH_MS);
-    return () => clearInterval(id);
-  }, [cargarAusencias]);
-  const conAusencias = useMemo(
-    () => (alertas && ahora ? aplicarAusencias(alertas, ausencias, ahora.getTime()) : null),
-    [alertas, ausencias, ahora]);
-  const guardarAusencia = useCallback(async (s: SinTanda, vuelveA: number | null, motivo: string): Promise<string | null> => {
     try {
-      const r = await fetch('/api/planilla-ausencias', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fecha, cuenta: s.cuenta, persona: personaEnAlerta(s.cuenta, s.especialidad), vuelveA, motivo, desde: s.validadaEn }),
-      });
-      const j = await r.json().catch(() => null);
-      if (!r.ok || !j?.ok) return j?.error ?? 'No se pudo guardar. Vuelve a intentarlo.';
-    } catch { return 'No se pudo guardar: sin conexión.'; }
-    setMarcando(null);
-    await cargarAusencias();
-    return null;
-  }, [fecha, personaEnAlerta, cargarAusencias]);
-  const volverAAvisar = useCallback(async (id: number) => {
-    try {
-      await fetch('/api/planilla-ausencias', {
-        method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }),
-      });
-    } catch { /* se reintenta con la próxima carga */ }
-    await cargarAusencias();
-  }, [cargarAusencias]);
-  const alternarMarca = useCallback((cuenta: string) => setMarcando(m => (m === cuenta ? null : cuenta)), []);
-  const sMarcando = marcando ? conAusencias?.alertas.sinTanda.find(x => x.cuenta === marcando) ?? null : null;
-  const menuAusencia = sMarcando && ahora ? (
-    <MenuAusencia key={sMarcando.cuenta} s={sMarcando} persona={personaEnAlerta(sMarcando.cuenta, sMarcando.especialidad)}
-                  area={`${sMarcando.cuenta} · ${NOMBRE_ESPECIALIDAD[sMarcando.especialidad]}`} ahora={ahora}
-                  motivos={motivosParaElegir(motivosUsados)}
-                  onGuardar={(vuelveA, motivo) => guardarAusencia(sMarcando, vuelveA, motivo)}
-                  onCancelar={() => setMarcando(null)} />
-  ) : null;
+      setQuitados(leerQuitados(localStorage.getItem(claveQuitados(hoy))));
+      for (const k of clavesViejas(Object.keys(localStorage), hoy)) localStorage.removeItem(k);
+    } catch { setQuitados([]); }
+  }, [hoy]);
+  const guardarQuitados = useCallback((lista: Quitado[]) => {
+    setQuitados(lista);
+    try { localStorage.setItem(claveQuitados(hoy), JSON.stringify(lista)); } catch { /* sin almacenamiento: dura la sesión */ }
+  }, [hoy]);
+  const conQuitados = useMemo(() => (alertas ? aplicarQuitados(alertas, quitados) : null), [alertas, quitados]);
+  const quitarDelAviso = useCallback((s: SinTanda) => guardarQuitados(quitar(quitados, s)), [quitados, guardarQuitados]);
+  const volverAAvisar = useCallback((cuenta: string) => guardarQuitados(devolver(quitados, cuenta)), [quitados, guardarQuitados]);
 
   // Lo de Odoo con las correcciones de la Planilla, todavía sin el nombre de Picking.
   const movimientosBase: MovimientoPlanilla[] = useMemo(() => {
@@ -1122,16 +1088,14 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
             style={{ ...BTN_SEC, borderColor: '#8A4A06', color: '#8A4A06' }}>Volver a hoy</button>
         </div>
       )}
-      {conAusencias && (telefono
-        ? <AlertasPlegadas alertas={conAusencias.alertas} quien={quienEnAlerta} abiertas={alertasAbiertas}
-                           onAlternar={() => setAlertasAbiertas(v => !v)}
-                           marcando={marcando} onMarcar={alternarMarca} menu={menuAusencia} />
-        : <AlertasDeTandas alertas={conAusencias.alertas} quien={quienEnAlerta}
-                           marcando={marcando} onMarcar={alternarMarca} menu={menuAusencia} />)}
-      {conAusencias && (
-        // Fuera de la franja: si todos salieron del aviso, la franja se va y esta línea queda.
-        <FueraDelAvisoHoy fuera={conAusencias.fuera} quien={s => quienEnAlerta(s.cuenta, s.especialidad)}
-                          onVolver={id => void volverAAvisar(id)} telefono={telefono} />
+      {conQuitados && (telefono
+        ? <AlertasPlegadas alertas={conQuitados.alertas} quien={quienEnAlerta} abiertas={alertasAbiertas}
+                           onAlternar={() => setAlertasAbiertas(v => !v)} onQuitar={quitarDelAviso} />
+        : <AlertasDeTandas alertas={conQuitados.alertas} quien={quienEnAlerta} onQuitar={quitarDelAviso} />)}
+      {conQuitados && (
+        // Fuera de la franja: si se quitaron todos, la franja se va y esta línea queda, con «Volver a avisar».
+        <QuitadosDelAviso fuera={conQuitados.fuera} quien={s => quienEnAlerta(s.cuenta, s.especialidad)}
+                          onVolver={volverAAvisar} telefono={telefono} />
       )}
       <BarraAvance a={avance} onReporte={() => setVerReporte(true)} />
       <BarraEstados porEstado={porEstado} estados={estados} onAlternar={alternarEstado} auditorias={deAuditorias} />
@@ -1387,14 +1351,11 @@ const FRANJA_ROJA = {
  * hueco que puede ser la colación lleva «¿colación?» en gris, para no leerlo como tiempo perdido.
  * Ver `planilla/alertasDePicking.ts`.
  */
-function AlertasDeTandas({ alertas, quien, marcando = null, onMarcar, menu }: {
-  alertas: AlertasConAusencias;
+function AlertasDeTandas({ alertas, quien, onQuitar }: {
+  alertas: AlertasDePicking;
   quien: (cuenta: string, esp: Especialidad) => string;
-  /** La cuenta con el menú «¿Por qué no tiene tanda?» abierto (28/12/2026). Ver `AusenciasDelAviso.tsx`. */
-  marcando?: string | null;
-  onMarcar?: (cuenta: string) => void;
-  /** El menú abierto, debajo de la franja. */
-  menu?: React.ReactNode;
+  /** La × de cada nombre «sin tanda»: lo quita del aviso en este equipo (28/12/2026). Ver `QuitarDelAviso.tsx`. */
+  onQuitar?: (s: SinTanda) => void;
 }) {
   const { tandasLargas, sinTanda } = alertas;
   const resto = (n: number) => n > ALERTAS_A_LA_VISTA ? <span>y {n - ALERTAS_A_LA_VISTA} más</span> : null;
@@ -1420,23 +1381,19 @@ function AlertasDeTandas({ alertas, quien, marcando = null, onMarcar, menu }: {
           <b style={{ color: '#A3271A' }}>Sin tanda hace más de 15 min</b>
           {sinTanda.slice(0, ALERTAS_A_LA_VISTA).map(s => (
             <span key={s.cuenta}>
-              {onMarcar
-                ? <NombreQueSeMarca texto={quien(s.cuenta, s.especialidad)} abierto={marcando === s.cuenta} onClick={() => onMarcar(s.cuenta)} />
-                : <b>{quien(s.cuenta, s.especialidad)}</b>} hace {formatearDuracion(s.minutos)}
-              {s.volviaA !== undefined && <> · volvía a las {fmtHoraChile(s.volviaA)}</>}
+              <b>{quien(s.cuenta, s.especialidad)}</b> hace {formatearDuracion(s.minutos)}
               {s.colacion
                 ? <span style={{ marginLeft: 6, padding: '0 7px', borderRadius: 999, background: '#E2E8F0',
                                  color: '#475569', fontWeight: 600, fontSize: 12, whiteSpace: 'nowrap' }}>
                     ¿colación? desde las {fmtHoraChile(s.validadaEn)}
                   </span>
                 : <> (última: {s.ultimaTienda || '—'}, validada a las {fmtHoraChile(s.validadaEn)})</>}
-              {onMarcar && <BotonNoVuelve persona={quien(s.cuenta, s.especialidad)} abierto={marcando === s.cuenta} onClick={() => onMarcar(s.cuenta)} />}
+              {onQuitar && <BotonQuitar persona={quien(s.cuenta, s.especialidad)} onClick={() => onQuitar(s)} />}
             </span>
           ))}
           {resto(sinTanda.length)}
         </div>
       )}
-      {sinTanda.length > 0 && menu}
     </>
   );
 }
@@ -1949,14 +1906,12 @@ const PILDORA_TARJETA = {
 } as const;
 
 /** En el teléfono, las dos alertas en una franja roja que se abre al tocarla (maqueta del 27/12/2026). */
-function AlertasPlegadas({ alertas, quien, abiertas, onAlternar, marcando, onMarcar, menu }: {
-  alertas: AlertasConAusencias;
+function AlertasPlegadas({ alertas, quien, abiertas, onAlternar, onQuitar }: {
+  alertas: AlertasDePicking;
   quien: (cuenta: string, esp: Especialidad) => string;
   abiertas: boolean;
   onAlternar: () => void;
-  marcando?: string | null;
-  onMarcar?: (cuenta: string) => void;
-  menu?: React.ReactNode;
+  onQuitar?: (s: SinTanda) => void;
 }) {
   const resumen = resumenDeAlertas(alertas);
   if (!resumen) return null;
@@ -1972,7 +1927,7 @@ function AlertasPlegadas({ alertas, quien, abiertas, onAlternar, marcando, onMar
           {abiertas ? 'Ocultar' : 'Ver'}
         </span>
       </button>
-      {abiertas && <div style={{ marginTop: 8 }}><AlertasDeTandas alertas={alertas} quien={quien} marcando={marcando} onMarcar={onMarcar} menu={menu} /></div>}
+      {abiertas && <div style={{ marginTop: 8 }}><AlertasDeTandas alertas={alertas} quien={quien} onQuitar={onQuitar} /></div>}
     </div>
   );
 }
