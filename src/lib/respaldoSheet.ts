@@ -35,7 +35,8 @@ import {
   encabezadosAlDia, tramosAReemplazar, type FilaRespaldo, type PestanaRespaldo,
 } from '@/features/picking/seguimiento/respaldoProductividad';
 import {
-  PESTANAS_DE_FORMULAS, cambiosDiasEspeciales, contenidoBono, contenidoDiasHabiles, contenidoLeeme, contenidoTodo,
+  FILAS_DE_PERSONAS, PESTANAS_DE_FORMULAS, PRIMERA_FILA_BONO, cambiosDiasEspeciales, contenidoBono, contenidoDiasHabiles,
+  contenidoLeeme, contenidoTodo, personasParaAgregar,
   paraLocale, type Contenido, type PestanaDeFormulas,
 } from '@/features/picking/seguimiento/planillaFormulas';
 
@@ -248,6 +249,9 @@ export interface PlanillaCompletada {
   creadas: PestanaDeFormulas[];
   /** Cuántos días especiales recibieron su último validado (y su salida, si era de la app). */
   especiales: number;
+  /** Cuántas personas nuevas se agregaron a la columna P de «Bono», y cuántas no cupieron. */
+  personasAgregadas: number;
+  personasSinLugar: number;
 }
 
 /**
@@ -259,6 +263,8 @@ export interface PlanillaCompletada {
  *    y la app la vuelve a crear en la copia siguiente.
  * 2. En los días especiales de los que hay dato escribe el último validado y, si la hora de salida es
  *    de la app, la salida: el último validado más 45 minutos. Ver `cambiosDiasEspeciales`.
+ * 3. Agrega al final de la columna P de «Bono» las personas de la columna A que todavía no están, para que la
+ *    jefatura solo marque «Indefinido» y «Termina mes». Nunca borra ni reordena. Ver `personasParaAgregar`.
  *
  * Va DESPUÉS de `escribirRespaldo`: «Todo» apunta a las columnas que esa pasada deja en «Resumen
  * diario» («Clave», «Unidades hoja»…).
@@ -307,6 +313,13 @@ export async function completarPlanilla(ultimosPorDia: ReadonlyMap<string, strin
             cell: { userEnteredFormat: { textFormat: { bold: true } } },
             fields: 'userEnteredFormat.textFormat.bold',
           } })),
+          ...(c.validaciones ?? []).map(v => ({ setDataValidation: {
+            range: { sheetId, startRowIndex: v.filaDesde, endRowIndex: v.filaHasta, startColumnIndex: v.colDesde, endColumnIndex: v.colHasta },
+            rule: {
+              condition: { type: 'ONE_OF_LIST', values: v.valores.map(x => ({ userEnteredValue: x })) },
+              strict: true, showCustomUi: true, inputMessage: v.ayuda,
+            },
+          } })),
         ];
         if (formato.length > 0) {
           await sheets.spreadsheets.batchUpdate({ spreadsheetId: RESPALDO_ID, requestBody: { requests: formato } });
@@ -335,7 +348,20 @@ export async function completarPlanilla(ultimosPorDia: ReadonlyMap<string, strin
       }
       especiales = cambios.length;
     }
-    return { creadas: [...faltan], especiales };
+
+    // 3. Las personas nuevas de «Bono», al final de la P.
+    const ultima = PRIMERA_FILA_BONO + FILAS_DE_PERSONAS - 1;
+    const [enA, enP] = await Promise.all(['A', 'P'].map(col => sheets.spreadsheets.values.get({
+      spreadsheetId: RESPALDO_ID, range: rango('Bono', `${col}${PRIMERA_FILA_BONO}:${col}${ultima}`), valueRenderOption: 'FORMATTED_VALUE',
+    })));
+    const plan = personasParaAgregar((enA.data.values ?? []).map(f => f[0]), (enP.data.values ?? []).map(f => f[0]), ultima);
+    if (plan.nombres.length > 0) {
+      await sheets.spreadsheets.values.update({
+        spreadsheetId: RESPALDO_ID, range: rango('Bono', `P${plan.desdeFila}:P${plan.desdeFila + plan.nombres.length - 1}`),
+        valueInputOption: 'RAW', requestBody: { values: plan.nombres.map(n => [n]) },
+      });
+    }
+    return { creadas: [...faltan], especiales, personasAgregadas: plan.nombres.length, personasSinLugar: plan.sinLugar };
   } catch (e) {
     const codigo = (e as { code?: number; status?: number })?.code ?? (e as { status?: number })?.status;
     if (codigo === 403) throw new SinPermisoEnRespaldo(correoDeServicio());

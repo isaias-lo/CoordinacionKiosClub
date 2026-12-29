@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   DIAS_ESPECIALES, FERIADOS_CHILE, FILAS_DE_PERSONAS, LEEME, PRIMERA_FILA_TODO, cambiosDiasEspeciales, columnaDe,
-  contenidoBono, contenidoDiasHabiles, contenidoLeeme, contenidoTodo, diaDeLaSemana, formulasDeDia, horaChileDeOdoo,
+  contenidoBono, personasParaAgregar, PRIMERA_FILA_BONO, contenidoDiasHabiles, contenidoLeeme, contenidoTodo, diaDeLaSemana, formulasDeDia, horaChileDeOdoo,
   isoDeCelda, letra, paraLocale, sumarMinutos, ultimoValidado, ultimosPorDia,
 } from '../planillaFormulas';
 
@@ -240,5 +240,55 @@ describe('los días especiales: último validado + 45 minutos', () => {
       ['25/12/2026', 'viernes', 'Sí', '', 'Navidad', '', ''],
       ['31/12/2026', 'jueves', '', 'Sí', 'Fin de año', '', ''],
     ], ultimos)).toEqual([]);
+  });
+});
+
+// Los nombres son los de «Bono» del respaldo el 29/12/2026 (46 personas, A14:A59). César Salazar aparece en «Resumen
+// diario» desde el 17/12.
+describe('personasParaAgregar: los nombres nuevos llegan solos a la columna P de «Bono»', () => {
+  const A = ['Ariana Nikol Velazco', 'Bryan Montecinos', 'Camilo Sanchez', 'Carlos Mañan'];
+
+  it('con la P vacía, van todos los de A, en su orden, desde la primera fila de personas', () => {
+    expect(personasParaAgregar(A, [])).toEqual({ nombres: A, desdeFila: PRIMERA_FILA_BONO, sinLugar: 0 });
+    expect(PRIMERA_FILA_BONO).toBe(14);
+  });
+
+  it('solo agrega a quien falta, después de la última P con algo, sin repetir a los que ya están', () => {
+    const r = personasParaAgregar([...A, 'César Salazar'], ['Ariana Nikol Velazco', 'Bryan Montecinos', 'Camilo Sanchez', 'Carlos Mañan']);
+    expect(r).toEqual({ nombres: ['César Salazar'], desdeFila: 18, sinLugar: 0 });
+  });
+
+  it('no distingue mayúsculas, como el VLOOKUP de las columnas C y D', () => {
+    expect(personasParaAgregar(['bryan montecinos'], ['Bryan Montecinos']).nombres).toEqual([]);
+  });
+
+  it('un espacio de más sí cuenta, igual que en el VLOOKUP: ese nombre no calzaría', () => {
+    expect(personasParaAgregar(['Bryan Montecinos'], ['Bryan Montecinos ']).nombres).toEqual(['Bryan Montecinos']);
+  });
+
+  it('no rellena un hueco que alguien dejó en la P: escribe después de la última fila usada', () => {
+    const r = personasParaAgregar([...A, 'César Salazar'], ['Ariana Nikol Velazco', '', 'Camilo Sanchez', 'Carlos Mañan', '']);
+    expect(r).toEqual({ nombres: ['Bryan Montecinos', 'César Salazar'], desdeFila: 18, sinLugar: 0 });
+  });
+
+  it('ignora las celdas vacías y los repetidos de A', () => {
+    expect(personasParaAgregar(['', 'Carlos Mañan', 'Carlos Mañan', undefined, null], []).nombres).toEqual(['Carlos Mañan']);
+  });
+
+  it('lo que pasa de la última fila no se escribe y se informa', () => {
+    const r = personasParaAgregar(A, ['Uno', 'Dos'], 17);
+    expect(r).toEqual({ nombres: ['Ariana Nikol Velazco', 'Bryan Montecinos'], desdeFila: 16, sinLugar: 2 });
+  });
+});
+
+describe('Bono: «Indefinido» y «Termina mes» con lista Sí / No', () => {
+  it('al crear la pestaña, Q y R de todas las filas de personas solo aceptan «Sí» o «No»', () => {
+    expect(contenidoBono().validaciones).toEqual([{ filaDesde: 13, filaHasta: 113, colDesde: 16, colHasta: 18,
+      valores: ['Sí', 'No'], ayuda: 'Elige Sí o No. Solo cuenta «Sí» con tilde.' }]);
+  });
+
+  it('las fórmulas comparan con «Sí» con tilde, el mismo valor de la lista', () => {
+    const fila = contenidoBono().valores[PRIMERA_FILA_BONO - 1].map(String);
+    expect(fila.some(f => f.includes('C14="Sí"') && f.includes('D14="Sí"'))).toBe(true);
   });
 });

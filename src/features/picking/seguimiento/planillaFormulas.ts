@@ -38,6 +38,8 @@ export interface Contenido {
   negrita?: number[];
   /** Filas fijas arriba. */
   fijas?: number;
+  /** Listas desplegables: filas y columnas `[desde, hasta)`, todo desde 0. Solo se puede elegir un valor de la lista. */
+  validaciones?: Array<{ filaDesde: number; filaHasta: number; colDesde: number; colHasta: number; valores: string[]; ayuda: string }>;
 }
 
 /** 0 → A, 25 → Z, 26 → AA. */
@@ -204,7 +206,7 @@ export function contenidoDiasHabiles(): Contenido {
 
 /** La fila del encabezado de la tabla del bono (desde 1) y la primera persona. */
 export const FILA_ENCABEZADO_BONO = 13;
-const PRIMERA_FILA_BONO = FILA_ENCABEZADO_BONO + 1;
+export const PRIMERA_FILA_BONO = FILA_ENCABEZADO_BONO + 1;
 
 export function contenidoBono(): Contenido {
   const ultima = PRIMERA_FILA_BONO + FILAS_DE_PERSONAS - 1;
@@ -258,7 +260,45 @@ export function contenidoBono(): Contenido {
         + `MIN(IF(B${n}="Congelados- Chocolate";E${n};K${n})*$B$2;$B$3));0)`),
     ]);
   }
-  return { valores, negrita: [FILA_ENCABEZADO_BONO - 1], fijas: FILA_ENCABEZADO_BONO };
+  return {
+    valores, negrita: [FILA_ENCABEZADO_BONO - 1], fijas: FILA_ENCABEZADO_BONO,
+    // «Indefinido» y «Termina mes» (Q y R): solo «Sí» o «No». Las fórmulas comparan con «Sí» con tilde, y la hoja
+    // de Mario usa «Si» sin tilde: escrito así, esa persona quedaba sin bono y sin ningún aviso (29/12/2026).
+    validaciones: [{ filaDesde: PRIMERA_FILA_BONO - 1, filaHasta: ultima, colDesde: 16, colHasta: 18,
+      valores: ['Sí', 'No'], ayuda: 'Elige Sí o No. Solo cuenta «Sí» con tilde.' }],
+  };
+}
+
+// ── Las personas de «Bono» en la columna P (29/12/2026) ────────────────────────────────────────
+//
+// A la derecha de «Bono» la jefatura marca, por nombre, quién es indefinido y quién termina el mes (P, Q, R y S).
+// La columna A se llena sola (es una fórmula sobre «Todo»), pero la P no puede ser fórmula: si la lista cambiara de
+// orden, los «Sí» de Q y R quedarían al lado de otra persona. Pedido del coordinador el 29/12/2026: que al copiar al
+// respaldo las personas nuevas lleguen solas a la P, y él solo marque Q y R.
+
+/**
+ * Las personas de la columna A que todavía no están en la P, en el orden de A, y la fila (desde 1) donde escribirlas:
+ * después de la última P con algo. Nunca borra, reordena ni rellena huecos: así lo marcado en Q, R y S sigue pegado a
+ * su nombre. Se compara sin distinguir mayúsculas y con los espacios tal cual, como el VLOOKUP de las columnas C y D.
+ * Lo que no cabe antes de `ultimaFila` sale en `sinLugar`.
+ */
+export function personasParaAgregar(
+  enA: readonly unknown[], enP: readonly unknown[], ultimaFila = PRIMERA_FILA_BONO + FILAS_DE_PERSONAS - 1,
+): { nombres: string[]; desdeFila: number; sinLugar: number } {
+  const texto = (v: unknown) => (typeof v === 'string' ? v : v === null || v === undefined ? '' : String(v));
+  const clave = (s: string) => s.toLocaleLowerCase('es');
+  const yaEstan = new Set(enP.map(texto).filter(s => s.trim() !== '').map(clave));
+  const nuevos: string[] = [];
+  for (const s of enA.map(texto)) {
+    if (s.trim() === '' || yaEstan.has(clave(s))) continue;
+    yaEstan.add(clave(s));
+    nuevos.push(s);
+  }
+  let ultimaUsada = -1;
+  enP.forEach((v, i) => { if (texto(v).trim() !== '') ultimaUsada = i; });
+  const desdeFila = PRIMERA_FILA_BONO + ultimaUsada + 1;
+  const lugar = Math.max(0, ultimaFila - desdeFila + 1);
+  return { nombres: nuevos.slice(0, lugar), desdeFila, sinLugar: Math.max(0, nuevos.length - lugar) };
 }
 
 // ── «Léeme» ───────────────────────────────────────────────────────────────────────────────────
@@ -282,7 +322,7 @@ export const LEEME: ReadonlyArray<readonly [string, string, string]> = [
   ['Feriados', 'Cargados con la ley para 2026 y 2027. Algunos cambian de fecha cada año: confirmar con la lista oficial cada diciembre y agregar los que falten.', 'Ley de feriados de Chile.'],
   ['La fórmula', 'Meta = 6,5 × días hábiles · Cumplimiento = MIN(horas ÷ meta ; 1) · Factor horas = 0,4 + 0,6 × cumplimiento · Puntos = unidades hoja × factor ritmo × factor horas.', 'Las columnas J a N de la hoja de Mario, con la meta en vez de D1.'],
   ['Congelados- Chocolate', 'Se paga por unidades × $2, sin factores: la meta de horas no le cambia nada.', 'Hoja de Mario, su propio bloque.'],
-  ['Personas del bono', 'A la derecha de «Bono», la jefatura escribe quién es indefinido, quién termina el mes y, si hace falta, el bloque. Sin bloque escrito, va al de más horas.', 'La jefatura, como en la hoja de Mario.'],
+  ['Personas del bono', 'A la derecha de «Bono», en P, la app agrega sola a cada persona nueva; la jefatura marca en Q (indefinido) y R (termina el mes) «Sí» o «No» de la lista: solo cuenta «Sí» con tilde. En S, el bloque solo si hace falta; sin bloque escrito, va al de más horas. Si a alguien se le vence el contrato no se borra: se marca «No» en «Termina mes».', 'La jefatura, como en la hoja de Mario.'],
   ['Control', 'Un día por fila: lo copiado, cuánto de lo atribuido es seguro y lo dudoso. «Revisar» si hubo movimientos puestos al dueño de la cuenta, una cuenta con dos personas o alguien sin fila en la hoja del bono.', 'La app, cada vez que copia.'],
   ['Cierre nocturno', 'Cada noche, cerca de las 23:15, la app vuelve a copiar hoy y los dos días anteriores: lo que se valida tarde entra igual.', 'La app.'],
 ];
