@@ -409,6 +409,34 @@ export async function vistaDelCierre(hoy: string): Promise<VistaDelCierre> {
   return { ...r, mes: desde ? nombreDelMes(desde) : '', desde, hasta, sacar: filasDeLaP(ps.data.values ?? []).sacar };
 }
 
+/**
+ * Lo que las pestañas «Como la hoja del bono» y «Revisión» de Estadísticas leen del respaldo (30/12/2026), crudo:
+ * las fechas como número de serie. Solo lee. Lo entiende `seguimiento/hojaDelBono.ts`.
+ */
+export interface HojaDelBonoCruda {
+  periodo: unknown[];
+  marcas: unknown[][];
+  dias: unknown[][];
+  control: unknown[][];
+  resumen: unknown[][];
+}
+
+export async function leerHojaDelBono(): Promise<HojaDelBonoCruda> {
+  const r = await cliente().spreadsheets.values.batchGet({
+    spreadsheetId: RESPALDO_ID,
+    valueRenderOption: 'UNFORMATTED_VALUE',
+    ranges: [
+      rango('Bono', 'A1:D1'),
+      rango('Bono', `P${PRIMERA_FILA_BONO}:S${ULTIMA_FILA_BONO}`),
+      rango('Días hábiles', 'A2:J400'),
+      rango('Control', 'A1:L5000'),
+      rango('Resumen diario', 'A1:Q40000'),
+    ],
+  });
+  const v = (i: number) => (r.data.valueRanges?.[i]?.values ?? []) as unknown[][];
+  return { periodo: v(0)[0] ?? [], marcas: v(1), dias: v(2), control: v(3), resumen: v(4) };
+}
+
 export interface MesCerrado { pestana: string; filas: number; sacados: string[]; url: string }
 
 /**

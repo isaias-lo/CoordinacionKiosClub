@@ -14,6 +14,8 @@ import { horaDeAsignacion } from '@/features/picking/planilla/horasPlanilla';
 import { fechaParaOrigen } from '@/features/picking/planilla/auditores';
 import type { SeccionPlanilla } from '@/features/picking/planilla/armarPlanilla';
 import { esDeCongelados } from '@/features/picking/planilla/congeladosDelDia';
+import { packsParaRevisar, usoDePacksSinReconocer, type PackSinReconocer, type UsoDelPack }
+  from '@/features/picking/seguimiento/packsSinReconocer';
 import { pideSeccionPorProductos, seccionPorProductos } from '@/features/picking/planilla/columnaExtra';
 import { correccionPara, indiceCorrecciones, type CorreccionAuditor } from '@/features/picking/planilla/correccionAuditor';
 import { paraResumen, resumenDeAuditorias } from '@/features/picking/seguimiento/resumenAuditoria';
@@ -28,7 +30,7 @@ import { agruparPorDia, movimientosDelAviso, type FilaOdooAviso } from '@/featur
 import { ESPECIALIDADES, especialidadDeOrigin, fueraDeEstadisticas } from '@/features/picking/seguimiento/especialidad';
 import { unidadesPorMovimiento, unidadesSonDudosas, type GrupoMoveLine } from '@/features/picking/seguimiento/unidadesDeOdoo';
 import {
-  packsDeListas, tablaDePacks, unidadesComoLaHoja,
+  packsDeListas, tablaDePacks, tipoDePack, unidadesComoLaHoja,
   type ComponenteDeOdoo, type LineaMovida, type ListaDeOdoo, type PackDeProducto, type UnidadesDeMovimiento,
 } from '@/features/picking/seguimiento/unidadesComoLaHoja';
 import { agruparAperturas, esApertura, esAuditoria, type MovimientoApertura } from '@/features/despacho/shared/aperturaOdoo';
@@ -402,6 +404,46 @@ async function _leerPacksDeOdoo(): Promise<PackDeProducto[]> {
 // «-v2» (29/12/2026): cada pack trae ahora las plantillas para seguir los packs hechos de packs; con
 // la clave vieja, la caché serviría hasta seis horas packs sin ellas. Son unos 270 KB más.
 const packsCacheados = unstable_cache(_leerPacksDeOdoo, ['odoo-packs-lista-materiales-v2'], { revalidate: 21_600 });
+
+/**
+ * [ESTADÍSTICAS › Revisión] Los packs que la hoja del bono no reconoce, con el código y el nombre del producto pack y
+ * del suelto, y la última vez que el suelto salió en Picking (30/12/2026). Las reglas están en
+ * `seguimiento/packsSinReconocer.ts`. Cambia solo cuando alguien toca la lista de materiales: caché de seis horas,
+ * como la de los packs.
+ */
+async function _leerPacksSinReconocer(): Promise<PackSinReconocer[]> {
+  const url = SRV_URL_PROCESSED, db = SRV_DB, apiKey = SRV_API_KEY, uid = _cachedUid;
+  if (!uid || !url || !db || !apiKey) throw new Error('Config Odoo no disponible para los packs');
+  const packs = await packsCacheados();
+  const candidatos = packs.filter(p => tipoDePack(p.codigoPack) === null);
+  const ids = [...new Set(candidatos.map(p => p.productoId))];
+  const plantillas = [...new Set(candidatos.map(p => p.plantilla).filter((n): n is number => typeof n === 'number'))];
+  if (ids.length === 0) return [];
+  const leer = async (modelo: string, xs: number[]) => (await odooRpc(url, {
+    service: 'object', method: 'execute_kw',
+    args: [db, uid, apiKey, modelo, 'read', [xs, ['default_code', 'name']], {}],
+  })) as Array<{ id: number; default_code: string | false; name: string | false }>;
+  const comoMapa = (filas: Array<{ id: number; default_code: string | false; name: string | false }>) =>
+    new Map(filas.map(f => [f.id, { codigo: typeof f.default_code === 'string' && f.default_code.trim() ? f.default_code.trim() : null,
+      nombre: typeof f.name === 'string' ? f.name : '' }]));
+  const [productos, deLasPlantillas, ultimas] = await Promise.all([
+    leer('product.product', ids),
+    plantillas.length ? leer('product.template', plantillas) : Promise.resolve([]),
+    // La última salida de Picking de cada suelto: un solo agrupado, no una consulta por producto.
+    odooRpc(url, {
+      service: 'object', method: 'execute_kw',
+      args: [db, uid, apiKey, 'stock.move.line', 'read_group',
+        [[['product_id', 'in', ids], ['state', '=', 'done'], ['picking_id.picking_type_id.name', 'ilike', 'Despacho Tiendas']],
+         ['date:max'], ['product_id']], { lazy: false }],
+    }) as Promise<Array<{ product_id: [number, string] | false; date?: string | false }>>,
+  ]);
+  const ultimaVez = new Map<number, string>();
+  for (const g of ultimas) {
+    if (Array.isArray(g.product_id) && typeof g.date === 'string') ultimaVez.set(g.product_id[0], g.date.slice(0, 10));
+  }
+  return packsParaRevisar(packs, comoMapa(productos), comoMapa(deLasPlantillas), tablaDePacks(packs).comoLaHoja, ultimaVez);
+}
+const packsSinReconocerCacheados = unstable_cache(_leerPacksSinReconocer, ['odoo-packs-sin-reconocer-v1'], { revalidate: 21_600 });
 
 /**
  * [PLANILLA] La sección de cada Agregado o Solicitud según sus PRODUCTOS: la de la mayoría de sus
@@ -933,6 +975,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, movimientos });
     }
 
+    /* ── packs_sin_reconocer ──
+       [ESTADÍSTICAS › Revisión] La lista de los packs que la hoja del bono no reconoce (30/12/2026). Lo del período
+       —movimientos y unidades de más— llega con `picking_stats_range` (`usoDePacks`). */
+    if (action === 'packs_sin_reconocer') {
+      return NextResponse.json({ ok: true, packs: await packsSinReconocerCacheados() });
+    }
+
     /* ── congelados_unidades ──
        [PLANILLA] Las unidades COMO LA HOJA DEL BONO de los Congelados validados de uno o varios días, por
        referencia del movimiento. Las pide solo la vista Congelados de la Planilla, mientras se mira
@@ -1427,9 +1476,12 @@ export async function POST(req: NextRequest) {
       //     Un mes son unas 175.000 líneas en 7 llamadas: medido entre 5 y 13,4 segundos más según la
       //     carga de Odoo. Ver `unidadesComoLaHoja.ts`.
       let packsPorMovimiento: Map<number, UnidadesDeMovimiento> | null = null;
+      // [ESTADÍSTICAS › Revisión] Lo de cada pack que la hoja no reconoce en el período, con las mismas líneas.
+      let usoDePacks: Record<string, UsoDelPack> | null = null;
       if (body.conPacks === true) {
         try {
-          const tabla = tablaDePacks(await packsCacheados());
+          const packs = await packsCacheados();
+          const tabla = tablaDePacks(packs);
           const lineas: LineaMovida[] = [];
           for (let i = 0; i < pickingIds.length; i += LOTE_IDS) {
             const parte = (await odooRpc(url, {
@@ -1445,6 +1497,7 @@ export async function POST(req: NextRequest) {
             }
           }
           packsPorMovimiento = unidadesComoLaHoja(lineas, tabla);
+          usoDePacks = usoDePacksSinReconocer(packs, lineas, tabla);
         } catch (e) {
           // Sin esto la pantalla queda como siempre, con las unidades de Odoo; la respuesta lo dice
           // con `conPacks: false` en vez de mandar ceros que parezcan datos.
@@ -1654,6 +1707,7 @@ export async function POST(req: NextRequest) {
         anotado: anotados !== undefined,
         // Solo si se pidieron: `false` = se pidieron y Odoo no respondió, y las filas no las traen.
         ...(body.conPacks === true ? { conPacks: packsPorMovimiento !== null } : {}),
+        ...(usoDePacks ? { usoDePacks } : {}),
         ...(pedidos ? { pedidos } : {}),
       });
     }
