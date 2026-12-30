@@ -36,15 +36,21 @@ import {
 } from '@/features/picking/seguimiento/respaldoProductividad';
 import {
   FILAS_DE_PERSONAS, PESTANAS_DE_FORMULAS, PRIMERA_FILA_BONO, cambiosDiasEspeciales, contenidoBono, contenidoDiasHabiles,
-  contenidoLeeme, contenidoTodo, personasParaAgregar,
+  contenidoLeeme, contenidoTodo, isoDeCelda, personasParaAgregar,
   paraLocale, type Contenido, type PestanaDeFormulas,
 } from '@/features/picking/seguimiento/planillaFormulas';
+import { aCeldas, filasDeLaP, nombreDelMes, revisarCierre } from '@/features/picking/seguimiento/cierreDelMes';
 
 /** El id de la planilla. Con valor por defecto, como la de olas: es un documento fijo. */
 const RESPALDO_ID = process.env.GOOGLE_RESPALDO_PRODUCTIVIDAD_ID
   ?? '1dD9B-kjRmCzjHBTNPV749T65x3UAGtfu7wU1x-oNB60';
 
 export const URL_RESPALDO = `https://docs.google.com/spreadsheets/d/${RESPALDO_ID}/edit`;
+
+/** «Bono Picking · históricos»: una pestaña por mes cerrado, solo para consultar (la app no la lee). Está en la
+ *  carpeta «Bono Picking» del Drive de pickingcd@, compartida con la cuenta de servicio como editor (29/12/2026). */
+const HISTORICOS_ID = process.env.GOOGLE_BONO_HISTORICOS_ID ?? '12Si-IG6OdnFURFcq9cLnWLsry-2VHG3LeiN2Bwj6a4c';
+export const URL_HISTORICOS = `https://docs.google.com/spreadsheets/d/${HISTORICOS_ID}/edit`;
 
 export class SinPermisoEnRespaldo extends Error {
   constructor(public correo: string) {
@@ -368,3 +374,92 @@ export async function completarPlanilla(ultimosPorDia: ReadonlyMap<string, strin
     throw e;
   }
 }
+
+// ── «Cerrar el mes» (29/12/2026) ───────────────────────────────────────────────────────────────────────────────
+//
+// Copia «Bono» tal como quedó, solo valores, a una pestaña nueva de «Bono Picking · históricos», y después saca de la
+// P a los «No» en «Termina mes». Las reglas —mes completo y terminado, una vez por mes— están en `cierreDelMes.ts`.
+
+export interface VistaDelCierre {
+  puede: boolean;
+  motivo?: string;
+  pestana: string;
+  /** «diciembre 2026». */
+  mes: string;
+  desde: string;
+  hasta: string;
+  /** Los que salen de la P al cerrar. */
+  sacar: string[];
+}
+
+const ULTIMA_FILA_BONO = PRIMERA_FILA_BONO + FILAS_DE_PERSONAS - 1;
+
+/** Lo que haría «Cerrar el mes» hoy, sin hacer nada. `hoy` en ISO de Chile. */
+export async function vistaDelCierre(hoy: string): Promise<VistaDelCierre> {
+  const sheets = cliente();
+  const [periodo, ps, hist] = await Promise.all([
+    sheets.spreadsheets.values.get({ spreadsheetId: RESPALDO_ID, range: rango('Bono', 'A1:D1'), valueRenderOption: 'UNFORMATTED_VALUE' }),
+    sheets.spreadsheets.values.get({ spreadsheetId: RESPALDO_ID, range: rango('Bono', `P${PRIMERA_FILA_BONO}:S${ULTIMA_FILA_BONO}`) }),
+    sheets.spreadsheets.get({ spreadsheetId: HISTORICOS_ID, fields: 'sheets.properties.title' }),
+  ]);
+  const fila = periodo.data.values?.[0] ?? [];
+  const desde = isoDeCelda(fila[1]), hasta = isoDeCelda(fila[3]);
+  const pestanas = (hist.data.sheets ?? []).map(t => t.properties?.title ?? '');
+  const r = revisarCierre({ desde, hasta, hoy, pestanas });
+  return { ...r, mes: desde ? nombreDelMes(desde) : '', desde, hasta, sacar: filasDeLaP(ps.data.values ?? []).sacar };
+}
+
+export interface MesCerrado { pestana: string; filas: number; sacados: string[]; url: string }
+
+/**
+ * Cierra el mes: vuelve a revisar todo en el servidor (no se confía en lo que vio la pantalla), copia «Bono» a la
+ * pestaña nueva, la lee de vuelta y SOLO SI la copia calza saca de la P a los «No». `pestanaPedida` es la que mostró
+ * la confirmación: si ya no coincide (alguien cambió el período entretanto), no se hace nada.
+ */
+export async function cerrarElMes(hoy: string, pestanaPedida: string, quien: string): Promise<MesCerrado> {
+  const vista = await vistaDelCierre(hoy);
+  if (!vista.puede) throw new Error(vista.motivo ?? 'No se puede cerrar el mes.');
+  if (vista.pestana !== pestanaPedida) throw new Error('El período de «Bono» cambió desde que se abrió la confirmación: vuelve a abrirla.');
+  const sheets = cliente();
+
+  // 1. «Bono» como está, solo valores.
+  const bono = await sheets.spreadsheets.values.get({
+    spreadsheetId: RESPALDO_ID, range: rango('Bono', `A1:S${ULTIMA_FILA_BONO}`),
+    valueRenderOption: 'UNFORMATTED_VALUE', dateTimeRenderOption: 'FORMATTED_STRING',
+  });
+  const valores = (bono.data.values ?? []).map(f => f.map(v => (v === null || v === undefined ? '' : v)));
+  const personas = valores.slice(PRIMERA_FILA_BONO - 1).filter(f => String(f[0] ?? '').trim() !== '').length;
+
+  // 2. La pestaña nueva de los históricos con la copia, el encabezado en negrita y una nota de cuándo y quién, en UNA
+  //    sola llamada: o queda todo o no queda nada. El sheetId se elige aquí para poder llenarla en la misma llamada.
+  const sheetId = 1 + Math.floor(Math.random() * 2_000_000_000);
+  const cuando = new Date().toLocaleString('es-CL', { timeZone: 'America/Santiago', hour12: false });
+  const nota = `Copiado de «Bono» del respaldo el ${cuando} por ${quien}: ${vista.mes}, del ${vista.desde} al ${vista.hasta}.`;
+  await sheets.spreadsheets.batchUpdate({ spreadsheetId: HISTORICOS_ID, requestBody: { requests: [
+    { addSheet: { properties: { sheetId, title: vista.pestana, gridProperties: { frozenRowCount: PRIMERA_FILA_BONO - 1, columnCount: 22 } } } },
+    { updateCells: { start: { sheetId, rowIndex: 0, columnIndex: 0 }, rows: aCeldas(valores), fields: 'userEnteredValue' } },
+    { updateCells: { start: { sheetId, rowIndex: 0, columnIndex: 20 }, rows: aCeldas([[nota]]), fields: 'userEnteredValue' } },
+    { repeatCell: {
+      range: { sheetId, startRowIndex: PRIMERA_FILA_BONO - 2, endRowIndex: PRIMERA_FILA_BONO - 1 },
+      cell: { userEnteredFormat: { textFormat: { bold: true } } }, fields: 'userEnteredFormat.textFormat.bold',
+    } },
+  ] } });
+
+  // 3. Leerla de vuelta: sin la copia completa no se toca la P.
+  const vuelta = await sheets.spreadsheets.values.get({ spreadsheetId: HISTORICOS_ID, range: rango(vista.pestana, `A${PRIMERA_FILA_BONO}:A${ULTIMA_FILA_BONO}`) });
+  const copiadas = (vuelta.data.values ?? []).filter(f => String(f[0] ?? '').trim() !== '').length;
+  if (copiadas !== personas) throw new Error(`La copia quedó con ${copiadas} personas de ${personas}: no se sacó a nadie de la P.`);
+
+  // 4. Sacar de la P a los «No», juntando las que quedan arriba.
+  const ps = await sheets.spreadsheets.values.get({ spreadsheetId: RESPALDO_ID, range: rango('Bono', `P${PRIMERA_FILA_BONO}:S${ULTIMA_FILA_BONO}`) });
+  const { quedan, sacar } = filasDeLaP(ps.data.values ?? []);
+  if (sacar.length > 0) {
+    const vacias = Array.from({ length: FILAS_DE_PERSONAS - quedan.length }, () => ['', '', '', '']);
+    await sheets.spreadsheets.values.update({
+      spreadsheetId: RESPALDO_ID, range: rango('Bono', `P${PRIMERA_FILA_BONO}:S${ULTIMA_FILA_BONO}`),
+      valueInputOption: 'RAW', requestBody: { values: [...quedan, ...vacias] },
+    });
+  }
+  return { pestana: vista.pestana, filas: copiadas, sacados: sacar, url: URL_HISTORICOS };
+}
+

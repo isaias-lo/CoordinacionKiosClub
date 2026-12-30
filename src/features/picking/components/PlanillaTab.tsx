@@ -74,6 +74,7 @@ import { alertasDePicking, type AlertasDePicking, type SinTanda } from '../plani
 import { aColacion, aplicarQuitados, claveQuitados, clavesViejas, devolver, leerQuitados, quitar, type Quitado } from '../planilla/quitarDelAviso';
 import { celdasDelDestino, destinoDeSinTanda, destinoDeTandaLarga, hayQueSoltarElFiltro, type Destino } from '../planilla/irAlMovimiento';
 import { AvisoDeshacer, BotonColacion, BotonQuitar, LineaEnColacion } from './QuitarDelAviso';
+import { CerrarMes } from './CerrarMes';
 import { NOMBRE_ESPECIALIDAD, type Especialidad } from '../seguimiento/especialidad';
 import { fmtHoraChile } from '@/lib/fechaChile';
 
@@ -3091,6 +3092,9 @@ function CuadroOlas({ r, fecha, trabajando, onCerrar, onConfirmar, onCrear, resp
             )}
           </>
         )}
+
+        {/* «Cerrar el mes» en el respaldo (29/12/2026): guarda «Bono» en los históricos y limpia la P. */}
+        <CerrarMes />
 
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
           <button type="button" onClick={onCerrar} style={BTN_SEC}>
