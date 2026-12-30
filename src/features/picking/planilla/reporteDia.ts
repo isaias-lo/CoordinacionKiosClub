@@ -20,6 +20,13 @@
 // este reporte llegan solo los movimientos `done` y `assigned`, el mismo recorte de la hoja y de la
 // barra (ver `PlanillaTab`), así que un resto sin stock no está en ninguno de los tres.
 //
+// ── PERSONAS EN CURSO Y DE QUÉ SON LAS UNIDADES (30/12/2026) ───────────────────────────────────
+//
+// Pedido del coordinador, propuesta aprobada ese día: una persona puede tener dos o más movimientos en curso, así que
+// al lado de «en curso» va cuántas PERSONAS distintas los tienen —mismos movimientos, sin Congelados ni agregados—. Y
+// en el texto copiado las unidades dicen de qué son (Pallets, Bultos, Chocolates y lo demás si hay, como «Pallets
+// desde Picking» del cuadro), en el resumen y en cada tipo, con las pesadas. Antes decía solo «97 unidades».
+
 // ── LAS MISMAS REGLAS QUE LA PANTALLA ─────────────────────────────────────────────────────────
 //
 // «Por asignar» es un movimiento sin nombre de picker, la regla de `avanceAsignacion`, y el número
@@ -32,6 +39,7 @@ import { ORDEN_TIPOS, tipoDe, type TipoMovimiento } from './tipoMovimiento';
 import type { EstadoTienda } from './estadoTienda';
 import type { ExtraPlanilla, ExtrasDelDia } from './extrasPlanilla';
 import { tipoPrincipal, tiposDesdeMovimientos } from '@/features/despacho/shared/tiendasPorTipo';
+import { claveDePersona } from '@/features/picking/seguimiento/respaldoProductividad';
 
 /** Cuántos de cada estado, y cuántas líneas (registros de Odoo) suman. */
 export interface Conteo {
@@ -63,12 +71,13 @@ export interface ReporteDia {
   diaCorto: string;
   /** «11:31»: de cuándo son los datos. */
   hora: string;
-  movimientos: Conteo & { asignados: number; pct: number; tiendasPorAsignar: number };
+  /** `personasEnCurso`: cuántas personas distintas tienen los movimientos en curso. */
+  movimientos: Conteo & { asignados: number; pct: number; tiendasPorAsignar: number; personasEnCurso: number };
   /**
-   * `unidades`: las de Picking de las tiendas de ese tipo; una tienda con dos tipos cuenta en el
-   * primero según la hoja (`tipoPrincipal`). `null` si no se pudieron leer los pallets.
+   * `pallets`: las unidades de Picking de las tiendas de ese tipo, por tipo de unidad; una tienda con dos tipos
+   * cuenta en el primero según la hoja (`tipoPrincipal`). `null` si no se pudieron leer los pallets.
    */
-  porTipo: Array<{ tipo: TipoMovimiento; conteo: Conteo; tiendas: string[]; unidades: number | null }>;
+  porTipo: Array<{ tipo: TipoMovimiento; conteo: Conteo; tiendas: string[]; pallets: PalletsDelDia | null }>;
   extras: Array<{ tipo: TipoExtraReporte; conteo: Conteo }>;
   /** Cuántos de los agregados son de Cheaf. */
   cheaf: number;
@@ -91,8 +100,8 @@ export interface DatosReporte {
   estados: Readonly<Record<EstadoTienda, number>>;
   auditorias: { validadas: number; enCurso: number };
   pallets: PalletsDelDia | null;
-  /** Cuántas unidades de Picking tiene cada tienda (las mismas que cuenta `pallets`). */
-  unidadesPorTienda?: Readonly<Record<string, number>> | null;
+  /** Las unidades de Picking de cada tienda, contadas por tipo (las mismas que cuenta `pallets`). */
+  palletsPorTienda?: Readonly<Record<string, PalletsDelDia>> | null;
 }
 
 const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
@@ -140,6 +149,40 @@ export function contarPalletsDelDia(filas: readonly { tipo: string | null; peso_
 }
 
 const vacio = (): Conteo => ({ hechos: 0, enCurso: 0, porAsignar: 0, total: 0, lineas: 0 });
+const sinPallets = (): PalletsDelDia => ({ pallets: 0, bultos: 0, chocolates: 0, contenedores: 0, congelados: 0, otros: 0, total: 0, pesados: 0 });
+
+/** Suma dos conteos de unidades. */
+function sumarPallets(a: PalletsDelDia, b: PalletsDelDia): PalletsDelDia {
+  return { pallets: a.pallets + b.pallets, bultos: a.bultos + b.bultos, chocolates: a.chocolates + b.chocolates,
+    contenedores: a.contenedores + b.contenedores, congelados: a.congelados + b.congelados, otros: a.otros + b.otros,
+    total: a.total + b.total, pesados: a.pesados + b.pesados };
+}
+
+/**
+ * Las unidades de `picking_pallets` contadas por tienda: lo que necesita cada bloque por tipo del texto.
+ */
+export function palletsPorTienda(
+  filas: readonly { store_cod: string; tipo: string | null; peso_kg: number | string | null }[],
+): Record<string, PalletsDelDia> {
+  const por = new Map<string, Array<{ tipo: string | null; peso_kg: number | string | null }>>();
+  for (const f of filas) por.set(f.store_cod, [...(por.get(f.store_cod) ?? []), f]);
+  return Object.fromEntries([...por].map(([cod, xs]) => [cod, contarPalletsDelDia(xs)]));
+}
+
+/**
+ * Cuántas personas distintas tienen movimientos en curso: con nombre y sin validar, la misma regla que cuenta «en
+ * curso» (`sumar`). «Juan (Apoyo)» y «juan» son la misma persona (`claveDePersona`). Dos personas en una cuenta sin
+ * nombre por tanda cuentan como una: la Planilla muestra a la dueña de la cuenta.
+ */
+export function personasEnCurso(movimientos: readonly { picker?: string; estado: string }[]): number {
+  const claves = new Set<string>();
+  for (const m of movimientos) {
+    const p = (m.picker ?? '').trim();
+    if (p && m.estado !== 'done') claves.add(claveDePersona(p));
+  }
+  claves.delete('');
+  return claves.size;
+}
 
 /** Suma un movimiento a un conteo con la regla de la barra: sin nombre, por asignar. */
 function sumar(c: Conteo, x: { picker?: string; estado: string; registros?: number }): void {
@@ -188,10 +231,10 @@ export function armarReporte(d: DatosReporte): ReporteDia {
 
   // Las unidades de cada tipo: las de sus tiendas, cada tienda en su tipo principal.
   const tiposTienda = tiposDesdeMovimientos(d.movimientos);
-  const unidadesTipo = new Map<TipoMovimiento, number>();
-  for (const [cod, u] of Object.entries(d.unidadesPorTienda ?? {})) {
+  const palletsTipo = new Map<TipoMovimiento, PalletsDelDia>();
+  for (const [cod, u] of Object.entries(d.palletsPorTienda ?? {})) {
     const t = tipoPrincipal(tiposTienda[cod]);
-    if (t) unidadesTipo.set(t, (unidadesTipo.get(t) ?? 0) + u);
+    if (t) palletsTipo.set(t, sumarPallets(palletsTipo.get(t) ?? sinPallets(), u));
   }
 
   const e = d.estados;
@@ -199,11 +242,12 @@ export function armarReporte(d: DatosReporte): ReporteDia {
     dia: diaDelReporte(d.fecha),
     diaCorto: diaCorto(d.fecha),
     hora: d.hora,
-    movimientos: { ...total, asignados: avance.asignados, pct: avance.pct, tiendasPorAsignar: avance.tiendas },
+    movimientos: { ...total, asignados: avance.asignados, pct: avance.pct, tiendasPorAsignar: avance.tiendas,
+                   personasEnCurso: personasEnCurso(d.movimientos) },
     porTipo: ORDEN_TIPOS.map(tipo => {
       const t = porTipo.get(tipo)!;
       return { tipo, conteo: t.conteo, tiendas: [...t.tiendas].sort(),
-               unidades: d.unidadesPorTienda ? (unidadesTipo.get(tipo) ?? 0) : null };
+               pallets: d.palletsPorTienda ? (palletsTipo.get(tipo) ?? sinPallets()) : null };
     }),
     extras: [...extras].map(([tipo, conteo]) => ({ tipo, conteo })),
     cheaf,
@@ -230,6 +274,15 @@ function hechosDe(c: Conteo): string {
 /** Las tiendas de un tipo, cortas: hasta tres por nombre, más que eso, cuántas. */
 function tiendasCorto(cods: readonly string[]): string {
   return cods.length <= 3 ? cods.join(', ') : `${cods.length} tiendas`;
+}
+
+/**
+ * «97 unidades: Pallets 24 · Bultos 7 · Chocolates 61 · Otros 5»: el total y de qué son. Sin ninguna, solo «0 unidades»:
+ * tres ceros no dicen nada.
+ */
+export function unidadesDesglosadas(p: PalletsDelDia): string {
+  const total = `${p.total} ${p.total === 1 ? 'unidad' : 'unidades'}`;
+  return p.total === 0 ? total : `${total}: ${partesPallets(p).join(' · ')}`;
 }
 
 /** «Pallets 24 · Bultos 7 · Chocolates 61»: los tres de siempre, y los demás solo si hubo. */
@@ -266,7 +319,8 @@ export function textoReporte(r: ReporteDia): string {
     resumen.push('*Sin movimientos del día*');
   } else {
     resumen.push(`*${n(m.total, 'movimiento', 'movimientos')} · ${m.pct}% asignado*`);
-    resumen.push(`Hechos ${m.hechos} · En curso ${m.enCurso}`);
+    resumen.push(`Hechos ${m.hechos} · En curso ${m.enCurso}`
+      + (m.enCurso > 0 ? ` · ${n(m.personasEnCurso, 'persona', 'personas')} en curso` : ''));
     if (m.porAsignar === 0) {
       resumen.push('Nada por asignar ✅');
     } else {
@@ -279,7 +333,9 @@ export function textoReporte(r: ReporteDia): string {
     }
   }
   if (r.pallets) {
-    resumen.push(`*${n(r.pallets.total, 'unidad', 'unidades')}* · ${r.pallets.pesados} ${r.pallets.pesados === 1 ? 'pesada' : 'pesadas'}`);
+    const p = r.pallets;
+    resumen.push(p.total === 0 ? '*0 unidades*' : `*${p.total} ${p.total === 1 ? 'unidad' : 'unidades'}:* ${partesPallets(p).join(' · ')}`);
+    if (p.total > 0) resumen.push(`Pesadas en Bodega: ${p.pesados} de ${p.total}`);
   }
   if (r.tiendas.total) {
     resumen.push(`*${r.tiendas.listas} de ${n(r.tiendas.total, 'tienda', 'tiendas')}* ${r.tiendas.listas === 1 ? 'lista' : 'listas'}`);
@@ -290,9 +346,12 @@ export function textoReporte(r: ReporteDia): string {
     const c = t.conteo;
     if (!c.total) continue;
     const quienes = t.tipo === 'Apertura' ? tiendasCorto(t.tiendas) : n(t.tiendas.length, 'tienda', 'tiendas');
-    const unidades = t.unidades === null ? '' : ` · ${n(t.unidades, 'unidad', 'unidades')}`;
     l.push(`*${ROTULO_TIPO[t.tipo]} · ${quienes}*`,
-      `${c.hechos} de ${c.total} ${c.total === 1 ? 'hecho' : 'hechos'}${c.hechos === c.total ? ' ✅' : ''}${unidades}`);
+      `${c.hechos} de ${c.total} ${c.total === 1 ? 'hecho' : 'hechos'}${c.hechos === c.total ? ' ✅' : ''}`);
+    if (t.pallets) {
+      const pesadas = t.pallets.pesados > 0 ? ` · ${n(t.pallets.pesados, 'pesada', 'pesadas')}` : '';
+      l.push(unidadesDesglosadas(t.pallets) + pesadas);
+    }
     const falta = faltaDe(c);
     if (falta) l.push(falta);
     l.push('');
@@ -342,6 +401,7 @@ export function htmlReporte(r: ReporteDia): string {
   <div class="cab"><h1>Reporte del día · ${esc(r.dia)} · ${esc(r.hora)}</h1><span>Kios Club · CD Recoleta</span></div>
   <h2>Movimientos</h2>
   <div class="cifras"><div><b>${m.total}</b>del día</div><div><b>${m.hechos}</b>hechos</div><div><b>${m.enCurso}</b>en curso</div>
+    <div><b>${m.personasEnCurso}</b>${m.personasEnCurso === 1 ? 'persona' : 'personas'} en curso</div>
     <div><b>${m.porAsignar}</b>por asignar${m.tiendasPorAsignar ? ` · ${m.tiendasPorAsignar} tiendas` : ''}</div><div><b>${m.pct}%</b>asignado (${m.asignados} de ${m.total})</div></div>
   <h2>Por tipo</h2><table>${cab}${tipos}${filaConteo('Total', totalTipos, true)}</table>
   <h2>Por sección</h2><table>${cab.replace('Tipo', 'Sección')}${secciones}</table>
