@@ -13,28 +13,35 @@
 //  1. Un pack es una lista de materiales (`mrp.bom`) de UN solo componente: «1 pack ← N unidades».
 //  2. La hoja solo reconoce el pack si el código interno del PRODUCTO PACK termina en P (pack) o
 //     M (master).
-//  3. Por LÍNEA de Odoo: primero los PACKS, del más grande al más chico; DESPUÉS los MASTERS; y lo
-//     que sobra, suelto. 26 latas con pack de 12 = 2 packs + 2 sueltas = 4.
+//  3. Por LÍNEA de Odoo: los PACKS, del más grande al más chico, y lo que sobra, suelto. Los
+//     MASTERS se usan SOLO si el producto no tiene ningún pack. 26 latas con pack de 12 = 2 packs
+//     + 2 sueltas = 4.
+//  4. Un pack hecho de packs se baja hasta la unidad multiplicando: «FCARJEL20P ← 2 × FCARJEL19P
+//     ← 24 unidades» es un pack de 48 unidades. La cadena solo pasa por packs que la hoja reconoce.
 //
-// El orden del punto 3 es el de la hoja aunque el master sea más grande, y aunque al describirlo
-// el analista pusiera el master primero: 12 Tajín con pack de 2 y master de 12 son 6 packs, no 1
-// master. En noviembre hubo 44 líneas de 12 Tajín; en las 40 de movimientos que calzan, la hoja
-// contó 6.
+// Los puntos 3 y 4 están en el código del analista (`Picking_abastecimiento.ipynb`, leído el
+// 29/12/2026): `opciones()` usa los packs si hay y si no los masters, y `a_unitario()` baja master →
+// pack → unidad. Así, 12 Tajín con pack de 2 y master de 12 son 6 packs; 12 Nongshim Hot & Spicy
+// con pack de 18 y master de 12 son 12 sueltas, no 1 master; y 48 Jelly Belly son 1 pack de 48.
 //
-// Medido contra los 3.359 movimientos de la hoja del 02/11 al 02/12/2026:
+// Medido contra la hoja, todos los días con unidades convertidas (21/09 → 02/12/2026, 7.652 mov.):
 //
-//     esta regla ............................................ 3.327 exactos (99,0%)
-//     sumando por producto en vez de por línea .............. 3.299 (98,2%)
-//     del más grande al más chico, sin mirar el tipo (#855) . 3.079 (91,7%)
-//     masters primero, después packs ........................ 3.077 (91,6%)
-//     un solo master y después los packs .................... 2.700 (80,4%)
-//     solo los que terminan en P ............................   763 (22,7%)
-//     la cantidad de Odoo tal cual ..........................  15 de 83 en una muestra
+//     noviembre (3.175) y 01-02/12 (184) ............... 100% exactos, 0 unidades de diferencia
+//     septiembre y octubre (4.293) ...................... 95-96%, lo mismo que el código del analista
+//     antes (#856): masters después de los packs, sin cadena . 99,0% en noviembre, +8 unidades
+//     del más grande al más chico, sin mirar el tipo (#855) .. 91,7%
 //
-// Lo que paga el bono es el TOTAL del mes por persona: diferencia mediana 0,007%, máxima 0,06%. El
-// período suma 578.647 en la hoja y 578.656 con esta regla. De los 32 movimientos que no calzan, 6
-// tienen hoy otras líneas que cuando se cargaron a la hoja, y 24 de los otros 26 difieren en 3
-// unidades o menos.
+// Lo de septiembre y octubre no es la regla: el pack de 18 de Reese's Nutrageous perdió su código
+// en Odoo el 13/11/2026, y la hoja de esos meses se calculó antes, cuando todavía lo reconocía (167
+// de los 175 movimientos que no calzan). El código del analista, corrido hoy, falla en los mismos.
+//
+// A propósito NO se copian tres cosas del código del analista:
+//   · El código del pack se rellena hacia abajo en el export de listas (`ffill`): una lista cuyo pack
+//     no tiene código hereda el del pack anterior y deja fuera a los DOS. Cuál pierde depende del
+//     orden del export. Acá cada lista se lee por su id y eso no pasa.
+//   · `int()` trunca las cantidades con decimales de los productos con pack: 1 línea en 7.652
+//     (1,84 → 1).
+//   · Descarta un código de pack que tiene dos listas: 3 códigos, sin efecto en ningún día medido.
 //
 // ── POR QUÉ LA HOJA CUENTA PACKS ──────────────────────────────────────────────────────────────
 //
@@ -65,6 +72,8 @@ export interface ComponenteDeOdoo {
   bom_id: number | false | null;
   product_id: number | false | null;
   product_qty: number;
+  /** La plantilla del componente (campo relacionado y almacenado de `mrp.bom.line`). */
+  product_tmpl_id?: number | false | null;
 }
 
 /** Un pack: «1 pack ← `n` unidades del producto `productoId`». */
@@ -73,6 +82,10 @@ export interface PackDeProducto {
   n: number;
   /** El código interno del PRODUCTO PACK, o `null` si no tiene. Decide si la hoja lo reconoce. */
   codigoPack: string | null;
+  /** La plantilla del producto pack y la del componente: con las dos se sigue un pack hecho de
+   *  packs hasta la unidad (punto 4 de la cabecera). Sin ellas no hay cadena. */
+  plantilla?: number;
+  plantillaDelComponente?: number;
 }
 
 /** Por producto unitario, los tamaños en el ORDEN en que la hoja los aplica: los packs de mayor a
@@ -142,32 +155,57 @@ export function packsDeListas(
       productoId: c.product_id,
       n,
       codigoPack: typeof codigo === 'string' && codigo.trim() ? codigo.trim() : null,
+      ...(l.product_tmpl_id ? { plantilla: l.product_tmpl_id.id } : {}),
+      ...(typeof c.product_tmpl_id === 'number' ? { plantillaDelComponente: c.product_tmpl_id } : {}),
     });
   }
   return packs;
 }
 
 /**
- * Arma las dos tablas —la de la hoja y la completa— con los tamaños en el ORDEN en que la hoja los
- * aplica: los packs de mayor a menor y DESPUÉS los masters de mayor a menor. Ver la cabecera: ese
- * orden es lo que sube de 3.079 a 3.327 los movimientos que calzan.
+ * Arma las dos tablas —la de la hoja y la completa— con los tamaños que la hoja aplica a cada
+ * producto: sus packs de mayor a menor, o, SOLO si no tiene ningún pack, sus masters de mayor a
+ * menor (punto 3 de la cabecera). Un pack hecho de packs se baja antes hasta la unidad (punto 4).
  *
  * En la tabla completa, los packs que la hoja no reconoce van con los packs: es lo que contaría la
  * hoja si tuvieran bien el código.
  */
 export function tablaDePacks(packs: readonly PackDeProducto[]): TablaDePacks {
+  // Las listas de cada producto pack, para seguir la cadena. Una plantilla con dos listas es ambigua
+  // y la cadena no pasa por ella.
+  const porPlantilla = new Map<number, PackDeProducto[]>();
+  for (const p of packs) {
+    if (typeof p.plantilla !== 'number') continue;
+    const xs = porPlantilla.get(p.plantilla);
+    if (xs) xs.push(p); else porPlantilla.set(p.plantilla, [p]);
+  }
+  /** Baja el pack hasta la unidad pasando solo por packs que `sigue` acepta. */
+  const hastaLaUnidad = (p: PackDeProducto, sigue: (q: PackDeProducto) => boolean) => {
+    let productoId = p.productoId, n = p.n, plantilla = p.plantillaDelComponente;
+    const vistas = new Set<number>(typeof p.plantilla === 'number' ? [p.plantilla] : []);
+    while (typeof plantilla === 'number' && !vistas.has(plantilla)) {
+      const qs = porPlantilla.get(plantilla);
+      if (!qs || qs.length !== 1 || !sigue(qs[0])) break;
+      vistas.add(plantilla);
+      productoId = qs[0].productoId;
+      n *= qs[0].n;
+      plantilla = qs[0].plantillaDelComponente;
+    }
+    return { productoId, n };
+  };
   const armar = (grupo: (p: PackDeProducto) => 0 | 1 | null): TamanosPorProducto => {
     const porProducto = new Map<number, [number[], number[]]>();
     for (const p of packs) {
       const g = grupo(p);
       if (g === null) continue;
-      const grupos = porProducto.get(p.productoId) ?? [[], []];
-      if (!grupos[g].includes(p.n)) grupos[g].push(p.n);
-      porProducto.set(p.productoId, grupos);
+      const { productoId, n } = hastaLaUnidad(p, q => grupo(q) !== null);
+      const grupos = porProducto.get(productoId) ?? [[], []];
+      if (!grupos[g].includes(n)) grupos[g].push(n);
+      porProducto.set(productoId, grupos);
     }
     const m = new Map<number, number[]>();
     for (const [id, [deTipoPack, masters]] of porProducto) {
-      m.set(id, [...deTipoPack.sort((a, b) => b - a), ...masters.sort((a, b) => b - a)]);
+      m.set(id, deTipoPack.length > 0 ? deTipoPack.sort((a, b) => b - a) : masters.sort((a, b) => b - a));
     }
     return m;
   };
@@ -184,8 +222,8 @@ export function tablaDePacks(packs: readonly PackDeProducto[]): TablaDePacks {
  * con packs de 36 y 12 = 2; 50 = 1 + 1 + 2 sueltas = 4; 11 con pack de 12 = 11, porque no completan
  * una caja.
  *
- * El orden lo arma `tablaDePacks` y acá NO se reordena: la hoja pone los packs antes que los
- * masters aunque el master sea más grande. Ordenar por tamaño fue el error del #855.
+ * El orden lo arma `tablaDePacks` y acá NO se reordena. Ordenar por tamaño sin mirar si es pack o
+ * master fue el error del #855.
  */
 export function unidadesDeLinea(cantidad: number, tamanos: readonly number[]): number {
   if (!(cantidad > 0)) return 0;
