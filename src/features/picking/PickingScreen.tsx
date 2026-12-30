@@ -1384,6 +1384,20 @@ export function PickingScreen() {
     else showToast('No se pudo eliminar el adelanto');
   }, [showToast]);
 
+  // [PLANILLA] La foto del calendario de hoy (30/12/2026). Cuando cambia el calendario de Seco, el de Congelados o
+  // los adelantos, se le avisa al servidor y él arma la foto con lo que dice la base: no se manda la lista de este
+  // equipo, así que da igual lo que tenga cargado o que avisen varios. Sirve para que la Planilla de un día pasado
+  // use la lista de ESE día y no la plantilla vigente. Ver `api/calendario-dia` y `planilla/fotoDelCalendario.ts`.
+  const firmaDelDia = `${calStores.map(s => s.cod).join(',')}|${calStoresCong.map(s => s.cod).join(',')}|`
+    + adelantos.map(a => a.store_cod).join(',');
+  useEffect(() => {
+    // Unos segundos de espera: al abrir llegan el calendario y los adelantos casi juntos, y basta un aviso.
+    const t = setTimeout(() => {
+      void fetch('/api/calendario-dia', { method: 'POST' }).catch(() => { /* sin foto hoy: la Planilla sigue igual */ });
+    }, 4000);
+    return () => clearTimeout(t);
+  }, [firmaDelDia]);
+
   // todayStores = calendario (con overrides de nombre) + tiendas de adelanto de hoy.
   const todayStores = useMemo<TodayStore[]>(() => {
     // [P6] En el tab Congelados la lista sale del calendario de CONGELADOS; en el resto, del seco.

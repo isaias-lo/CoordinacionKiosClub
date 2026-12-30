@@ -16,9 +16,9 @@ export type ModoCongelados = 'tienda' | 'persona';
 export interface VistaCongeladosProps {
   /** Ya filtradas por el buscador. */
   filas: FilaCongelados[];
-  /** Hoy: las tiendas del calendario sin movimiento. Un día pasado no se sabe y llega vacío. */
+  /** Las tiendas del calendario sin movimiento: hoy, o un día pasado con foto (`calendario_dia`). Sin calendario, vacío. */
   sinMovimiento: string[];
-  /** Si hay calendario de ese día (hoy): sin él no se dice nada de «fuera del calendario». */
+  /** Si hay calendario de ese día (hoy, o su foto): sin él no se dice nada de «fuera del calendario». */
   conCalendario: boolean;
   telefono: boolean;
   modo: ModoCongelados;
