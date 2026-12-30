@@ -40,6 +40,7 @@ import type { TandaNoValidada } from './noValidadasATiempo';
 import { estadoDeActualizado, type AvisoDeCarga } from './cargaDeEstadisticas';
 import { calidadDeLosDatos } from './calidadDeLosDatos';
 import { htmlParaImprimir, type FilaImpresa } from './impresionEstadisticas';
+import { htmlDelBono } from './impresionBono';
 import { notasDeCelda } from './notasDeCelda';
 import { anchoBarra } from './tarjetaEstadisticas';
 import { TarjetasEstadisticas } from './TarjetasEstadisticas';
@@ -392,6 +393,18 @@ export function VistaEstadisticas({
   // «Imprimir lo que se ve» (28/12/2026): la misma tabla, con el chip, el período y el orden puestos. Antes sacaba
   // otra tabla —columnas viejas, orden alfabético, siempre «Todas»—. Ver `impresionEstadisticas.ts`.
   const imprimir = () => {
+    // En «Como la hoja del bono», el bono, solo con el equipo (30/12/2026). Ver `impresionBono.ts`.
+    if (pestana === 'bono') {
+      if (!tablaDelBono) return;
+      const win = window.open('', '_blank');
+      if (!win) return;
+      win.document.write(htmlDelBono({
+        tabla: tablaDelBono, mes: nombreDelMes(mes.desde), desde: mes.desde, hasta: mes.hasta,
+        generado: new Date().toLocaleString('es-CL', { timeZone: 'America/Santiago', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }),
+      }));
+      win.document.close();
+      return;
+    }
     const win = window.open('', '_blank');
     if (!win) return;
     const aFila = (r: PickerStatRow, puesto: number | null): FilaImpresa => ({
@@ -454,8 +467,9 @@ export function VistaEstadisticas({
               {actualizado.texto}
             </span>
           )}
-          <button type="button" className="pk-btn" onClick={imprimir} disabled={rows.length === 0}
-            title="Imprime la tabla que se está mirando, con la especialidad, el período y el orden puestos">
+          <button type="button" className="pk-btn" onClick={imprimir} disabled={pestana === 'bono' ? !tablaDelBono : rows.length === 0}
+            title={pestana === 'bono' ? 'Imprime el bono del mes, solo con el equipo: quien tiene «Sí» en Indefinido o en Termina mes'
+              : 'Imprime la tabla que se está mirando, con la especialidad, el período y el orden puestos'}>
             Imprimir lo que se ve
           </button>
           <button type="button" className="pk-btn pri" onClick={onActualizar} disabled={cargando || sinConexion}

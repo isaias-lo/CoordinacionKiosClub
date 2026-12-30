@@ -35,7 +35,7 @@ import {
   encabezadosAlDia, tramosAReemplazar, type FilaRespaldo, type PestanaRespaldo,
 } from '@/features/picking/seguimiento/respaldoProductividad';
 import {
-  FILAS_DE_PERSONAS, PESTANAS_DE_FORMULAS, PRIMERA_FILA_BONO, cambiosDiasEspeciales, contenidoBono, contenidoDiasHabiles,
+  FILAS_DE_PERSONAS, PESTANAS_DE_FORMULAS, PRIMERA_FILA_BONO, cambiosDiasEspeciales, contenidoBono, contenidoBonoDelEquipo, contenidoDiasHabiles,
   contenidoLeeme, contenidoTodo, isoDeCelda, personasParaAgregar,
   paraLocale, type Contenido, type PestanaDeFormulas,
 } from '@/features/picking/seguimiento/planillaFormulas';
@@ -292,6 +292,7 @@ export async function completarPlanilla(ultimosPorDia: ReadonlyMap<string, strin
         'Todo': () => contenidoTodo(encResumen),
         'Días hábiles': contenidoDiasHabiles,
         'Bono': contenidoBono,
+        'Bono del equipo': contenidoBonoDelEquipo,
         'Léeme': contenidoLeeme,
       };
       for (const pestana of faltan) {

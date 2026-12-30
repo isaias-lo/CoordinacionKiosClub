@@ -5,16 +5,16 @@
 // tiene tests. Sin puntos ni monto (decisión del 30/12/2026): siguen en la hoja, para la jefatura.
 
 import { Fragment } from 'react';
-import type { Bloque, FilaBono, TablaBono } from './bonoComoLaHoja';
+import { partirPorEquipo, TEXTO_DEL_AVISO, type Bloque, type FilaBono, type TablaBono } from './bonoComoLaHoja';
 import { miles } from './estadisticas';
 
 const dec = (n: number, d = 1) => n.toLocaleString('es-CL', { minimumFractionDigits: d, maximumFractionDigits: d });
 const pct = (n: number) => `${Math.round(n * 100)} %`;
 const fechaCorta = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 const CHIP: Record<FilaBono['avisos'][number], { texto: string; clase: string }> = {
-  'ritmo-al-piso': { texto: 'ritmo al piso', clase: 'piso' },
-  'horas-bajas': { texto: 'horas bajas a la fecha', clase: 'horas' },
-  'pocas-horas': { texto: 'pocas horas en el período', clase: 'pocas' },
+  'ritmo-al-piso': { texto: TEXTO_DEL_AVISO['ritmo-al-piso'], clase: 'piso' },
+  'horas-bajas': { texto: TEXTO_DEL_AVISO['horas-bajas'], clase: 'horas' },
+  'pocas-horas': { texto: TEXTO_DEL_AVISO['pocas-horas'], clase: 'pocas' },
 };
 
 export interface VistaBonoProps {
@@ -76,8 +76,10 @@ export default function VistaBono(p: VistaBonoProps) {
   }
   if (!p.tabla) return <div className="pk-vacio"><span>Cargando…</span></div>;
   const t = p.tabla;
-  const seco = t.filas.filter(f => f.bloque === 'Seco');
-  const cong = t.filas.filter(f => f.bloque === 'Congelados- Chocolate');
+  // Solo el equipo en los bloques; los demás, aparte al final (30/12/2026). Ver `partirPorEquipo`.
+  const { equipo, fuera } = partirPorEquipo(t);
+  const seco = equipo.filter(f => f.bloque === 'Seco');
+  const cong = equipo.filter(f => f.bloque === 'Congelados- Chocolate');
   const tot = (xs: FilaBono[]) => xs.reduce((s, f) => ({ u: s.u + f.unidades, h: s.h + f.horas }), { u: 0, h: 0 });
   const TS = tot(seco), TC = tot(cong);
   const otroPeriodo = p.periodoHoja && (p.periodoHoja.desde !== p.desde || p.periodoHoja.hasta !== p.hasta);
@@ -90,6 +92,10 @@ export default function VistaBono(p: VistaBonoProps) {
           aparece como indefinido ni como que termina el mes, y los días especiales valen enteros.</span></div>
       )}
       {p.cargandoHoja && <div className="pk-alert" role="status"><span>Leyendo las marcas de la jefatura en el respaldo…</span></div>}
+      {!p.sinHoja && !p.cargandoHoja && !t.conEquipo && t.filas.length > 0 && (
+        <div className="pk-alert" role="status"><span><b>Se ven todos.</b> Nadie tiene todavía «Sí» en «Indefinido» ni en «Termina mes».
+          Al marcarlos en «Bono» del respaldo (columnas Q y R), aquí y al imprimir sale solo el equipo.</span></div>
+      )}
     </>
   );
 
@@ -106,8 +112,8 @@ export default function VistaBono(p: VistaBonoProps) {
 
   const kpis = (
     <div className="pk-kpis seis">
-      <div className="pk-kpi"><span className="l">Personas</span><span className="v">{t.filas.length}</span>
-        <span className="pk-plan">{seco.length} Seco · {cong.length} Congelados- Chocolate</span></div>
+      <div className="pk-kpi"><span className="l">{t.conEquipo ? 'Personas del equipo' : 'Personas'}</span><span className="v">{equipo.length}</span>
+        <span className="pk-plan">{seco.length} Seco · {cong.length} Congelados- Chocolate{fuera.length > 0 && <> · {fuera.length} fuera</>}</span></div>
       <div className="pk-kpi"><span className="l">Unidades hoja</span><span className="v">{miles(TS.u + TC.u)}</span>
         <span className="pk-plan">cada pack cerrado vale 1</span></div>
       <div className="pk-kpi"><span className="l">Horas reales</span><span className="v">{dec(TS.h + TC.h)} <small>h</small></span>
@@ -132,6 +138,28 @@ export default function VistaBono(p: VistaBonoProps) {
     </div>
   );
 
+  // Los de fuera del equipo: sus números, aparte y cerrados. No salen al imprimir.
+  const deFuera = fuera.length > 0 && (
+    <details className="pk-card pk-bfuera">
+      <summary className="pk-card-t">Fuera del equipo <span className="pk-bsubt">{fuera.length} {fuera.length === 1 ? 'persona' : 'personas'} sin
+        «Sí» en «Indefinido» ni en «Termina mes»: otras áreas, practicantes o apoyos. No salen al imprimir; sus números
+        también están en «Todo» del respaldo.</span></summary>
+      <div className="pk-bscroll">
+        <table className="pk-tabla pk-btabla">
+          <thead><tr><th>PERSONA</th><th>BLOQUE</th><th className="n">UNIDADES HOJA</th><th className="n">HORAS REALES</th><th className="n">CPH</th></tr></thead>
+          <tbody>
+            {fuera.map(f => (
+              <tr key={f.clave}>
+                <td className="nom">{f.persona}</td><td>{f.bloque}</td><td className="n">{miles(f.unidades)}</td>
+                <td className="n">{dec(f.horas, 2)}</td><td className="n">{miles(f.cph)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  );
+
   if (p.telefono) {
     const tarjeta = (f: FilaBono, i: number, total: number, conHoras: boolean) => (
       <div key={f.clave} className="pk-btarjeta">
@@ -153,6 +181,7 @@ export default function VistaBono(p: VistaBonoProps) {
         <div className="pk-btarjetas">{seco.map((f, i) => tarjeta(f, i, TS.u, true))}</div>
         <h3 className="pk-btitulo">Congelados- Chocolate <span>{cong.length}</span></h3>
         <div className="pk-btarjetas">{cong.map((f, i) => tarjeta(f, i, TC.u, false))}</div>
+        {deFuera}
         {lee}
       </div>
     );
@@ -208,6 +237,7 @@ export default function VistaBono(p: VistaBonoProps) {
       {bloque('Bloque principal · Seco', `${seco.length} personas, ordenadas como la hoja: por unidades`, seco, TS, 'Seco')}
       {bloque('Congelados- Chocolate', `${cong.length} personas · se paga por unidades, sin factores: la meta de horas no le cambia nada`,
         cong, TC, 'Congelados- Chocolate')}
+      {deFuera}
       {lee}
     </div>
   );

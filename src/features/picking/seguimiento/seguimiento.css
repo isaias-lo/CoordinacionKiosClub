@@ -215,6 +215,10 @@ button.pk-tarjeta:focus-visible{outline:2px solid #2B4BC8;outline-offset:2px}
 .pk-kpi.aviso .pk-plan{color:#92400E;font-weight:600}
 .pk-bsubt{font-size:12.5px;color:#6B7280;font-weight:500;margin-left:8px}
 .pk-bscroll{overflow-x:auto}
+/* «Fuera del equipo» (30/12/2026): cerrada, con su triángulo; abierta, como las otras tarjetas. */
+.pk-bfuera>summary{cursor:pointer}
+.pk-bfuera:not([open])>summary{border-bottom:0}
+.pk-bfuera .pk-btabla{min-width:520px}
 .pk-btabla{min-width:980px}
 .pk-btabla th.n,.pk-btabla td.n,.pk-rtabla th.n,.pk-rtabla td.n{text-align:right;font-variant-numeric:tabular-nums}
 .pk-btabla td{vertical-align:top}

@@ -5,7 +5,7 @@ import type { TablaBono } from '../bonoComoLaHoja';
 
 const TABLA = (sinMarcar: string[], sinTerminaMes: boolean): TablaBono => ({
   filas: [], meta: 0, metaALaFecha: 0, diasHabiles: 0, diasHabilesALaFecha: 0, objetivo: 0, minimo: 0,
-  sinTerminaMes, sinMarcar,
+  sinTerminaMes, sinMarcar, conEquipo: false,
 });
 // Lo que la revisión del 28/12/2026 encontró en el respaldo (maqueta del 28/12).
 const BASE: EntradaRevision = {
