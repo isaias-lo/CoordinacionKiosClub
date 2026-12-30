@@ -51,7 +51,7 @@ import { textoBackorder, tituloBackorder } from '../planilla/backorders';
 import { horaChile, duracionMinutos, formatearDuracion, lineaDeReloj, relojDe, type LineaReloj } from '../planilla/horasPlanilla';
 import { ESTADOS_TIENDA, SIMBOLO_ESTADO, contarAuditorias, contarEstados, estadoDeTienda, estadoPorCod,
          textoEstado, type EstadoTienda } from '../planilla/estadoTienda';
-import { csvVistaPlanilla, csvVistaDetalle } from '../planilla/csvPlanilla';
+import { csvVistaPlanilla, csvVistaDetalle, csvCongelados } from '../planilla/csvPlanilla';
 import { filasConChocolates, htmlChocolates, htmlDetalle, htmlPlanilla, textoFechaLarga } from '../planilla/hojaImpresa';
 import { alineacionDelMenu, type LadoDelMenu } from '../planilla/menuImprimir';
 import { columnasFaltantes, filasReemplazadas, textoRespaldoListo, type EscritasPorPestana, type PestanaRespaldo }
@@ -59,9 +59,12 @@ import { columnasFaltantes, filasReemplazadas, textoRespaldoListo, type Escritas
 import { extrasPorColumna, textoEtiquetaExtra, totalesDeExtras } from '../planilla/columnaExtra';
 import { diaDeLaSemana, diaElegible, moverDia } from '../planilla/elegirDia';
 import type { Aviso, Escritura } from '../planilla/registroOlas';
-import { claveDeTarjeta, conNombresDePicking, etiquetasPorTarjeta, lineaDelNombre, otrasTiendasPorPersona,
-         paraContarTandas, tandasPorTarjeta, type FilaNombreDePicking } from '../planilla/nombreDePicking';
+import { claveDeTanda, claveDeTarjeta, conNombresDePicking, etiquetasPorTarjeta, lineaDelNombre, otrasTiendasPorPersona,
+         paraContarTandas, quienDiceLaEtiqueta, tandasPorTarjeta, type FilaNombreDePicking } from '../planilla/nombreDePicking';
 import { CuadroQuienLoHizo, type PedidoQuien } from './CuadroQuienLoHizo';
+import VistaCongelados, { type ModoCongelados } from './VistaCongelados';
+import { diaDeCongelados, filasDeCongelados, filtrarCongelados, sinMovimiento } from '../planilla/congeladosDelDia';
+import { fetchCalendarioCongelados } from '@/lib/calendarioCongeladosSync';
 import { ReporteDelDia } from './ReporteDelDia';
 import { usePersonasDisponibles } from '../ajustes/PersonasContext';
 import type { Elegible } from '../ajustes/personasPicking';
@@ -86,7 +89,10 @@ export interface PlanillaTabProps {
   aperturas: ReadonlyMap<string, string>;
 }
 
-type Vista = 'planilla' | 'detalle';
+type Vista = 'planilla' | 'detalle' | 'congelados';
+/** Las tres vistas, en el orden de los botones. Congelados es la tercera desde el 30/12/2026 (`VistaCongelados.tsx`). */
+const VISTAS: Vista[] = ['planilla', 'detalle', 'congelados'];
+const ETIQUETA_VISTA: Record<Vista, string> = { planilla: 'Planilla', detalle: 'Detalle', congelados: 'Congelados' };
 interface FichaTienda {
   codigo: string; sector_comuna?: string | null; tipo?: string | null; lat?: number | null;
   /** Para el buscador: escribir «peñalolen» encuentra 23PEÑ sin saberse el código. */
@@ -436,6 +442,69 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
     const r = resolvedorDeDuenos(historialDuenos, nombres);
     return (cuenta: string, esp: Especialidad) => r(cuenta, seccionDeLado(esp === 'congelados'), fecha).persona || cuenta;
   }, [historialDuenos, nombres, fecha]);
+
+  // ── CONGELADOS (30/12/2026) ──────────────────────────────────────────────────────────────────
+  // La tercera vista: lo que se movió de Congelados ese día, de los mismos crudos de Odoo que ya llegan —sin
+  // consultas de más—, y las unidades como la hoja, que se piden aparte y solo con esta vista abierta. La vista de
+  // siempre no cambia. Ver `planilla/congeladosDelDia.ts` y `VistaCongelados.tsx`.
+  const [modoCong, setModoCong] = useState<ModoCongelados>('tienda');
+  const [unidadesCong, setUnidadesCong] = useState<{ fecha: string; porRef: Map<string, number> | null } | null>(null);
+  const [calCong, setCalCong] = useState<{ fecha: string; cods: string[] } | null>(null);
+  const verCongelados = vista === 'congelados';
+  // Quién: el nombre elegido para SU tanda en Picking y, si no hay, la dueña de la cuenta en Congelados ese día. No
+  // el nombre de la tarjeta: la misma cuenta puede tener tarjeta de Seco en esa tienda, y ese nombre es el de Seco
+  // (ver `palletsDelCambio` en `nombrePorTanda.ts`).
+  const personaCongelados = useMemo(() => {
+    const r = resolvedorDeDuenos(historialDuenos, nombres);
+    return (cuenta: string, tanda: string | null, cod: string) => {
+      const elegida = tanda ? etiquetas.get(claveDeTanda(cod, cuenta, tanda)) : undefined;
+      const quien = elegida ? quienDiceLaEtiqueta(elegida.etiqueta, listaPersonas) : null;
+      return quien?.persona || r(cuenta, seccionDeLado(true), fecha).persona || cuenta;
+    };
+  }, [historialDuenos, nombres, etiquetas, listaPersonas, fecha]);
+  // Hoy, el calendario de Congelados marca «fuera del calendario» y «sin movimiento». Un día pasado no: el
+  // calendario guarda solo el vigente (decisión del 30/12/2026).
+  useEffect(() => {
+    if (!verCongelados || !esHoy) return;
+    let vivo = true;
+    fetchCalendarioCongelados().then(cal => {
+      if (!vivo) return;
+      const clave = diaDeCongelados(fecha);
+      const d = clave ? cal[clave] : undefined;
+      setCalCong({ fecha, cods: d ? [...(d.fal ?? []), ...(d.costa ?? []), ...(d.rm ?? [])] : [] });
+    }).catch(() => { if (vivo) setCalCong(null); });
+    return () => { vivo = false; };
+  }, [verCongelados, esHoy, fecha]);
+  // Las unidades como la hoja, con cada recarga del día (`actualizado`) mientras se mira. Si falla, se queda lo que
+  // había de ese mismo día; de otro día no.
+  useEffect(() => {
+    if (!verCongelados) return;
+    let vivo = true;
+    fetch('/api/odoo', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'congelados_unidades', fechas: [fecha] }),
+    })
+      .then(r => r.json())
+      .then((j: { ok?: boolean; unidades?: Record<string, number> } | null) => {
+        if (!vivo) return;
+        if (!j?.ok) throw new Error('sin unidades');
+        setUnidadesCong({ fecha, porRef: new Map(Object.entries(j.unidades ?? {}).map(([k, v]) => [k, Number(v)])) });
+      })
+      .catch(() => {
+        if (vivo) setUnidadesCong(prev => (prev?.fecha === fecha && prev.porRef ? prev : { fecha, porRef: null }));
+      });
+    return () => { vivo = false; };
+  }, [verCongelados, fecha, actualizado]);
+  const estadoUnidadesCong: 'cargando' | 'listas' | 'error' =
+    unidadesCong?.fecha !== fecha ? 'cargando' : unidadesCong.porRef ? 'listas' : 'error';
+  const calCongDelDia = esHoy && calCong?.fecha === fecha ? calCong.cods : null;
+  const filasCong = useMemo(() => filasDeCongelados(crudos, fecha, {
+    persona: personaCongelados,
+    unidades: unidadesCong?.fecha === fecha ? unidadesCong.porRef : null,
+    calendario: calCongDelDia,
+  }), [crudos, fecha, personaCongelados, unidadesCong, calCongDelDia]);
+  const filasCongVistas = useMemo(() => filtrarCongelados(filasCong, texto), [filasCong, texto]);
+  const sinMovCong = useMemo(() => sinMovimiento(calCongDelDia, filasCong), [calCongDelDia, filasCong]);
   const quienEnAlerta = useMemo(() => (cuenta: string, esp: Especialidad) => {
     const persona = personaEnAlerta(cuenta, esp);
     return persona.toLowerCase() !== cuenta.toLowerCase() ? `${persona} (${cuenta})` : cuenta;
@@ -592,19 +661,26 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
   const cajaRef = useRef<HTMLDivElement>(null);
   const [irA, setIrA] = useState<(Destino & { vez: number }) | null>(null);
   const irAlMovimiento = useCallback((d: Destino) => {
-    setVista('planilla');
+    // Congelados tiene su vista desde el 30/12/2026: su nombre lleva a la fila de su tanda, en «Por tienda».
+    setVista(d.congelados ? 'congelados' : 'planilla');
+    if (d.congelados) setModoCong('tienda');
     setIrA({ ...d, vez: Date.now() });
   }, []);
   useEffect(() => {
     if (!irA) return;
-    if (filtrando && hayQueSoltarElFiltro(planilla.filas.map(f => f.cod), irA)) { limpiar(); return; }
+    if (irA.congelados) {
+      // En Congelados solo filtra el buscador: si esconde la tanda, se limpia.
+      if (texto.trim() && !filtrarCongelados(filasCong, texto).some(f => f.tanda === irA.tanda)) { setTexto(''); return; }
+    } else if (filtrando && hayQueSoltarElFiltro(planilla.filas.map(f => f.cod), irA)) { limpiar(); return; }
     // Un cuadro después de dibujar: la fila recién mostrada ya está en la página.
     const cuadro = requestAnimationFrame(() => {
       setIrA(null);
       const caja = cajaRef.current;
       if (!caja) return;
-      const marcadas = Array.from(caja.querySelectorAll<HTMLElement>('[data-pl-tanda]'))
-        .map(el => ({ el, cod: el.dataset.plCod ?? '', tanda: el.dataset.plTanda ?? '' }));
+      const cg = !!irA.congelados;
+      const marcadas = Array.from(caja.querySelectorAll<HTMLElement>(cg ? '[data-cg-tanda]' : '[data-pl-tanda]'))
+        .map(el => ({ el, cod: (cg ? el.dataset.cgCod : el.dataset.plCod) ?? '',
+                      tanda: (cg ? el.dataset.cgTanda : el.dataset.plTanda) ?? '' }));
       let blancos = celdasDelDestino(marcadas, irA).map(x => x.el);
       // Si la tanda ya no está en la tabla, al menos su tienda.
       if (!blancos.length) {
@@ -618,7 +694,7 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
       for (const el of blancos) resaltar(el, quieto);
     });
     return () => cancelAnimationFrame(cuadro);
-  }, [irA, filtrando, planilla, limpiar]);
+  }, [irA, filtrando, planilla, limpiar, texto, filasCong]);
 
   // Tocar una zona la suma o la saca. Varias a la vez son la unión: así se puede mirar Norte y
   // Costa juntas, que es como salen los camiones.
@@ -798,20 +874,24 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
   }, [fecha, llamarAuditoria]);
 
   const bajar = useCallback(() => {
-    const texto = vista === 'planilla'
-      ? csvVistaPlanilla(planilla, fecha)
-      : csvVistaDetalle(delDia, fecha);
+    const csv = vista === 'congelados'
+      ? csvCongelados(filasCongVistas, fecha)
+      : vista === 'planilla'
+        ? csvVistaPlanilla(planilla, fecha)
+        : csvVistaDetalle(delDia, fecha);
+    // En Congelados solo filtra el buscador.
+    const parcial = vista === 'congelados' ? !!texto.trim() : filtrando;
     // El BOM hace que Excel abra los acentos bien.
-    const blob = new Blob(['﻿' + texto], { type: 'text/csv;charset=utf-8' });
+    const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     // «parcial» en el nombre: un archivo al que le faltan tiendas y no lo dice se abre en una
     // semana como si fuera el día completo. El texto buscado no va en el nombre —puede traer
     // cualquier caracter—, pero el aviso sí.
-    a.download = `planilla-${vista}-${fecha}${filtrando ? '-parcial' : ''}.csv`;
+    a.download = `planilla-${vista}-${fecha}${parcial ? '-parcial' : ''}.csv`;
     a.click();
     URL.revokeObjectURL(a.href);
-  }, [vista, planilla, delDia, fecha, filtrando]);
+  }, [vista, planilla, delDia, fecha, filtrando, filasCongVistas, texto]);
 
   // ── IMPRIMIR: DOS HOJAS ──────────────────────────────────────────────────────────────────────
   // En la vista Planilla el botón abre un menú con las dos hojas (sección 10 del mockup, 15/12/2026):
@@ -893,15 +973,16 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
       {telefono ? (
         <div style={{ position: 'sticky', top: 0, zIndex: 2, flexShrink: 0, background: '#fff',
                       borderBottom: '1px solid #E2E8F0', padding: '8px 12px', display: 'grid', gap: 8 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          {/* `wrap`: con el tercer botón (Congelados) y «Horas», en 360 px no entra todo en una línea. */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <div style={{ display: 'flex', border: '1.5px solid #CBD5E1', borderRadius: 9, overflow: 'hidden', flex: 'none' }}>
-              {(['planilla', 'detalle'] as Vista[]).map(v => (
+              {VISTAS.map(v => (
                 <button key={v} type="button" onClick={() => setVista(v)} aria-pressed={vista === v} style={{
-                  minHeight: 38, padding: '0 11px', fontSize: 13, fontWeight: 700, border: 'none',
+                  minHeight: 38, padding: '0 10px', fontSize: 13, fontWeight: 700, border: 'none',
                   cursor: 'pointer', fontFamily: 'inherit',
-                  background: vista === v ? '#1E40AF' : '#fff',
-                  color: vista === v ? '#fff' : '#475569',
-                }}>{v === 'planilla' ? 'Planilla' : 'Detalle'}</button>
+                  background: vista === v ? (v === 'congelados' ? '#0B6170' : '#1E40AF') : '#fff',
+                  color: vista === v ? '#fff' : (v === 'congelados' ? '#0B6170' : '#475569'),
+                }}>{ETIQUETA_VISTA[v]}</button>
               ))}
             </div>
             {/* Qué día y de qué hora: con la barra corta es lo único que dice si lo que se ve es de hoy. */}
@@ -954,13 +1035,13 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
                     borderBottom: '1px solid #E2E8F0', padding: '9px 16px 8px',
                     display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', border: '1.5px solid #CBD5E1', borderRadius: 9, overflow: 'hidden' }}>
-          {(['planilla', 'detalle'] as Vista[]).map(v => (
-            <button key={v} type="button" onClick={() => setVista(v)} style={{
+          {VISTAS.map(v => (
+            <button key={v} type="button" onClick={() => setVista(v)} aria-pressed={vista === v} style={{
               minHeight: 36, padding: '0 14px', fontSize: 13, fontWeight: 700, border: 'none',
               cursor: 'pointer', fontFamily: 'inherit',
-              background: vista === v ? '#1E40AF' : '#fff',
-              color: vista === v ? '#fff' : '#475569',
-            }}>{v === 'planilla' ? 'Planilla' : 'Detalle'}</button>
+              background: vista === v ? (v === 'congelados' ? '#0B6170' : '#1E40AF') : '#fff',
+              color: vista === v ? '#fff' : (v === 'congelados' ? '#0B6170' : '#475569'),
+            }}>{ETIQUETA_VISTA[v]}</button>
           ))}
         </div>
         {/* Busca en tres campos: código de tienda, nombre de tienda y picker. Son las tres
@@ -1034,7 +1115,9 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
         )}
         <button type="button" onClick={bajar} style={BTN_SEC}><Download size={15} /> Bajar archivo</button>
         {/* Registrar es la acción que CAMBIA algo afuera, así que va separada de las que solo
-            miran o imprimen, y nunca escribe de una: abre el cuadro con lo que haría. */}
+            miran o imprimen, y nunca escribe de una: abre el cuadro con lo que haría. En la vista
+            Congelados no aparece: registra el día de Seco. */}
+        {!verCongelados && (<>
         <button type="button" onClick={() => void llamarOlas(false)} disabled={consultandoOlas}
                 title="Dejar el día escrito en la hoja PICKING de «Abastecimiento por Olas»"
                 style={{ ...BTN_SEC, borderColor: '#A7F3D0', background: '#ECFDF5',
@@ -1049,12 +1132,14 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
                          color: '#3730A3', opacity: consultandoAud ? 0.6 : 1 }}>
           <ClipboardCheck size={15} /> Registrar auditoría
         </button>
+        </>)}
 
         {/* «Imprimir» a secas y la vista en el `title`: el par Planilla/Detalle está tres
             botones más a la izquierda y ya dice cuál se va a imprimir. Son 45 px que necesitan
             los filtros para entrar en la misma línea. En la vista Planilla abre el menú de las
             dos hojas: lo único que se agrega al botón es la flecha chica. */}
-        <div ref={cajaImprimir} style={{ position: 'relative' }}>
+        {/* Congelados no se imprime (decisión del 30/12/2026): se baja el archivo. */}
+        <div ref={cajaImprimir} style={{ position: 'relative', ...(verCongelados ? { display: 'none' } : null) }}>
           <button type="button" style={BTN_PRI}
                   onClick={() => (vista === 'planilla' ? abrirMenuImprimir() : imprimir())}
                   aria-haspopup={vista === 'planilla' ? 'menu' : undefined}
@@ -1090,11 +1175,13 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
             los botones y las otras cuatro abajo, separadas de su grupo y leyéndose como una fila
             cortada. Metidas en su propio contenedor son un único item del flex de afuera: o
             entran todas en la primera línea, o bajan todas juntas a la segunda. */}
+        {!verCongelados && (
         <div style={{ display: 'flex', gap: 7, alignItems: 'center', flexWrap: 'wrap' }}>
           <span style={{ width: 1, alignSelf: 'stretch', background: '#E2E8F0', margin: '0 3px' }} />
           <PastillasZona zonas={zonas} porZona={porZona} total={planillaCompleta.filas.length}
                          onTodas={() => setZonas(new Set())} onAlternar={alternarZona} />
         </div>
+        )}
       </div>
       )}
 
@@ -1166,9 +1253,10 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
         <LineaEnColacion lista={conQuitados.enColacion} quien={s => quienEnAlerta(s.cuenta, s.especialidad)}
                          onVolver={volverAAvisar} telefono={telefono} />
       )}
-      <BarraAvance a={avance} onReporte={() => setVerReporte(true)} />
-      <BarraEstados porEstado={porEstado} estados={estados} onAlternar={alternarEstado} auditorias={deAuditorias} />
-      {telefono && (
+      {/* El avance, los estados y las zonas son de la Planilla de Seco: en Congelados no dicen nada. */}
+      {!verCongelados && <BarraAvance a={avance} onReporte={() => setVerReporte(true)} />}
+      {!verCongelados && <BarraEstados porEstado={porEstado} estados={estados} onAlternar={alternarEstado} auditorias={deAuditorias} />}
+      {telefono && !verCongelados && (
         // Las zonas, en el teléfono, en una sola fila que se desliza de lado: a lo ancho no entran las seis.
         <div style={{ flexShrink: 0, display: 'flex', gap: 7, overflowX: 'auto', padding: '9px 16px 2px',
                       scrollbarWidth: 'none' }}>
@@ -1180,7 +1268,7 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
       {/* Mientras hay filtro, lo que se ve NO es el día: eso tiene que estar dicho en pantalla
           y no deducirse de que faltan filas. Dice cuántas de cuántas, y suelta el filtro de un
           clic. */}
-      {filtrando && (
+      {filtrando && !verCongelados && (
         <div role="status" style={{ flexShrink: 0, margin: '9px 16px 0', padding: '7px 12px',
                                     display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap',
                                     background: '#EFF6FF', border: '1px solid #BFDBFE',
@@ -1215,7 +1303,15 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
           y scrollea la hoja entera. Con `flex: 1` se encogía al alto que sobraba, las tarjetas se le
           salían por abajo y la leyenda y el pie quedaban encima de ellas. */}
       <div ref={cajaRef} style={{ flex: telefono ? '1 0 auto' : 1, minHeight: 220, display: 'flex', padding: '9px 16px 0' }}>
-        {filtrando && (vista === 'planilla' ? planilla.filas.length : delDia.length) === 0
+        {verCongelados
+          ? (
+            <div style={{ flex: 1, minWidth: 0, overflowY: telefono ? 'visible' : 'auto', paddingBottom: 12 }}>
+              <VistaCongelados filas={filasCongVistas} sinMovimiento={sinMovCong} conCalendario={calCongDelDia !== null}
+                               telefono={telefono} modo={modoCong} onModo={setModoCong} filtrando={!!texto.trim()}
+                               unidades={estadoUnidadesCong} />
+            </div>
+          )
+          : filtrando && (vista === 'planilla' ? planilla.filas.length : delDia.length) === 0
           ? (
             // Una tabla con la cabecera y ninguna fila no dice por qué está vacía, y con un
             // filtro puesto la explicación es justamente el filtro.
@@ -2148,7 +2244,7 @@ function HojaMasPlanilla({ fecha, hoy, esHoy, onFecha, cargando, onActualizar, a
             </span>
           )}
         </button>
-        {vista === 'planilla' ? (
+        {vista === 'congelados' ? null : vista === 'planilla' ? (
           <>
             <button type="button" onClick={yCerrar(() => onImprimir('seco'))} style={boton}>
               <Printer size={16} /> Imprimir Comida, Aseo y Hogar
@@ -2165,6 +2261,7 @@ function HojaMasPlanilla({ fecha, hoy, esHoy, onFecha, cargando, onActualizar, a
           </button>
         )}
         <button type="button" onClick={yCerrar(onBajar)} style={boton}><Download size={16} /> Bajar archivo</button>
+        {vista !== 'congelados' && (<>
         <button type="button" onClick={yCerrar(onOlas)} disabled={consultandoOlas}
                 style={{ ...boton, borderColor: '#A7F3D0', background: '#ECFDF5', color: '#065F46', opacity: consultandoOlas ? 0.6 : 1 }}>
           <ClipboardCheck size={16} /> {consultandoOlas ? 'Revisando…' : 'Registrar en olas'}
@@ -2173,6 +2270,7 @@ function HojaMasPlanilla({ fecha, hoy, esHoy, onFecha, cargando, onActualizar, a
                 style={{ ...boton, borderColor: '#C7D2FE', background: '#EEF2FF', color: '#3730A3', opacity: consultandoAud ? 0.6 : 1 }}>
           <ClipboardCheck size={16} /> Registrar auditoría
         </button>
+        </>)}
         <button type="button" onClick={onCerrar}
                 style={{ ...boton, justifyContent: 'center', border: 'none', background: 'transparent', color: '#64748B' }}>
           Cerrar

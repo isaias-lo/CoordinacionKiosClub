@@ -12,6 +12,7 @@ import { SECCIONES, porAsignacion, type Planilla, type MovimientoPlanilla } from
 import { marcaBackorder } from './backorders';
 import { COLOR_ZONA } from './zonaPlanilla';
 import { horaChile, duracionMinutos, formatearDuracion } from './horasPlanilla';
+import type { FilaCongelados } from './congeladosDelDia';
 
 /** Entre comillas solo si hace falta, y las comillas de adentro se duplican (RFC 4180). */
 function campo(v: string | number): string {
@@ -67,5 +68,22 @@ export function csvVistaDetalle(movimientos: MovimientoPlanilla[], fecha: string
     ]));
   }
 
+  return lineas.join('\n');
+}
+
+/**
+ * La vista Congelados (30/12/2026): una línea por movimiento. Las unidades van como la hoja del bono, igual
+ * que en Estadísticas; vacías mientras no llegan o si el movimiento sigue en curso, nunca un cero inventado.
+ */
+export function csvCongelados(filas: readonly FilaCongelados[], fecha: string): string {
+  const lineas = [['Fecha', 'Tienda', 'Persona', 'Cuenta', 'Tanda', 'Movimiento', 'Estado', 'Asignado', 'Validado',
+    'Minutos', 'En paralelo', 'Líneas', 'Unidades hoja', 'Fuera del calendario'].join(',')];
+  for (const f of filas) {
+    lineas.push(fila([
+      fecha, f.cod, f.persona, f.cuenta, f.tanda ?? '', f.ref, f.estado === 'done' ? 'Validado' : 'En curso',
+      horaChile(f.asignadoEn), horaChile(f.validadoEn), f.minutos ?? '', f.enParalelo ? 'sí' : '',
+      f.registros, f.unidades ?? '', f.fueraDelCalendario ? 'sí' : '',
+    ]));
+  }
   return lineas.join('\n');
 }
