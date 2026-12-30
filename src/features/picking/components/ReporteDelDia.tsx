@@ -26,7 +26,7 @@ import type { MovimientoPlanilla } from '../planilla/armarPlanilla';
 import type { EstadoTienda } from '../planilla/estadoTienda';
 import type { ExtrasDelDia } from '../planilla/extrasPlanilla';
 import {
-  armarReporte, contarPalletsDelDia, diaCorto, horaDelReporte, htmlReporte, partesPallets, textoReporte,
+  armarReporte, contarPalletsDelDia, diaCorto, horaDelReporte, htmlReporte, palletsPorTienda, partesPallets, textoReporte,
   type Conteo,
 } from '../planilla/reporteDia';
 
@@ -298,17 +298,13 @@ export function ReporteDelDia({ fecha, actualizado, movimientos, extras, estados
   const filas = Array.isArray(pallets) ? pallets : null;
   // El resumen cuenta como la v1: sin lo unificado. Y por tienda, para las unidades de cada tipo.
   const delResumen = useMemo(() => filas?.filter(f => f.combined_into == null) ?? null, [filas]);
-  const unidadesPorTienda = useMemo(() => {
-    if (!delResumen) return null;
-    const u: Record<string, number> = {};
-    for (const f of delResumen) u[f.store_cod] = (u[f.store_cod] ?? 0) + 1;
-    return u;
-  }, [delResumen]);
+  // Por tienda y por tipo de unidad: cada bloque del texto dice de qué son sus unidades (30/12/2026).
+  const porTienda = useMemo(() => (delResumen ? palletsPorTienda(delResumen) : null), [delResumen]);
 
   const r = useMemo(() => armarReporte({
     fecha, hora: horaDelReporte(actualizado ?? new Date()), movimientos, extras, estados, auditorias,
-    pallets: delResumen ? contarPalletsDelDia(delResumen) : null, unidadesPorTienda,
-  }), [fecha, actualizado, movimientos, extras, estados, auditorias, delResumen, unidadesPorTienda]);
+    pallets: delResumen ? contarPalletsDelDia(delResumen) : null, palletsPorTienda: porTienda,
+  }), [fecha, actualizado, movimientos, extras, estados, auditorias, delResumen, porTienda]);
   const texto = useMemo(() => textoReporte(r), [r]);
 
   // «Tiendas por tipo»: las líneas, el pesaje y los altos como los saca Bodega › Manual, y el tipo
@@ -422,10 +418,13 @@ export function ReporteDelDia({ fecha, actualizado, movimientos, extras, estados
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
             <section style={CAJA}>
               <h3 style={TITULO}>Movimientos</h3>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 10 }}>
+              {/* Cinco columnas en el computador; en el teléfono bajan a dos filas (30/12/2026). «Personas en curso»
+                  va en gris oscuro para no leerse como otro «en curso»: son las personas de esos movimientos. */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(72px, 1fr))', gap: 10 }}>
                 <Dato n={m.total} texto="del día" />
                 <Dato n={m.hechos} texto="hechos" color="#15803D" />
                 <Dato n={m.enCurso} texto="en curso" color="#1D4ED8" />
+                <Dato n={m.personasEnCurso} texto={m.personasEnCurso === 1 ? 'persona en curso' : 'personas en curso'} color="#334155" />
                 <Dato n={m.porAsignar} texto={m.tiendasPorAsignar ? `por asignar · ${m.tiendasPorAsignar} tiendas` : 'por asignar'} color="#B45309" />
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>

@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 import type { MovimientoPlanilla } from '../armarPlanilla';
 import type { ExtraPlanilla } from '../extrasPlanilla';
 import {
-  armarReporte, contarPalletsDelDia, diaCorto, diaDelReporte, horaDelReporte, htmlReporte, textoReporte,
+  armarReporte, contarPalletsDelDia, diaCorto, diaDelReporte, horaDelReporte, htmlReporte, palletsPorTienda,
+  personasEnCurso, textoReporte, unidadesDesglosadas,
 } from '../reporteDia';
 
 function mov(p: Partial<MovimientoPlanilla> & { cod: string }): MovimientoPlanilla {
@@ -73,10 +74,11 @@ describe('textoReporte', () => {
     expect(textoReporte(r)).toBe([
       '*REPORTE PICKING · sáb 19/12 · 11:31*', '',
       '> *6 movimientos · 50% asignado*',
-      '> Hechos 2 · En curso 1',
+      '> Hechos 2 · En curso 1 · 1 persona en curso',
       '> Por asignar 3: 02SCL, 67ACH',
       '> Comida 1 · Aseo 1 · Hogar 1',
-      '> *4 unidades* · 2 pesadas',
+      '> *4 unidades:* Pallets 1 · Bultos 1 · Chocolates 2',
+      '> Pesadas en Bodega: 2 de 4',
       '> *1 de 3 tiendas* lista', '',
       '*🚨 URGENCIA · 2 tiendas*', '2 de 3 hechos', '⏳ 1 en curso', '',
       '*ABASTECIMIENTO · 1 tienda*', '0 de 1 hecho', '⏳ 1 por asignar', '',
@@ -92,19 +94,29 @@ describe('textoReporte', () => {
       auditorias: { validadas: 0, enCurso: 0 }, pallets: null });
     expect(textoReporte(muchas)).toContain('> Por asignar 4, en 4 tiendas\n> Comida 4');
   });
-  it('las unidades de cada tipo: cada tienda en el primero de los suyos, y las sin tipo fuera', () => {
+  it('las unidades de cada tipo, desglosadas: cada tienda en el primero de los suyos, y las sin tipo fuera', () => {
+    const filas = [
+      ...Array.from({ length: 5 }, () => ({ store_cod: '01TPS', tipo: 'P', peso_kg: 300 })),
+      ...Array.from({ length: 3 }, () => ({ store_cod: '01TPS', tipo: 'CH', peso_kg: null })),
+      ...Array.from({ length: 9 }, () => ({ store_cod: '02SCL', tipo: 'B', peso_kg: 0 })),
+      ...Array.from({ length: 13 }, (_, i) => ({ store_cod: '67ACH', tipo: i < 12 ? 'P' : 'X', peso_kg: i < 4 ? 250 : null })),
+      { store_cod: '99XXX', tipo: 'P', peso_kg: 100 },
+    ];
     const conUnidades = armarReporte({ fecha: '2026-12-19', hora: '11:31', movimientos,
       extras: { porTienda: new Map(), fueraDelDia: [] }, estados: { lista: 1, 'en-curso': 2, 'sin-empezar': 0 },
-      auditorias: { validadas: 0, enCurso: 0 }, pallets: null,
-      unidadesPorTienda: { '01TPS': 8, '02SCL': 9, '67ACH': 13, '99XXX': 2 } });
+      auditorias: { validadas: 0, enCurso: 0 }, pallets: null, palletsPorTienda: palletsPorTienda(filas) });
     // 02SCL tiene urgencia y abastecimiento: cuenta en Urgencia. 99XXX no tiene movimientos del día.
-    expect(conUnidades.porTipo.map(t => [t.tipo, t.unidades])).toEqual([['Urgencia', 17], ['Abastecimiento', 0], ['Apertura', 13]]);
-    expect(textoReporte(conUnidades)).toContain('*🚨 URGENCIA · 2 tiendas*\n2 de 3 hechos · 17 unidades');
-    expect(r.porTipo.every(t => t.unidades === null)).toBe(true);
+    expect(conUnidades.porTipo.map(t => [t.tipo, t.pallets?.total])).toEqual([['Urgencia', 17], ['Abastecimiento', 0], ['Apertura', 13]]);
+    const t = textoReporte(conUnidades);
+    expect(t).toContain('*🚨 URGENCIA · 2 tiendas*\n2 de 3 hechos\n17 unidades: Pallets 5 · Bultos 9 · Chocolates 3 · 5 pesadas\n');
+    expect(t).toContain('*ABASTECIMIENTO · 1 tienda*\n0 de 1 hecho\n0 unidades\n');
+    expect(t).toContain('*APERTURA · 67ACH*\n0 de 2 hechos\n13 unidades: Pallets 12 · Bultos 0 · Chocolates 0 · Otros 1 · 4 pesadas\n');
+    expect(r.porTipo.every(x => x.pallets === null)).toBe(true);
   });
   it('sin pallets leídos, el resto sale igual', () => {
     const t = textoReporte({ ...r, pallets: null });
-    expect(t).not.toContain('unidades*');
+    expect(t).not.toContain('unidades');
+    expect(t).not.toContain('Pesadas');
     expect(t).toContain('> *1 de 3 tiendas* lista');
   });
   it('sin nada por asignar lo dice, y el tipo completo lleva su ✅', () => {
@@ -143,5 +155,44 @@ describe('día y hora', () => {
     expect(diaCorto('2026-12-21')).toBe('lun 21/12');
     expect(diaCorto('mal')).toBe('mal');
     expect(horaDelReporte(new Date('2026-12-19T14:31:00Z'))).toBe('11:31');
+  });
+});
+
+describe('personas en curso (30/12/2026)', () => {
+  it('cuenta personas distintas, no movimientos: una persona con dos movimientos es una', () => {
+    expect(personasEnCurso([
+      { picker: 'Marcelo Vergara', estado: 'assigned' }, { picker: 'Marcelo Vergara', estado: 'assigned' },
+      { picker: 'Juliette Mendoza', estado: 'assigned' }, { picker: 'Simón Sabathier', estado: 'done' },
+      { picker: '', estado: 'assigned' },
+    ])).toBe(2);
+  });
+
+  it('«(Apoyo)», tildes y mayúsculas no la duplican', () => {
+    expect(personasEnCurso([
+      { picker: 'Simón Sabathier (Apoyo)', estado: 'assigned' }, { picker: 'simon sabathier', estado: 'assigned' },
+    ])).toBe(1);
+  });
+
+  it('va en el reporte, en el texto copiado y en la hoja impresa; sin nada en curso no se nombra', () => {
+    const dos = armarReporte({ fecha: '2026-12-30', hora: '14:40',
+      movimientos: [mov({ cod: '01TPS' }), mov({ cod: '02SCL' }), mov({ cod: '05LP', picker: 'Juliette Mendoza' })],
+      extras: { porTienda: new Map(), fueraDelDia: [] }, estados: { lista: 0, 'en-curso': 3, 'sin-empezar': 0 },
+      auditorias: { validadas: 0, enCurso: 0 }, pallets: null });
+    expect(dos.movimientos.personasEnCurso).toBe(2);
+    expect(textoReporte(dos)).toContain('> Hechos 0 · En curso 3 · 2 personas en curso');
+    expect(htmlReporte(dos)).toContain('<b>2</b>personas en curso');
+    const ninguno = armarReporte({ fecha: '2026-12-30', hora: '18:00', movimientos: [mov({ cod: '01TPS', estado: 'done' })],
+      extras: { porTienda: new Map(), fueraDelDia: [] }, estados: { lista: 1, 'en-curso': 0, 'sin-empezar': 0 },
+      auditorias: { validadas: 0, enCurso: 0 }, pallets: null });
+    expect(textoReporte(ninguno)).toContain('> Hechos 1 · En curso 0\n');
+  });
+});
+
+describe('unidadesDesglosadas', () => {
+  it('el total y de qué son; los que no hubo, solo los tres de siempre', () => {
+    expect(unidadesDesglosadas(contarPalletsDelDia([{ tipo: 'P', peso_kg: 1 }, { tipo: 'C', peso_kg: null }])))
+      .toBe('2 unidades: Pallets 1 · Bultos 0 · Chocolates 0 · Contenedores 1');
+    expect(unidadesDesglosadas(contarPalletsDelDia([{ tipo: 'CH', peso_kg: null }]))).toBe('1 unidad: Pallets 0 · Bultos 0 · Chocolates 1');
+    expect(unidadesDesglosadas(contarPalletsDelDia([]))).toBe('0 unidades');
   });
 });
