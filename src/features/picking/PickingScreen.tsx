@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { usePestanaRecordada } from '@/hooks/usePestanaRecordada';
+import { panelAlAbrir, pestanaDesdeUrl, urlConPestana } from './marco/pestanaEnUrl';
 import { claveSesion, parseClaveSesion, TIPO_NOMBRE } from '@/lib/sessionStateKeys';
 import { CSS_IMPRESION_ETIQUETAS } from '@/features/despacho/shared/impresionEtiqueta';
 import { pesoVolumetrico } from '@/features/despacho/shared/medidasPallet';
@@ -178,6 +179,23 @@ export function PickingScreen() {
   const [selectorAbiertoManual, setSelectorAbiertoManual] = useState(false);
   const [rightTab, setRightTab]   = usePestanaRecordada('picking_tab',
     ['monitoreo', 'congelados', 'actividad', 'hoja', 'estadisticas', 'historial', 'configuracion', 'calendario'] as const, 'monitoreo');
+  // [MARCADOR] (30/12/2026) La pestaña que pide la dirección (`?pestana=planilla`), leída UNA vez al abrir: así el
+  // doble efecto de desarrollo no la vuelve a leer después de que el efecto de abajo la reescribe. Y al abrir, el panel
+  // del teléfono sigue a la pestaña: antes arrancaba siempre en la lista de tiendas, y un marcador de la Planilla
+  // mostraba la lista de Seco con el título «Planilla». Ver `marco/pestanaEnUrl.ts`.
+  const [pestanaDeUrl] = useState(() => (typeof window === 'undefined' ? null : pestanaDesdeUrl(window.location.search)));
+  useEffect(() => {
+    const tab = pestanaDeUrl ?? rightTab;
+    if (pestanaDeUrl && pestanaDeUrl !== rightTab) setRightTab(pestanaDeUrl);
+    setPanelView(panelAlAbrir(tab, 0));
+    // Solo al abrir: después manda la barra de abajo (`irAPestanaTelefono`).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // La dirección dice siempre la pestaña que se ve: un marcador o un ícono guardado desde cualquier pantalla abre en esa.
+  useEffect(() => {
+    try { window.history.replaceState(null, '', urlConPestana(window.location.href, rightTab)); }
+    catch { /* sin history: solo no queda en la dirección */ }
+  }, [rightTab]);
   // [P6] El monitoreo se separó en dos tabs que comparten la MISMA vista: 'monitoreo' (Seco:
   // aseo/comida, hogar y chocolates) y 'congelados'. `esTabCongelados` decide qué operaciones
   // se muestran y de qué calendario salen las tiendas del panel izquierdo.
