@@ -21,7 +21,8 @@
 // Estadísticas (ver `minutosDeLaUnion`), y la fila marca «en paralelo» la que se pisó con otra de la misma
 // persona, para que sus minutos no se lean como exclusivos.
 
-import { categoriaDeOrigin, esAuditoria } from '@/features/despacho/shared/aperturaOdoo';
+import { esAuditoria } from '@/features/despacho/shared/aperturaOdoo';
+import { especialidadDeOrigin } from '@/features/picking/seguimiento/especialidad';
 import { resolveStoreCode } from '@/features/picking/picking-utils';
 import { odooDateToISO } from '@/lib/fechaChile';
 import { minutosDeLaUnion } from '@/features/picking/seguimiento/resumenAuditoria';
@@ -67,11 +68,14 @@ const ms = (odoo: string | null): number | null => {
   return Number.isFinite(t) ? t : null;
 };
 
-/** ¿Es un movimiento de Congelados que es trabajo? Asignado o hecho, y no una auditoría. */
+/**
+ * ¿Es un movimiento de Congelados que es trabajo? Asignado o hecho, y no una auditoría. Con la misma regla de
+ * Estadísticas (`especialidadDeOrigin`): también los agregados de congelados o helado (30/12/2026).
+ */
 export function esDeCongelados(m: Pick<MovimientoOdoo, 'origin' | 'estado'>): boolean {
   if (m.estado !== 'done' && m.estado !== 'assigned') return false;
   if (esAuditoria(m.origin)) return false;
-  return categoriaDeOrigin(m.origin) === 'Congelados';
+  return especialidadDeOrigin(m.origin) === 'congelados';
 }
 
 /** Los Congelados del día `fecha`, en el orden en que se asignaron. */

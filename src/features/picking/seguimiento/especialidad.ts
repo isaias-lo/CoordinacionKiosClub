@@ -45,6 +45,14 @@
 // abastecimiento: es el mismo criterio del prefijo de arriba, que deja en Seco una «Devolución de
 // Congelados».
 //
+// ── Y LOS AGREGADOS DE CONGELADOS VAN A CONGELADOS (30/12/2026) ────────────────────────────────
+//
+// Pedido del coordinador al ver el respaldo del 30/12: dos «Agregado helado Congelados» (56PZA y 65POF), hechos por
+// Joe y Haisemberg con sus cuentas de Congelados, salían en la pestaña Seco. La misma regla de los de chocolates:
+// un origen escrito como agregado o abastecimiento que dice congelados o helado. En diciembre fueron 5: esos dos,
+// dos «Agregado Congelados» del 23/12 (34SMB y 65POF) y un «Abastecimiento Emergencia 58TAM con Congelados» del
+// 16/12. Una «Devolución de Congelados» sigue en Seco por el mismo prefijo.
+
 // ── MELI Y WALMART FULL QUEDAN FUERA (24/12/2026) ─────────────────────────────────────────────
 //
 // Son de otra área (decidido el 22/11 y confirmado el 24/12/2026): unos 40 movimientos del 01/11 al
@@ -90,6 +98,9 @@ export const NOMBRE_ESPECIALIDAD: Record<Especialidad, string> = {
 /** Un origen escrito como agregado o abastecimiento (o «FC …») que dice chocolates o candy box. */
 const AGREGADO_DE_CHOCOLATES = /^\s*(agregados?|abastecimiento|fc)\b.*\b(chocolates?|candy\s*box)\b/i;
 
+/** Lo mismo con congelados o helado (30/12/2026). */
+const AGREGADO_DE_CONGELADOS = /^\s*(agregados?|abastecimiento|fc)\b.*\b(congelados?|helados?)\b/i;
+
 /** La especialidad de un movimiento. Lo que no calza es seco — ver la cabecera. */
 export function especialidadDeOrigin(origin: string | null | undefined): Especialidad {
   // La regla de `categoriaDeOrigin`, no una copia: acá había otra igual, y cuando apareció
@@ -99,6 +110,7 @@ export function especialidadDeOrigin(origin: string | null | undefined): Especia
   if (/^Chocolate/i.test(c)) return 'chocolates';
   if (/^Congelados/i.test(c)) return 'congelados';
   if (AGREGADO_DE_CHOCOLATES.test(String(origin ?? ''))) return 'chocolates';
+  if (AGREGADO_DE_CONGELADOS.test(String(origin ?? ''))) return 'congelados';
   return 'seco';
 }
 

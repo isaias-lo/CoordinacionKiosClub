@@ -34,6 +34,8 @@ describe('esDeCongelados', () => {
     expect(esDeCongelados({ origin: 'Abastecimiento Congelados 67ACH 29/12/2026', estado: 'cancel' })).toBe(false);
     expect(esDeCongelados({ origin: 'AUDITORIA Abastecimiento Congelados 67ACH 29/12/2026', estado: 'done' })).toBe(false);
     expect(esDeCongelados({ origin: 'Abastecimiento Comida 67ACH 29/12/2026', estado: 'done' })).toBe(false);
+    // Los agregados de congelados también (30/12/2026): el «Agregado helado Congelados» de 65POF.
+    expect(esDeCongelados({ origin: 'Agregado helado Congelados 65POF 30/12/2026', estado: 'done' })).toBe(true);
   });
 });
 
