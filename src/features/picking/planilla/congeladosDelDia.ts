@@ -11,7 +11,8 @@
 //
 // El calendario de Congelados cambia seguido y guarda solo el vigente. Así que las filas son lo que se movió
 // ese día, esté o no en el calendario —el 29/12, 75PUC no estaba y tuvo movimiento—, y el calendario solo
-// marca «fuera del calendario» y, hoy, «sin movimiento». Decisión del coordinador del 30/12.
+// marca «fuera del calendario» y «sin movimiento»: hoy con el vigente, y un día pasado con su foto
+// (`calendario_dia`, desde el 30/12/2026), si la tiene. Decisión del coordinador del 30/12.
 //
 // ── LAS HORAS SON LA UNIÓN ────────────────────────────────────────────────────────────────────
 //

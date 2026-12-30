@@ -25,7 +25,7 @@ import { useIsMobile } from '@/features/despacho/rutas/utils/useIsMobile';
 import { AUTO_REFRESH_MS } from '../picking-types';
 import { fechaISOLocal } from '@/features/despacho/shared/fechaLocal';
 import { refreshCalendario } from '@/features/despacho/utils/useCalendario';
-import { codsDelDia } from '../planilla/codsDelDia';
+import { listaDeDiaPasado } from '../planilla/fotoDelCalendario';
 import { diasAPedir, tiendasConCarga } from '../planilla/loDelDia';
 import { diasPendientes, detallePendiente, ventanaAviso, type DiaPendiente } from '../planilla/diasPendientes';
 import { agruparConsultasPorDia } from '@/features/despacho/shared/consultasPorDia';
@@ -390,15 +390,37 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
   // que pedirle a Odoo. Ahora corre otra vez cuando cambian las tiendas con carga, que es un texto ordenado: en
   // un día pasado eso pasa una vez, al llegar la respuesta, y no reordena la lista mientras se mira, porque las
   // del calendario van en su orden y las demás al final en orden alfabético.
+  //
+  // Desde el 30/12/2026 primero va la FOTO de ese día (`calendario_dia`): la lista que armó Picking ese día, tal
+  // cual. Solo sin foto —los días de antes— vale la regla de arriba. Ver `planilla/fotoDelCalendario.ts`.
+  const [fotoDia, setFotoDia] = useState<{ fecha: string; seco: string[] | null; congelados: string[] | null } | null>(null);
+  useEffect(() => {
+    if (esHoy) return;
+    let vivo = true;
+    fetch(`/api/calendario-dia?fecha=${fecha}`)
+      .then(r => r.json())
+      .then((j: { ok?: boolean; seco?: unknown; congelados?: unknown } | null) => {
+        if (!vivo) return;
+        const lista = (x: unknown) => (j?.ok && Array.isArray(x) ? x.map(String) : null);
+        setFotoDia({ fecha, seco: lista(j?.seco), congelados: lista(j?.congelados) });
+      })
+      // Sin foto legible, la regla de antes: no se deja la Planilla esperando.
+      .catch(() => { if (vivo) setFotoDia({ fecha, seco: null, congelados: null }); });
+    return () => { vivo = false; };
+  }, [esHoy, fecha]);
+  const fotoListaDelDia = !esHoy && fotoDia?.fecha === fecha;
+  const fotoSeco = fotoListaDelDia ? fotoDia.seco : null;
   useEffect(() => {
     if (esHoy) { setCodsOtroDia(null); return; }
+    // Hasta saber si hay foto: así la lista no cambia de forma después de dibujarse.
+    if (!fotoListaDelDia) return;
     let vivo = true;
-    const carga = claveCarga ? claveCarga.split(',').map(cod => ({ cod })) : [];
+    const carga = claveCarga ? claveCarga.split(',') : [];
     refreshCalendario()
-      .then(cal => { if (vivo) setCodsOtroDia(codsDelDia(cal as never, fecha, carga)); })
-      .catch(() => { if (vivo) setCodsOtroDia(codsDelDia(null, fecha, carga)); });
+      .then(cal => { if (vivo) setCodsOtroDia(listaDeDiaPasado(fotoSeco, cal as never, fecha, carga)); })
+      .catch(() => { if (vivo) setCodsOtroDia(listaDeDiaPasado(fotoSeco, null, fecha, carga)); });
     return () => { vivo = false; };
-  }, [esHoy, fecha, claveCarga]);
+  }, [esHoy, fecha, claveCarga, fotoListaDelDia, fotoSeco]);
 
   const tiendas = useMemo(
     () => cods.map(cod => {
@@ -462,8 +484,8 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
       return quien?.persona || r(cuenta, seccionDeLado(true), fecha).persona || cuenta;
     };
   }, [historialDuenos, nombres, etiquetas, listaPersonas, fecha]);
-  // Hoy, el calendario de Congelados marca «fuera del calendario» y «sin movimiento». Un día pasado no: el
-  // calendario guarda solo el vigente (decisión del 30/12/2026).
+  // Hoy, el calendario de Congelados marca «fuera del calendario» y «sin movimiento». Un día pasado, solo si tiene
+  // foto (`calendario_dia`, desde el 30/12/2026): el calendario guarda solo el vigente.
   useEffect(() => {
     if (!verCongelados || !esHoy) return;
     let vivo = true;
@@ -497,7 +519,9 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
   }, [verCongelados, fecha, actualizado]);
   const estadoUnidadesCong: 'cargando' | 'listas' | 'error' =
     unidadesCong?.fecha !== fecha ? 'cargando' : unidadesCong.porRef ? 'listas' : 'error';
-  const calCongDelDia = esHoy && calCong?.fecha === fecha ? calCong.cods : null;
+  const calCongDelDia = esHoy
+    ? (calCong?.fecha === fecha ? calCong.cods : null)
+    : (fotoListaDelDia ? fotoDia.congelados : null);
   const filasCong = useMemo(() => filasDeCongelados(crudos, fecha, {
     persona: personaCongelados,
     unidades: unidadesCong?.fecha === fecha ? unidadesCong.porRef : null,
