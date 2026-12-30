@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabaseServer';
 import { verifyAuth } from '@/lib/apiAuth';
 import { resolveManualFields } from '@/features/control-interno/utils/controlCruceUtils';
+import { cuandoExportar } from './cuandoExportar';
 
 // ─── Helpers de timezone Santiago ────────────────────────────────────────────
 
@@ -146,22 +147,23 @@ export async function GET(req: NextRequest) {
   const sb     = supabaseServer();
   const config = await readConfig(sb);
 
-  if (!config.habilitado) {
-    return NextResponse.json({ skipped: 'disabled' });
-  }
-
-  const now         = santiagoDateParts();
-  const configHour  = parseInt(config.hora.split(':')[0], 10);
-
-  if (now.hour !== configHour) {
-    return NextResponse.json({ skipped: 'not time yet', currentHour: now.hour, configHour });
-  }
-
-  // Exportar el día ANTERIOR (al llegar las 7am de hoy, el día de ayer está completo)
+  // Exportar el día ANTERIOR (al llegar las 7am de hoy, el día de ayer está completo).
+  // Desde la hora configurada y no solo A esa hora: el cron es diario y en verano llega a las 08.
+  // Ver `cuandoExportar.ts`.
+  const now  = santiagoDateParts();
   const ayer = yesterday();
-
-  if (config.ultima_fecha === ayer.iso) {
-    return NextResponse.json({ skipped: 'already exported today', date: ayer.iso });
+  const decision = cuandoExportar({
+    habilitado: config.habilitado, hora: config.hora, horaActual: now.hour,
+    ultimaFecha: config.ultima_fecha, ayer: ayer.iso,
+  });
+  if (!decision.exportar) {
+    if (decision.motivo === 'not time yet') {
+      return NextResponse.json({ skipped: decision.motivo, currentHour: decision.horaActual, configHour: decision.horaConfigurada });
+    }
+    if (decision.motivo === 'already exported today') {
+      return NextResponse.json({ skipped: decision.motivo, date: ayer.iso });
+    }
+    return NextResponse.json({ skipped: decision.motivo });
   }
 
   const baseUrl = new URL(req.url).origin;
