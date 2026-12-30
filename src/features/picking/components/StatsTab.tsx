@@ -56,9 +56,9 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
       // subió o bajó. En paralelo y no uno después del
       // otro: son dos consultas pesadas y en serie la pantalla tardaría el doble.
       const previo = periodoAnterior(from, to);
-      // `conPacks` trae también las unidades como la hoja del bono (decisión del 24/12/2026). Solo
-      // para el período que se mira: leer cada línea de Odoo le suma de 5 a 13 s a un mes, y el
-      // período anterior sirve solo para las flechas, que van por SKU por hora.
+      // `conPacks` trae también las unidades como la hoja del bono (decisión del 24/12/2026). Desde el
+      // 30/12/2026 también para el período anterior: la flecha de «Como la hoja del bono» va con CPH
+      // (unidades hoja ÷ horas), y el coordinador decidió tenerla aunque cueste de 5 a 13 s más.
       const pedir = (d: string, h: string, conPacks = false) => fetch('/api/odoo', {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -67,7 +67,7 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
       });
       const [res, resPrevio] = await Promise.all([
         pedir(from, to, true),
-        pedir(previo.desde, previo.hasta).catch(() => null),
+        pedir(previo.desde, previo.hasta, true).catch(() => null),
       ]);
       const data = (await res.json()) as {
         stats?: PickerStatRow[]; error?: string; sinMedir?: number; truncado?: boolean;
@@ -77,7 +77,9 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
         /** `false` = no se pudo leer (27/12/2026): la tabla de nombres, lo anotado, las unidades como la hoja. */
         nombres?: boolean; anotado?: boolean; conPacks?: boolean;
         /** Las tandas abiertas más de 7 h (#935): la lista «No validadas a tiempo». */
-        noValidadasATiempo?: TandaNoValidada[] };
+        noValidadasATiempo?: TandaNoValidada[];
+        /** Lo de cada pack que la hoja no reconoce en el período (30/12/2026), para «Revisión». */
+        usoDePacks?: StatsCache['usoDePacks'] };
       if (!res.ok || data.error) throw new Error(data.error ?? 'Error Odoo');
       // Si el período anterior falla, la pantalla sigue andando SIN tendencia. Es un dato de
       // contexto: que falte no puede dejar sin ver los números del período que se pidió.
@@ -88,7 +90,7 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
         rowsPrevio: dPrevio?.stats ?? undefined, previoDesde: previo.desde, previoHasta: previo.hasta,
         sinMedir: data.sinMedir, truncado: data.truncado, unidadesDudosas: data.unidadesDudosas,
         porEspecialidad: data.porEspecialidad, porEspecialidadPrevio: dPrevio?.porEspecialidad ?? undefined,
-        registroOlas: data.registroOlas, noValidadasATiempo: data.noValidadasATiempo,
+        registroOlas: data.registroOlas, noValidadasATiempo: data.noValidadasATiempo, usoDePacks: data.usoDePacks,
         // Qué llegó, para avisar lo que no (`cargaDeEstadisticas.ts`). El período anterior falla en
         // silencio a propósito —la pantalla sigue sin flechas—, pero ahora se dice.
         llegoPrevio: Array.isArray(dPrevio?.stats), llegaronNombres: data.nombres, llegoAnotado: data.anotado,
@@ -190,6 +192,7 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
       truncado={cache?.truncado} unidadesDudosas={cache?.unidadesDudosas}
       registroOlas={cache?.registroOlas}
       noValidadas={cache?.noValidadasATiempo}
+      usoDePacks={cache?.usoDePacks ?? null}
       fueraDeLista={reparto}
       sinOdoo={hasOdoo ? null : avisoOdoo(motivoOdoo(odooDesactivado), 'no se pueden cargar las estadísticas')} />
   );

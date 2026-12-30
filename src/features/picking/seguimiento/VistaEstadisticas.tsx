@@ -43,6 +43,24 @@ import { htmlParaImprimir, type FilaImpresa } from './impresionEstadisticas';
 import { notasDeCelda } from './notasDeCelda';
 import { anchoBarra } from './tarjetaEstadisticas';
 import { TarjetasEstadisticas } from './TarjetasEstadisticas';
+import VistaBono from './VistaBono';
+import VistaRevision from './VistaRevision';
+import { useHojaDelBono } from './useHojaDelBono';
+import { esUnMes, mesDe, mesParaPedir, tablaBono, type DiaDeLaHoja } from './bonoComoLaHoja';
+import { porRevisar, revisionDelPeriodo } from './revisionDelPeriodo';
+import { estadoDelPack, type UsoDelPack } from './packsSinReconocer';
+import { DIAS_ESPECIALES, FERIADOS_CHILE } from './planillaFormulas';
+import { nombreDelMes } from './cierreDelMes';
+import { periodoAnterior } from './tendencia';
+
+/** Las pestañas de arriba (30/12/2026): «Rendimiento» es lo de siempre. */
+type PestanaEstadisticas = 'rendimiento' | 'bono' | 'revision';
+
+/** Sin el respaldo, los días hábiles con los feriados y días especiales que la app conoce (enteros). */
+const DIAS_DE_LA_APP: DiaDeLaHoja[] = [
+  ...FERIADOS_CHILE.map(f => ({ fecha: f.fecha, feriado: true, especial: false, vale: 0, salida: '' })),
+  ...DIAS_ESPECIALES.map(d => ({ fecha: d.fecha, feriado: false, especial: true, vale: null, salida: '' })),
+];
 
 // El orden de las columnas es el del mockup aprobado el 01/12/2026: primero la métrica con la que
 // se ordena y los dos ritmos que la acompañan, después los volúmenes, al final el tiempo. Cada
@@ -132,6 +150,8 @@ interface Props {
   noValidadas?: TandaNoValidada[];
   /** En el teléfono: tarjetas en vez de la tabla, y corre la página entera (28/12/2026). */
   telefono?: boolean;
+  /** Lo de cada pack que la hoja no reconoce en el período (`usoDePacks`), para «Revisión». */
+  usoDePacks?: Record<string, UsoDelPack> | null;
 }
 
 /**
@@ -153,7 +173,7 @@ function useHoy(): Date {
 export function VistaEstadisticas({
   rows: rowsTodas, rowsPrevio, canonicalNames, desde, hasta, onPeriodo, onActualizar, cargando, hayDatos, actualizadoEn, avisos, error, sinOdoo,
   sinMedir, truncado, unidadesDudosas, fueraDeLista, onAbrirConfig, porEspecialidad, porEspecialidadPrevio,
-  registroOlas, pedirPedidos, noValidadas, telefono = false,
+  registroOlas, pedirPedidos, noValidadas, telefono = false, usoDePacks = null,
 }: Props) {
   /** Qué especialidad se está mirando. `todas` junta el trabajo de cada persona en una fila.
    *  Abre en Seco desde el 24/12/2026 (decisión del coordinador sobre la revisión de Estadísticas):
@@ -181,6 +201,39 @@ export function VistaEstadisticas({
   /** Qué significa cada columna. Existía solo como `title` del encabezado: hay que saber que
    *  está para encontrarlo, y en una tablet no hay hover. */
   const [verAyuda, setVerAyuda] = useState(false);
+
+  // ── «Como la hoja del bono» y «Revisión» (30/12/2026) ─────────────────────────────────────
+  // Maqueta aprobada: https://claude.ai/artifact/66yD3BDDoJ1URo2kZut79u. Calculan sobre las filas que esta pantalla ya
+  // trajo de Odoo; del respaldo se lee solo lo que escribe la jefatura, y solo con una de las dos pestañas abierta.
+  const [pestana, setPestana] = useState<PestanaEstadisticas>('rendimiento');
+  const mes = useMemo(() => mesDe(hasta), [hasta]);
+  const esMes = esUnMes(desde, hasta, hoy);
+  const datosBono = useHojaDelBono(pestana !== 'rendimiento' && esMes, mes.desde, mes.hasta);
+  const tablaDelBono = useMemo(() => {
+    if (!esMes || !porEspecialidad || datosBono.estadoHoja === 'cargando') return null;
+    return tablaBono({
+      porEspecialidad, porEspecialidadAnterior: porEspecialidadPrevio ?? null,
+      marcas: datosBono.hoja?.marcas ?? [], dias: datosBono.hoja?.dias ?? DIAS_DE_LA_APP,
+      desde: mes.desde, hasta: mes.hasta, hoy,
+    });
+  }, [esMes, porEspecialidad, porEspecialidadPrevio, datosBono.estadoHoja, datosBono.hoja, mes, hoy]);
+  const resumenPacks = useMemo(() => {
+    if (!datosBono.packs || !usoDePacks) return null;
+    const conEfecto = datosBono.packs.filter(p => estadoDelPack(p, usoDePacks[String(p.productoId)]) === 'uno'
+      && (usoDePacks[String(p.productoId)]?.deMas ?? 0) > 0);
+    return { conEfecto: conEfecto.length, deMas: conEfecto.reduce((t, p) => t + (usoDePacks[String(p.productoId)]?.deMas ?? 0), 0) };
+  }, [datosBono.packs, usoDePacks]);
+  const revision = useMemo(() => (!esMes || datosBono.estadoHoja === 'cargando' ? null : revisionDelPeriodo({
+    desde: mes.desde, hasta: mes.hasta, hoy, tabla: tablaDelBono,
+    periodoHoja: datosBono.hoja?.periodoHoja ?? null,
+    diasSinUnidadesHoja: datosBono.hoja?.diasSinUnidadesHoja ?? [],
+    control: datosBono.hoja?.control ?? [], dias: datosBono.hoja?.dias ?? DIAS_DE_LA_APP,
+    noValidadas: noValidadas ? noValidadas.length : null, packs: resumenPacks,
+  })), [esMes, datosBono.estadoHoja, datosBono.hoja, mes, hoy, tablaDelBono, noValidadas, resumenPacks]);
+  const nRevisar = revision ? porRevisar(revision) : null;
+  const anterior = useMemo(() => (porEspecialidadPrevio ? periodoAnterior(desde, hasta) : null), [porEspecialidadPrevio, desde, hasta]);
+  const verMes = () => { const m = mesParaPedir(hasta, hoy); onPeriodo(m.desde, m.hasta); };
+  const enRendimiento = pestana === 'rendimiento';
 
   // Con un chip puesto, las filas son las de ESA especialidad. Si el servidor todavía no las
   // manda —un cache viejo, por ejemplo—, se cae a «todas» en vez de mostrar una tabla vacía.
@@ -398,6 +451,15 @@ export function VistaEstadisticas({
             {cargando ? 'Cargando…' : hayDatos ? 'Actualizar datos' : 'Cargar datos'}
           </button>
         </div>
+        {/* Las tres pestañas (30/12/2026). «Rendimiento» es la pantalla de siempre. */}
+        <div className="pk-tabs pk-est-tabs" role="tablist" aria-label="Qué mirar">
+          {([['rendimiento', 'Rendimiento'], ['bono', telefono ? 'Bono' : 'Como la hoja del bono'], ['revision', 'Revisión']] as const).map(([k, l]) => (
+            <button key={k} type="button" role="tab" aria-selected={pestana === k}
+              className={`pk-tab${pestana === k ? ' on' : ''}`} onClick={() => setPestana(k)}>
+              {l}{k === 'revision' && nRevisar !== null && nRevisar > 0 && <span className="n">{nRevisar}</span>}
+            </button>
+          ))}
+        </div>
         {eligiendo && (
           <div className="pk-hrow">
             <label className="pk-sub" htmlFor="stats-desde">Desde</label>
@@ -413,6 +475,7 @@ export function VistaEstadisticas({
             filas son el MISMO cálculo corrido sobre los movimientos de esa especialidad, con
             sus horas y su ritmo. Por eso Flores aparece en «Congelados» con 52 u/h y en «Seco»
             con 726, y no con su promedio mezclado. Ver `especialidad.ts`. */}
+        {enRendimiento && (
         <div className="pk-esp" role="group" aria-label="Especialidad">
           {porEspecialidad && rowsTodas.length > 0 && (
             <>
@@ -438,7 +501,8 @@ export function VistaEstadisticas({
             <i aria-hidden="true" /> Auditoría
           </button>
         </div>
-        {!verAuditoria && calidad.length > 0 && (
+        )}
+        {enRendimiento && !verAuditoria && calidad.length > 0 && (
           // Cuánto de lo que se ve está bien medido (28/12/2026). Ver `calidadDeLosDatos.ts`.
           <div className="pk-calidad" role="group" aria-label="Calidad de los datos">
             <b>Calidad de los datos</b>
@@ -447,7 +511,7 @@ export function VistaEstadisticas({
             ))}
           </div>
         )}
-        {!verAuditoria && (
+        {enRendimiento && !verAuditoria && (
         <div className="pk-kpis seis">
           <div className="pk-kpi"><span className="l">Operaciones</span><span className="v">{miles(t.ops)}</span></div>
           {/* «SKU» a secas: suma líneas, y un SKU que va a 30 tiendas cuenta 30 veces, así que
@@ -470,7 +534,24 @@ export function VistaEstadisticas({
         )}
       </div>
 
-      {verAuditoria ? <VistaAuditoria desde={desde} hasta={hasta} /> : (
+      {!enRendimiento ? (
+        <div className="pk-content">
+          {pestana === 'bono' ? (
+            <VistaBono tabla={tablaDelBono} esMes={esMes} mesTexto={nombreDelMes(mes.desde)} onVerMes={verMes}
+              desde={esMes ? mes.desde : desde} hasta={esMes ? mes.hasta : hasta} periodoHoja={datosBono.hoja?.periodoHoja ?? null}
+              sinHoja={datosBono.estadoHoja === 'error'} cargandoHoja={esMes && datosBono.estadoHoja === 'cargando'}
+              anterior={anterior} conUnidadesHoja={rowsTodas.some(r => r.unidadesHoja !== undefined)} telefono={telefono} />
+          ) : esMes ? (
+            <VistaRevision grupos={revision} cargando={datosBono.estadoHoja === 'cargando'} sinHoja={datosBono.estadoHoja === 'error'}
+              packs={datosBono.packs} packsError={datosBono.estadoPacks === 'error'} uso={usoDePacks}
+              periodoTexto={nombreDelMes(mes.desde)} hoy={hoy} telefono={telefono} />
+          ) : (
+            <VistaBono tabla={null} esMes={false} mesTexto={nombreDelMes(mes.desde)} onVerMes={verMes}
+              desde={desde} hasta={hasta} periodoHoja={null} sinHoja={false} cargandoHoja={false}
+              anterior={null} conUnidadesHoja telefono={telefono} />
+          )}
+        </div>
+      ) : verAuditoria ? <VistaAuditoria desde={desde} hasta={hasta} /> : (
       <div className="pk-content">
         {truncado && (
           // El período alcanzó el tope de operaciones que Odoo devuelve, así que los números

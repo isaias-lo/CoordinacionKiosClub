@@ -207,3 +207,72 @@ button.pk-tarjeta:focus-visible{outline:2px solid #2B4BC8;outline-offset:2px}
 .pk-tarjeta .barra i{display:block;height:100%;border-radius:3px;background:#2B4BC8}
 .pk-tarjeta .tres{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;font-size:12px;color:#6B7280}
 .pk-tarjeta .tres b{display:block;font-size:14px;color:#14161B;font-variant-numeric:tabular-nums}
+
+/* ── «Como la hoja del bono» y «Revisión» (30/12/2026): ver VistaBono.tsx y VistaRevision.tsx ── */
+.pk-bono,.pk-revision{display:flex;flex-direction:column;gap:14px}
+.pk-reglas{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12.5px;color:#4B5160;background:#F8FAFC;border:1px solid #E4E7EC;border-radius:10px;padding:8px 12px}
+.pk-reglas b{color:#14161B}.pk-reglas b.ambar{color:#92400E}
+.pk-kpi.aviso .pk-plan{color:#92400E;font-weight:600}
+.pk-bsubt{font-size:12.5px;color:#6B7280;font-weight:500;margin-left:8px}
+.pk-bscroll{overflow-x:auto}
+.pk-btabla{min-width:980px}
+.pk-btabla th.n,.pk-btabla td.n,.pk-rtabla th.n,.pk-rtabla td.n{text-align:right;font-variant-numeric:tabular-nums}
+.pk-btabla td{vertical-align:top}
+.pk-btabla td.pu{color:#6B7280;font-family:'IBM Plex Mono',monospace;font-size:12px;width:34px}
+.pk-btabla td.nom,.pk-rtabla td.nom{font-weight:600}
+.pk-bsub{display:block;font-size:11.5px;color:#64748B;font-weight:500}
+.pk-bsub.bajo{color:#B45309;font-weight:600}
+.pk-bbarra{display:block;height:5px;border-radius:3px;background:#EEF0F4;overflow:hidden;margin:4px 0 0 auto;width:90px}
+.pk-bbarra.ancho{width:100%;margin:0}
+.pk-bbarra i{display:block;height:100%;background:#2B4BC8}
+.pk-bbarra.bajo i{background:#D97706}
+.pk-bchip{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11.5px;font-weight:600;white-space:nowrap;margin:0 4px 2px 0}
+.pk-bchip.piso{background:#FEF2F2;color:#991B1B;border:1px solid #FCA5A5}
+.pk-bchip.horas{background:#FFFBEB;color:#92400E;border:1px solid #FCD34D}
+.pk-bchip.pocas{background:#F1F5F9;color:#475569;border:1px solid #E2E8F0}
+.pk-bchip.ok{color:#94A3B8;padding:0}
+.pk-bflecha.sube{color:#15803D;font-weight:600}.pk-bflecha.baja{color:#B91C1C;font-weight:600}
+.pk-bno{color:#B91C1C;font-weight:600}
+.pk-blee{font-size:12.5px;color:#4B5160;line-height:1.55;display:grid;gap:6px}
+.pk-blee b{color:#14161B}
+.pk-btitulo{margin:4px 2px 0;font-size:14px}.pk-btitulo span{color:#6B7280;font-weight:500}
+.pk-btarjetas{display:grid;gap:8px}
+.pk-btarjeta{background:#fff;border:1px solid #E4E7EC;border-radius:12px;padding:10px 12px;display:grid;gap:6px}
+.pk-btarjeta .t1{display:flex;align-items:center;gap:8px}
+.pk-btarjeta .pu{display:inline-flex;width:22px;height:22px;border-radius:6px;align-items:center;justify-content:center;font-weight:700;font-size:12px;background:#EEF2FF;color:#1E3A8A}
+.pk-btarjeta .g{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+.pk-btarjeta .g b{font-size:24px;color:#1E3A8A;font-weight:800;font-variant-numeric:tabular-nums}
+.pk-btarjeta .g span{font-size:12px;color:#6B7280}
+.pk-btarjeta .tres{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;font-size:12px;color:#6B7280}
+.pk-btarjeta .tres b{display:block;font-size:14px;color:#14161B;font-variant-numeric:tabular-nums}
+.pk-btarjeta .tres .s{display:block;font-size:11px;color:#64748B}
+.pk-btarjeta .tres .s.bajo{color:#B45309;font-weight:600}
+.pk-rgrupo{display:flex;flex-direction:column;gap:8px}
+.pk-rgrupo>h3{margin:4px 2px 0;font-size:13px;color:#334155}
+.pk-ritem{background:#fff;border:1px solid #E4E7EC;border-left-width:4px;border-radius:10px;padding:10px 14px;display:grid;gap:4px}
+.pk-ritem.jefatura{border-left-color:#D97706}.pk-ritem.tu{border-left-color:#2B4BC8}.pk-ritem.bien{border-left-color:#16A34A}
+.pk-ritem b{font-size:14px}.pk-ritem .tx{font-size:13px;color:#334155;line-height:1.5}
+.pk-ritem .donde{font-size:12px;color:#64748B}.pk-ritem .donde b{font-size:12px;color:#334155}
+.pk-rpacks-cuerpo{padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.pk-rres{margin:0;font-size:13px;color:#334155}
+.pk-racciones{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.pk-raviso{font-size:12.5px;color:#15803D;font-weight:600}
+.pk-rtabla{min-width:900px}
+.pk-rtabla code,.pk-rtarjeta code{font-family:'IBM Plex Mono',monospace;font-size:12px}
+.pk-rsin{font-size:12px;color:#B45309;font-weight:600}
+.pk-rtabla td.mas,.pk-rtarjeta .mas{color:#B91C1C;font-weight:700}
+.pk-rtabla td.cero,.pk-rtarjeta .cero{color:#94A3B8}
+.pk-rchip{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11.5px;font-weight:600;white-space:nowrap}
+.pk-rchip.uno{background:#FEF2F2;color:#991B1B;border:1px solid #FCA5A5}
+.pk-rchip.ok{background:#F0FDF4;color:#166534;border:1px solid #BBF7D0}
+.pk-rchip.quieto{background:#F1F5F9;color:#475569;border:1px solid #E2E8F0}
+.pk-rtarjetas{display:grid;gap:8px}
+.pk-rtarjeta{border:1px solid #E4E7EC;border-radius:10px;padding:9px 11px;display:grid;gap:4px;font-size:13px}
+.pk-rtarjeta .f{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
+.pk-rtarjeta .nom{font-weight:600}.pk-rtarjeta .d{font-size:12px;color:#475569}
+.pk-rdet summary{cursor:pointer;font-size:12.5px;color:#334155;font-weight:600}
+.pk-rdet pre{white-space:pre-wrap;font-size:12px;background:#F8FAFC;border:1px solid #E4E7EC;border-radius:8px;padding:10px;max-height:320px;overflow:auto}
+.pk-rdet ol{font-size:12.5px;color:#4B5160;margin:6px 0 0;padding-left:20px}
+.pk-tabs.pk-est-tabs{flex-wrap:nowrap;overflow-x:auto;border-bottom:1px solid #E4E7EC;margin-top:-4px}
+.pk-main.pk-seguimiento.telefono .pk-est-tabs .pk-tab{padding:8px 10px;font-size:13px}
+.pk-tab .n{display:inline-block;padding:0 6px;border-radius:999px;background:#FEF3C7;color:#92400E;font-size:11px;font-weight:700}

@@ -184,6 +184,9 @@ export interface StatsCache {
   llegaronNombres?: boolean;
   llegoAnotado?: boolean;
   llegoConPacks?: boolean;
+  /** Lo de cada pack que la hoja del bono no reconoce en el período, por id del suelto (30/12/2026). Lo usa
+   *  «Revisión». Ver `seguimiento/packsSinReconocer.ts`. */
+  usoDePacks?: Record<string, { movs: number; unidades: number; deMas: number }>;
 }
 
 export type PickerType = 'P' | 'C' | 'B' | 'CH' | 'CC' | 'CN';
