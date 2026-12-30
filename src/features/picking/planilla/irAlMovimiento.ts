@@ -5,7 +5,8 @@
 //   · 2 h 30: la celda de esa tanda, que ya está en rojo; si la tanda tiene varias tiendas, la primera;
 //   · sin tanda: su último movimiento validado (la «última: 18FLO» del aviso);
 //   · si un filtro esconde la fila, la Planilla pasa a «Todas»;
-//   · Congelados no se dibuja en la Planilla (`movimientosDesdeOdoo` lo descarta): ese nombre no lleva a ninguna parte.
+//   · Congelados: desde el 30/12/2026 tiene su vista en la Planilla (`VistaCongelados`), así que su nombre lleva ahí,
+//     a la fila de su tanda. Antes no llevaba a ninguna parte, porque `movimientosDesdeOdoo` lo descarta.
 //
 // Cada celda de la tabla y de las tarjetas del teléfono lleva su tienda y su tanda (`data-pl-cod`, `data-pl-tanda`),
 // y cada fila su tienda (`data-pl-fila`).
@@ -18,21 +19,23 @@ export interface Destino {
   tanda: string;
   /** Las tiendas donde buscarla, en orden: la primera es a la que se lleva. */
   cods: string[];
+  /** Es de Congelados: se busca en la vista Congelados, no en la matriz. */
+  congelados?: true;
 }
 
-/** Lo que la Planilla dibuja: Seco y Chocolates. Congelados no. */
-const enLaPlanilla = (e: Especialidad) => e !== 'congelados';
+/** Congelados va a su propia vista; Seco y Chocolates, a la matriz. */
+const conVista = (e: Especialidad, d: Destino): Destino => (e === 'congelados' ? { ...d, congelados: true } : d);
 
 export function destinoDeTandaLarga(t: TandaLarga): Destino | null {
   const tanda = t.tanda.trim();
-  if (!enLaPlanilla(t.especialidad) || !tanda) return null;
-  return { tanda, cods: t.tiendas.filter(Boolean) };
+  if (!tanda) return null;
+  return conVista(t.especialidad, { tanda, cods: t.tiendas.filter(Boolean) });
 }
 
 export function destinoDeSinTanda(s: SinTanda): Destino | null {
   const tanda = s.ultimaTanda.trim();
-  if (!enLaPlanilla(s.especialidad) || !tanda) return null;
-  return { tanda, cods: s.ultimaTienda ? [s.ultimaTienda] : [] };
+  if (!tanda) return null;
+  return conVista(s.especialidad, { tanda, cods: s.ultimaTienda ? [s.ultimaTienda] : [] });
 }
 
 /** Una celda de la Planilla como la marca la página. */

@@ -22,9 +22,11 @@ describe('a dónde lleva cada nombre', () => {
     expect(destinoDeSinTanda({ ...bodegaWeb, especialidad: 'chocolates' })).not.toBeNull();
   });
 
-  it('Congelados no se dibuja en la Planilla: el nombre no lleva a ninguna parte', () => {
-    expect(destinoDeTandaLarga({ ...larga, especialidad: 'congelados' })).toBeNull();
-    expect(destinoDeSinTanda({ ...bodegaWeb, especialidad: 'congelados' })).toBeNull();
+  it('Congelados lleva a su vista (30/12/2026), a la fila de su tanda', () => {
+    expect(destinoDeTandaLarga({ ...larga, especialidad: 'congelados' }))
+      .toEqual({ tanda: 'BATCH/DT/77405', cods: ['33CON'], congelados: true });
+    expect(destinoDeSinTanda({ ...bodegaWeb, especialidad: 'congelados' }))
+      .toEqual({ tanda: 'BATCH/DT/77832', cods: ['29CFL'], congelados: true });
   });
 
   it('sin tanda conocida no hay a dónde llevar', () => {

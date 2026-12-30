@@ -13,6 +13,7 @@ import { buscadorDeNombres, personaDeCuenta } from '@/features/picking/seguimien
 import { horaDeAsignacion } from '@/features/picking/planilla/horasPlanilla';
 import { fechaParaOrigen } from '@/features/picking/planilla/auditores';
 import type { SeccionPlanilla } from '@/features/picking/planilla/armarPlanilla';
+import { esDeCongelados } from '@/features/picking/planilla/congeladosDelDia';
 import { pideSeccionPorProductos, seccionPorProductos } from '@/features/picking/planilla/columnaExtra';
 import { correccionPara, indiceCorrecciones, type CorreccionAuditor } from '@/features/picking/planilla/correccionAuditor';
 import { paraResumen, resumenDeAuditorias } from '@/features/picking/seguimiento/resumenAuditoria';
@@ -930,6 +931,54 @@ export async function POST(req: NextRequest) {
         }
       }
       return NextResponse.json({ ok: true, movimientos });
+    }
+
+    /* ── congelados_unidades ──
+       [PLANILLA] Las unidades COMO LA HOJA DEL BONO de los Congelados validados de uno o varios días, por
+       referencia del movimiento. Las pide solo la vista Congelados de la Planilla, mientras se mira
+       (decisión del 30/12/2026: unidades como en Estadísticas). Un día son unos 25 movimientos y 800 líneas:
+       una llamada. La conversión es la misma de `conPacks` en `picking_stats_range`, con la lista de
+       materiales en caché. Ver `planilla/congeladosDelDia.ts`. */
+    if (action === 'congelados_unidades') {
+      const pedidas: unknown = body.fechas;
+      const fechas = Array.isArray(pedidas)
+        ? [...new Set(pedidas.filter((d): d is string =>
+            typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)))]
+        : [];
+      // El mismo tope que `planilla_dia`, que es de donde salen estos días.
+      if (fechas.length === 0 || fechas.length > 4) {
+        return NextResponse.json({ ok: false, error: 'fechas inválidas' }, { status: 400 });
+      }
+      const refPorId = new Map<number, string>();
+      for (const fecha of fechas) {
+        for (const p of await getDayPickings(fecha, true)) {
+          if (p.state === 'done' && esDeCongelados({ origin: p.origin, estado: p.state })) refPorId.set(p.id, p.name);
+        }
+      }
+      const ids = [...refPorId.keys()];
+      const unidades: Record<string, number> = {};
+      if (ids.length) {
+        const tabla = tablaDePacks(await packsCacheados());
+        const lineas: LineaMovida[] = [];
+        for (let i = 0; i < ids.length; i += 500) {
+          const parte = (await odooRpc(url, {
+            service: 'object', method: 'execute_kw',
+            args: [db, uid, apiKey, 'stock.move.line', 'web_search_read',
+              [[['picking_id', 'in', ids.slice(i, i + 500)], ['state', '=', 'done']],
+               { picking_id: {}, product_id: {}, quantity: {} }], {}],
+          })) as { records: Array<{ picking_id: number | false; product_id: number | false; quantity: number }> };
+          for (const l of parte.records) {
+            if (typeof l.picking_id === 'number' && typeof l.product_id === 'number') {
+              lineas.push({ picking_id: l.picking_id, product_id: l.product_id, quantity: l.quantity });
+            }
+          }
+        }
+        for (const [id, u] of unidadesComoLaHoja(lineas, tabla)) {
+          const ref = refPorId.get(id);
+          if (ref) unidades[ref] = u.comoLaHoja;
+        }
+      }
+      return NextResponse.json({ ok: true, unidades });
     }
 
     /* ── auditorias_dia ──
