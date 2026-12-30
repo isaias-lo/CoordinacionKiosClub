@@ -14,6 +14,7 @@ import {
 import { CD, ordenarPorCercania, urlRutaGoogle } from '../utils/rutas';
 import { nombresTecnicos } from '../utils/rutasHoy';
 import { Aviso, Tarjeta } from '../ui';
+import { repartirCanasta } from '../utils/listaTiendas';
 import { MapaRuta, type PinMapa } from './MapaRuta';
 
 const AZUL = '#0F5E9C';
@@ -33,8 +34,12 @@ const TEXTO_URGENCIA: Record<string, string> = { urgente: 'Urgente', media: 'Med
  * igual: esta pantalla solo evita ofrecerlo.
  */
 export function ArmarRuta(
-  { solicitudes, tiendas, fichas, alPublicar }:
-  { solicitudes: SolicitudMant[]; tiendas: TiendaMant[]; fichas: FichaTienda[]; alPublicar: () => void },
+  { solicitudes, tiendas, fichas, alPublicar, desdeTablero = [] }:
+  {
+    solicitudes: SolicitudMant[]; tiendas: TiendaMant[]; fichas: FichaTienda[]; alPublicar: () => void;
+    /** Las tiendas que Jesús juntó con «+ A la ruta» en el Tablero (tablero 18). */
+    desdeTablero?: string[];
+  },
 ) {
   const hoy = fechaChile();
   const dias = useMemo(() => opcionesDeDia(hoy), [hoy]);
@@ -42,7 +47,9 @@ export function ArmarRuta(
   const fuera = useMemo(() => fueraDeLaLista(solicitudes, tiendas), [solicitudes, tiendas]);
   const porCodigo = useMemo(() => new Map(candidatas.map(c => [c.codigo, c])), [candidatas]);
 
-  const [ruta, setRuta] = useState<string[]>([]);
+  // La canasta del Tablero entra una sola vez, al abrir: después la ruta es de quien la arma.
+  const [canasta] = useState(() => repartirCanasta(desdeTablero, candidatas));
+  const [ruta, setRuta] = useState<string[]>(canasta.van);
   const [desmarcados, setDesmarcados] = useState<Set<string>>(new Set());
   const [tecnicos, setTecnicos] = useState<TecnicoMant[] | null>(null);
   const [elegidos, setElegidos] = useState<string[]>([]);
@@ -102,6 +109,13 @@ export function ArmarRuta(
   return (
     <div className="space-y-3">
       {publicada && <Aviso tono="ok"><strong>Ruta publicada.</strong> {publicada}</Aviso>}
+      {!publicada && canasta.noVan.length > 0 && (
+        <Aviso tono="aviso">
+          {canasta.noVan.map(c => tiendas.find(t => t.codigo.toUpperCase() === c.toUpperCase())?.nombre ?? c).join(', ')}
+          {canasta.noVan.length === 1 ? ' no tiene' : ' no tienen'} trabajo para programar ahora (está en espera, en otra ruta o
+          por revisar), así que no {canasta.noVan.length === 1 ? 'entró' : 'entraron'} a la ruta.
+        </Aviso>
+      )}
       {error && <Aviso tono="error">{error}</Aviso>}
       {tecnicos !== null && tecnicos.length === 0 && !error && (
         <Aviso tono="aviso">
