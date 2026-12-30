@@ -67,7 +67,13 @@
 //
 // Se quedan, aunque el favorito de Odoo de la hoja del bono los deje fuera por la ubicación: las
 // aperturas, 78FER (una tienda cuyo destino en Odoo se llama «Stock») y los exhibidores. Son
-// trabajo de tienda. Falabella Full (88FAL) tampoco sale: no hay una decisión que lo diga.
+// trabajo de tienda.
+//
+// Falabella Full (88FAL) sale también, por decisión del coordinador del 29/12/2026: la fila
+// «Falabella full» de la hoja de olas casi nunca se llenó (1 nombre en 59 filas desde el 23/07, y
+// ninguna desde el 10/11), la hoja del bono nunca lo contó, y de sus 45 movimientos desde julio, 30
+// los hicieron Abastecimiento, Inventario y Control Interno. Estadísticas contaba los otros 15, unos
+// 3 al mes; en noviembre, 3 movimientos y ~392 unidades. Todos van a 88FAL/Stock.
 
 import { categoriaDeOrigin } from '@/features/despacho/shared/aperturaOdoo';
 
@@ -96,8 +102,8 @@ export function especialidadDeOrigin(origin: string | null | undefined): Especia
   return 'seco';
 }
 
-/** Los destinos de Odoo de otras áreas: Meli Full, Walmart Full y la Web. Ver la cabecera. */
-export const DESTINOS_DE_OTRAS_AREAS: ReadonlySet<string> = new Set(['88ML', '88WLT', '99WEB']);
+/** Los destinos de Odoo de otras áreas: Meli Full, Walmart Full, la Web y Falabella Full. Ver la cabecera. */
+export const DESTINOS_DE_OTRAS_AREAS: ReadonlySet<string> = new Set(['88ML', '88WLT', '99WEB', '88FAL']);
 
 /** Lo de otras áreas por el texto del origen: Meli, Walmart Full, Seremi y los traspasos a la Web. */
 const ORIGEN_DE_OTRAS_AREAS = /\bmeli\b|mercado\s*libre|walmart\s*full|seremi|traspaso\b.*\bweb/i;
