@@ -394,11 +394,13 @@ async function _leerPacksDeOdoo(): Promise<PackDeProducto[]> {
   const componentes = (await odooRpc(url, {
     service: 'object', method: 'execute_kw',
     args: [db, uid, apiKey, 'mrp.bom.line', 'web_search_read',
-      [[], { bom_id: {}, product_id: {}, product_qty: {} }], {}],
+      [[], { bom_id: {}, product_id: {}, product_qty: {}, product_tmpl_id: {} }], {}],
   })) as { records: ComponenteDeOdoo[] };
   return packsDeListas(listas.records, componentes.records);
 }
-const packsCacheados = unstable_cache(_leerPacksDeOdoo, ['odoo-packs-lista-materiales'], { revalidate: 21_600 });
+// «-v2» (29/12/2026): cada pack trae ahora las plantillas para seguir los packs hechos de packs; con
+// la clave vieja, la caché serviría hasta seis horas packs sin ellas. Son unos 270 KB más.
+const packsCacheados = unstable_cache(_leerPacksDeOdoo, ['odoo-packs-lista-materiales-v2'], { revalidate: 21_600 });
 
 /**
  * [PLANILLA] La sección de cada Agregado o Solicitud según sus PRODUCTOS: la de la mayoría de sus

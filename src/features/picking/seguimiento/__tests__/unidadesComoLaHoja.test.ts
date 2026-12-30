@@ -48,7 +48,18 @@ describe('tipoDePack', () => {
 describe('packsDeListas', () => {
   it('una lista de UN componente es un pack: 1 pack ← N unidades', () => {
     const packs = packsDeListas([lista(1, 'FBEBMTN06P')], [comp(1, 500, 12)]);
-    expect(packs).toEqual([{ productoId: 500, n: 12, codigoPack: 'FBEBMTN06P' }]);
+    expect(packs).toEqual([{ productoId: 500, n: 12, codigoPack: 'FBEBMTN06P', plantilla: 1001 }]);
+  });
+
+  it('guarda la plantilla del pack y la del componente, para seguir los packs hechos de packs', () => {
+    // FCARJEL20P (lista 2, plantilla 1002) ← 2 × FCARJEL19P (producto y plantilla 17185, que es la
+    // lista 1 → plantilla 1001 en estos datos de prueba).
+    const packs = packsDeListas(
+      [lista(1, 'FCARJEL19P'), lista(2, 'FCARJEL20P')],
+      [{ ...comp(1, 17187, 24), product_tmpl_id: 17186 }, { ...comp(2, 17185, 2), product_tmpl_id: 1001 }],
+    );
+    expect(packs[1]).toEqual({ productoId: 17185, n: 2, codigoPack: 'FCARJEL20P', plantilla: 1002, plantillaDelComponente: 1001 });
+    expect(tablaDePacks(packs).comoLaHoja.get(17187)).toEqual([48, 24]);
   });
 
   it('una lista de varios componentes es una receta, no un pack', () => {
@@ -104,23 +115,80 @@ describe('tablaDePacks', () => {
     expect(t.comoLaHoja.get(3)).toEqual([10]);
   });
 
-  it('los packs van ANTES que los masters, aunque el master sea más grande', () => {
-    // Tajín: pack de 2 (FCDMTAJ01P) y master de 12 (FCDMTAJ04M). Ordenar por tamaño fue el error
-    // del #855.
+  it('si el producto tiene packs, los masters no se usan, aunque el master sea más grande', () => {
+    // Tajín: pack de 2 (FCDMTAJ01P) y master de 12 (FCDMTAJ04M). En el código del analista,
+    // `opciones()` usa los packs si hay y si no los masters.
     const t = tablaDePacks([
       { productoId: 7, n: 12, codigoPack: 'FCDMTAJ04M' },
       { productoId: 7, n: 2, codigoPack: 'FCDMTAJ01P' },
     ]);
-    expect(t.comoLaHoja.get(7)).toEqual([2, 12]);
+    expect(t.comoLaHoja.get(7)).toEqual([2]);
   });
 
-  it('en la tabla completa, el pack sin código cuenta como pack, antes que los masters', () => {
+  it('en la tabla completa, el pack sin código cuenta como pack y deja fuera a los masters', () => {
     const t = tablaDePacks([
       { productoId: 8, n: 24, codigoPack: 'X01M' },
       { productoId: 8, n: 18, codigoPack: null },
     ]);
     expect(t.comoLaHoja.get(8)).toEqual([24]);
-    expect(t.todos.get(8)).toEqual([18, 24]);
+    expect(t.todos.get(8)).toEqual([18]);
+  });
+});
+
+describe('tablaDePacks: un pack hecho de packs se baja hasta la unidad', () => {
+  // Jelly Belly: FCARJEL19P (plantilla 17185) ← 24 unidades del producto 17187; FCARJEL20P ← 2 ×
+  // FCARJEL19P. En el código del analista, `a_unitario()` multiplica: 2 × 24 = 48.
+  const jellyBelly: PackDeProducto[] = [
+    { productoId: 17187, n: 24, codigoPack: 'FCARJEL19P', plantilla: 17185, plantillaDelComponente: 17186 },
+    { productoId: 17185, n: 2, codigoPack: 'FCARJEL20P', plantilla: 6773, plantillaDelComponente: 17185 },
+  ];
+
+  it('el pack de 2 × 24 queda como pack de 48 de la unidad, no como pack de 2 del pack', () => {
+    const t = tablaDePacks(jellyBelly);
+    expect(t.comoLaHoja.get(17187)).toEqual([48, 24]);
+    expect(t.comoLaHoja.has(17185)).toBe(false);
+  });
+
+  it('sin las plantillas no hay cadena: queda como antes', () => {
+    const t = tablaDePacks(jellyBelly.map(({ productoId, n, codigoPack }) => ({ productoId, n, codigoPack })));
+    expect(t.comoLaHoja.get(17187)).toEqual([24]);
+    expect(t.comoLaHoja.get(17185)).toEqual([2]);
+  });
+
+  it('para la hoja, la cadena no pasa por un pack sin código; para la tabla completa, sí', () => {
+    const t = tablaDePacks([
+      { productoId: 1, n: 12, codigoPack: null, plantilla: 50, plantillaDelComponente: 10 },
+      { productoId: 2, n: 4, codigoPack: 'X04M', plantilla: 60, plantillaDelComponente: 50 },
+    ]);
+    expect(t.comoLaHoja.get(2)).toEqual([4]);
+    expect(t.comoLaHoja.has(1)).toBe(false);
+    expect(t.todos.get(1)).toEqual([12]);
+  });
+
+  it('un master hecho de packs no se usa si la unidad tiene pack', () => {
+    const t = tablaDePacks([
+      { productoId: 1, n: 6, codigoPack: 'A06P', plantilla: 50, plantillaDelComponente: 10 },
+      { productoId: 50, n: 4, codigoPack: 'A24M', plantilla: 60, plantillaDelComponente: 50 },
+    ]);
+    expect(t.comoLaHoja.get(1)).toEqual([6]);
+  });
+
+  it('una plantilla con dos listas es ambigua: la cadena se detiene ahí', () => {
+    const t = tablaDePacks([
+      { productoId: 1, n: 12, codigoPack: 'B12P', plantilla: 50, plantillaDelComponente: 10 },
+      { productoId: 1, n: 10, codigoPack: 'B12P', plantilla: 50, plantillaDelComponente: 10 },
+      { productoId: 50, n: 2, codigoPack: 'B24P', plantilla: 60, plantillaDelComponente: 50 },
+    ]);
+    expect(t.comoLaHoja.get(1)).toEqual([12, 10]);
+    expect(t.comoLaHoja.get(50)).toEqual([2]);
+  });
+
+  it('una lista que se contiene a sí misma no cuelga la tabla', () => {
+    const t = tablaDePacks([
+      { productoId: 50, n: 2, codigoPack: 'C02P', plantilla: 60, plantillaDelComponente: 50 },
+      { productoId: 60, n: 3, codigoPack: 'C03P', plantilla: 50, plantillaDelComponente: 60 },
+    ]);
+    expect(t.comoLaHoja.size).toBeGreaterThan(0);
   });
 });
 
@@ -196,6 +264,26 @@ describe('como la hoja: packs antes que masters (casos reales de noviembre)', ()
   it('un producto que solo tiene master se convierte con el master', () => {
     // Frappuccino Mocha Starbucks: solo master de 6 (FCAFSTB07M).
     expect(linea(12, [{ productoId: 4, n: 6, codigoPack: 'FCAFSTB07M' }])).toBe(2);
+  });
+
+  it('12 Nongshim Hot & Spicy con pack de 18 y master de 12 son 12 sueltas, no 1 master', () => {
+    // 99REC/DT/146044 y otros dos de noviembre: la hoja contó 12. El #856 contaba 1.
+    expect(linea(12, [
+      { productoId: 17898, n: 18, codigoPack: 'FPRENON04P' },
+      { productoId: 17898, n: 12, codigoPack: 'FPRENON15M' },
+    ])).toBe(12);
+  });
+
+  it('48 Jelly Belly son 1 pack de 48 y 72 son 2 (48 + 24), como la hoja', () => {
+    // 99REC/DT/153788, noviembre: 48 unidades. 28 movimientos de noviembre tenían este producto en
+    // cantidades de 48 o más; sin la cadena se contaban de 24 en 24.
+    const packs: PackDeProducto[] = [
+      { productoId: 17187, n: 24, codigoPack: 'FCARJEL19P', plantilla: 17185, plantillaDelComponente: 17186 },
+      { productoId: 17185, n: 2, codigoPack: 'FCARJEL20P', plantilla: 6773, plantillaDelComponente: 17185 },
+    ];
+    expect(linea(48, packs)).toBe(1);
+    expect(linea(72, packs)).toBe(2);
+    expect(linea(24, packs)).toBe(1);
   });
 });
 
