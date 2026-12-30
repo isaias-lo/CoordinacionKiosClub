@@ -50,6 +50,24 @@
 // Son de otra área (decidido el 22/11 y confirmado el 24/12/2026): unos 40 movimientos del 01/11 al
 // 24/12 («Abastecimiento Meli Full …», «Abastecimiento Walmart Full …»), más dos agregados de Meli.
 // No van ni a Seco ni a ninguna otra: ver `fueraDeEstadisticas`.
+//
+// ── Y LO DEMÁS DE OTRAS ÁREAS, CON LA REGLA DE LA PLANILLA (29/12/2026) ───────────────────────
+//
+// Solo con el origen se colaba lo de Meli cuyo texto no lo dice: «Abastecimiento Prioritarios
+// 88ML», «Faltantes ML Full», y en diciembre «Abastecimiento Faltantes 28/12/2026», que va a
+// 88ML/Stock sin nombrar a Meli. La Planilla ya tenía la regla completa por decisión del coordinador
+// (`planilla/extrasPlanilla.ts`): Meli, Walmart y la Web se reconocen por el DESTINO (88ML, 88WLT,
+// 99WEB), y Seremi, que sí va a tiendas («Agregado Seremi a Tiendas 29CFL»), por el origen. Ahora
+// Estadísticas usa la misma. Medido del 21/09 al 29/12/2026: sale lo que sigue, y todo es de esas
+// áreas.
+//
+//     noviembre ... 88ML 2 mov · 963 u  ·  99WEB («Traspaso Seremi a Web») 3 · 330 u  ·  Seremi 5 · 83 u
+//     octubre ..... 88ML 2 · 367 u  ·  99WEB («No Etiquetados a Web») 1 · 88 u
+//     diciembre ... 88ML 4 · 354 u
+//
+// Se quedan, aunque el favorito de Odoo de la hoja del bono los deje fuera por la ubicación: las
+// aperturas, 78FER (una tienda cuyo destino en Odoo se llama «Stock») y los exhibidores. Son
+// trabajo de tienda. Falabella Full (88FAL) tampoco sale: no hay una decisión que lo diga.
 
 import { categoriaDeOrigin } from '@/features/despacho/shared/aperturaOdoo';
 
@@ -78,7 +96,18 @@ export function especialidadDeOrigin(origin: string | null | undefined): Especia
   return 'seco';
 }
 
-/** ¿Este movimiento queda fuera de Estadísticas? Meli y Walmart Full: otra área. Ver la cabecera. */
-export function fueraDeEstadisticas(origin: string | null | undefined): boolean {
-  return /\bmeli\b|mercado\s*libre|walmart\s*full/i.test(String(origin ?? ''));
+/** Los destinos de Odoo de otras áreas: Meli Full, Walmart Full y la Web. Ver la cabecera. */
+export const DESTINOS_DE_OTRAS_AREAS: ReadonlySet<string> = new Set(['88ML', '88WLT', '99WEB']);
+
+/** Lo de otras áreas por el texto del origen: Meli, Walmart Full, Seremi y los traspasos a la Web. */
+const ORIGEN_DE_OTRAS_AREAS = /\bmeli\b|mercado\s*libre|walmart\s*full|seremi|traspaso\b.*\bweb/i;
+
+/**
+ * ¿Este movimiento queda fuera de Estadísticas? Lo de otras áreas, por el origen o por el destino
+ * (`location_dest_id` como lo muestra Odoo: «88ML/Stock»). Ver la cabecera.
+ */
+export function fueraDeEstadisticas(origin: string | null | undefined, destino?: string | null): boolean {
+  if (ORIGEN_DE_OTRAS_AREAS.test(String(origin ?? ''))) return true;
+  const codigo = String(destino ?? '').split('/')[0].trim().toUpperCase();
+  return DESTINOS_DE_OTRAS_AREAS.has(codigo);
 }
