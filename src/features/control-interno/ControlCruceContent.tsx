@@ -964,7 +964,7 @@ export default function ControlCruceContent() {
           {/* Hora */}
           <label
             style={{ display: 'flex', alignItems: 'center', gap: 6 }}
-            title="El cron de Vercel (plan Hobby) corre fijo a las 11:00 UTC (07:00 Santiago). Cambiar esta hora actualiza la referencia guardada, pero NO cambia cuándo se dispara el cron en producción — eso requiere editar vercel.json y redeployar."
+            title="El cron de Vercel (plan Hobby) corre una vez al día a las 11:00 UTC: las 07:00 de Santiago en invierno y las 08:00 en verano. Exporta el día anterior en la primera pasada desde esta hora; una hora posterior a la del cron no exporta sola. Cambiar cuándo se dispara el cron requiere editar vercel.json y redeployar."
           >
             <span style={{ fontSize: 10, fontWeight: 700, color: 'rgba(255,255,255,0.35)', letterSpacing: '0.05em' }}>
               HORA DIARIA
