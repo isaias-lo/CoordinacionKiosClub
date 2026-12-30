@@ -30,7 +30,7 @@ import {
   leerBloqueDia, leerColaHoja, leerNombresDelBono, resumenPorDia,
 } from '@/lib/olasSheet';
 import { avisosFueraDelBono, nombresParaElBono } from '@/features/picking/planilla/nombresDelBono';
-import { nombresParaOlas, planRegistro } from '@/features/picking/planilla/registroOlas';
+import { nombresParaOlas, planRegistro, type LineaCongelados } from '@/features/picking/planilla/registroOlas';
 import { colorAlternado, describirEsqueleto, filasEsqueleto }
   from '@/features/picking/planilla/esqueletoOlas';
 import { SECCIONES, type MovimientoPlanilla, type SeccionPlanilla }
@@ -70,12 +70,32 @@ function saneado(crudos: unknown): MovimientoPlanilla[] {
   return out;
 }
 
+/**
+ * Lo de la vista Congelados (30/12/2026): quién, con qué cuenta y cuántas líneas. Lo que no trae persona no sirve.
+ * Como los movimientos, se registra lo que la pantalla muestra; el nombre que va en F lo decide el servidor.
+ */
+function congeladosSaneados(crudos: unknown): LineaCongelados[] {
+  if (!Array.isArray(crudos)) return [];
+  const out: LineaCongelados[] = [];
+  for (const c of crudos as Array<Record<string, unknown> | null>) {
+    const persona = String(c?.persona ?? '').trim();
+    if (!persona) continue;
+    out.push({
+      persona,
+      cuenta: String(c?.cuenta ?? '').trim(),
+      registros: Number(c?.registros ?? 0) || 0,
+      estado: String(c?.estado ?? ''),
+    });
+  }
+  return out;
+}
+
 export async function POST(request: NextRequest) {
   const actor = await verifyActor(request);
   if (!actor) return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
 
   let body: { fecha?: unknown; movimientos?: unknown; confirmar?: unknown;
-              crear?: unknown; cods?: unknown };
+              crear?: unknown; cods?: unknown; congelados?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -169,7 +189,7 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const base = planRegistro(movimientos, bloque.filas, porPersona);
+  const base = planRegistro(movimientos, bloque.filas, porPersona, congeladosSaneados(body.congelados));
   const plan = { ...base, avisos: [...base.avisos, ...avisosFueraDelBono(base.escrituras, fuera)] };
 
   // Sin confirmar: la vista previa. No se escribe nada.

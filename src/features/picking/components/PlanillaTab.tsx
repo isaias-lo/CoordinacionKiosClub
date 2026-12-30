@@ -848,6 +848,9 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
             .filter(m => m.estado === 'done' || m.estado === 'assigned')
             .map(m => ({ cod: m.cod, seccion: m.seccion, picker: m.picker,
                          cuenta: m.cuenta, registros: m.registros, estado: m.estado })),
+          // Y Congelados, como lo muestra su vista (30/12/2026): sus dos filas se llenan por persona. Todas las filas,
+          // no las del buscador. Ver `personasDeCongelados` en `registroOlas.ts`.
+          congelados: filasCong.map(f => ({ persona: f.persona, cuenta: f.cuenta, registros: f.registros, estado: f.estado })),
         }),
       });
       const j = await r.json().catch(() => null);
@@ -866,7 +869,7 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
     } finally {
       setConsultandoOlas(false);
     }
-  }, [fecha, movimientos, cods, buscarPendientes, respaldar]);
+  }, [fecha, movimientos, cods, buscarPendientes, respaldar, filasCong]);
 
   // «Registrar auditoría». Igual que olas: la vista previa y la escritura son la misma llamada con
   // `confirmar` distinto. A diferencia de olas, no se manda nada de la pantalla: el servidor saca
