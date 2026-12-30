@@ -136,8 +136,10 @@ describe('fueraDeEstadisticas: otras áreas con la regla de la Planilla (29/12/2
     expect(fueraDeEstadisticas(origen, destino)).toBe(false);
   });
 
-  it('Falabella Full queda: no hay una decisión que lo saque', () => {
-    expect(fueraDeEstadisticas('Abastecimiento Falabella Full 24/11/2026', '88FAL/Stock')).toBe(false);
+  it('Falabella Full queda fuera por el destino (decisión del 29/12/2026)', () => {
+    // 99REC/DT/154518 y 154517 (Pickers 1, 24 y 27/11) y uno a 88FAL cuyo origen no lo nombra.
+    expect(fueraDeEstadisticas('Abastecimiento Falabella Full Picking NonFood 24/11/2026', '88FAL/Stock')).toBe(true);
+    expect(fueraDeEstadisticas('Abastecimiento Almacenamiento 23/11/2026', '88FAL/Stock')).toBe(true);
   });
 
   it('un destino vacío, raro o con espacios no rompe nada', () => {
