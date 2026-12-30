@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  fechaDeSerial, nombresParaOlas, normalizar, planRegistro, serialDeFecha, tiendaDeCadaFila, type FilaHoja,
+  fechaDeSerial, nombresParaOlas, normalizar, personasDeCongelados, planRegistro, serialDeFecha, tiendaDeCadaFila,
+  type FilaHoja, type LineaCongelados,
 } from '../registroOlas';
 import type { MovimientoPlanilla } from '../armarPlanilla';
 
@@ -236,8 +237,8 @@ describe('planRegistro: los chocolates', () => {
       .toEqual(['Diego Farr', 'Valentina Conejera']);
   });
 
-  it('los congelados no se tocan', () => {
-    // Viven en otra pestaña de Picking y no están en esta planilla.
+  it('sin lo de la vista Congelados, sus filas no se tocan', () => {
+    // Como hasta el 30/12/2026: sin las líneas de Congelados no hay a quién escribir.
     const filas: FilaHoja[] = [{ fila: 30, tienda: '', seccion: 'CONGELADOS', pistolero: '', usuario: '' }];
     const p = planRegistro([mov({ seccion: 'Comida' })], filas, NOMBRES);
     expect(p.escrituras).toEqual([]);
@@ -551,5 +552,96 @@ describe('planRegistro: una cuenta con dos personas el mismo día', () => {
   it('con una sola persona por cuenta no avisa nada', () => {
     const { avisos } = planRegistro([movs[0]], grupo(10, '20CTC'), nombres);
     expect(avisos.filter(a => a.tipo === 'cuenta-compartida')).toEqual([]);
+  });
+});
+
+// Congelados, desde el 30/12/2026: «Registrar en olas» llena sus dos filas, una por persona. Casos reales del 29/12:
+// Joe Idrovo con «Movimiento interno» (8 movimientos, 299 líneas) y Haisemberg Garmendia con «Mario Patiño» (18, 494).
+describe('las filas de CONGELADOS', () => {
+  const NOMBRES_CONG = new Map([...NOMBRES, ['Joe Idrovo', 'Joe Idrovo'], ['Haisemberg Garmendia', 'Haisemberg Garmendia']]);
+  const cong = (persona: string, cuenta: string, registros: number, estado = 'done'): LineaCongelados =>
+    ({ persona, cuenta, registros, estado });
+  const DIA_29: LineaCongelados[] = [
+    cong('Joe Idrovo', 'Movimiento interno', 299), cong('Haisemberg Garmendia', 'Mario Patiño', 494),
+  ];
+  const dosFilas = (f = ['', ''], s = ['', '']): FilaHoja[] => [
+    { fila: 13, tienda: '', seccion: 'CONGELADOS', pistolero: f[0], usuario: s[0] },
+    { fila: 14, tienda: '', seccion: 'CONGELADOS', pistolero: f[1], usuario: s[1] },
+  ];
+
+  it('una fila por persona, de la que más hizo a la que menos, con su cuenta en S', () => {
+    const p = planRegistro([mov()], dosFilas(), NOMBRES_CONG, DIA_29);
+    expect(p.escrituras).toEqual([
+      { fila: 13, columna: 'F', valor: 'Haisemberg Garmendia' }, { fila: 13, columna: 'S', valor: 'Mario Patiño' },
+      { fila: 14, columna: 'F', valor: 'Joe Idrovo' }, { fila: 14, columna: 'S', valor: 'Movimiento interno' },
+    ]);
+    expect(p.avisos.filter(a => a.tipo.startsWith('congelados'))).toEqual([]);
+  });
+
+  it('lo que ya se llenó a mano se reconoce: registrar después no mueve a nadie de fila', () => {
+    const p = planRegistro([mov()], dosFilas(['Joe Idrovo', ''], ['Movimiento interno', '']), NOMBRES_CONG, DIA_29);
+    expect(p.escrituras).toEqual([
+      { fila: 14, columna: 'F', valor: 'Haisemberg Garmendia' }, { fila: 14, columna: 'S', valor: 'Mario Patiño' },
+    ]);
+  });
+
+  it('una fila con las cuentas cruzadas (el 23/12) no se pisa: se avisa', () => {
+    const p = planRegistro([mov()], dosFilas(['Haisemberg Garmendia', ''], ['Movimiento interno', '']),
+      NOMBRES_CONG, DIA_29);
+    expect(p.escrituras.filter(e => e.fila === 13)).toEqual([]);
+    expect(p.avisos.some(a => a.tipo === 'ya-escrita' && a.detalle.includes('Fila 13 (Congelados)'))).toBe(true);
+  });
+
+  it('con tres personas no se agrega fila: van las dos que más hicieron y se avisa de la tercera', () => {
+    const p = planRegistro([mov()], dosFilas(), NOMBRES_CONG,
+      [...DIA_29, cong('Christian Flores', 'Pickers 16', 120)]);
+    expect(p.escrituras.map(e => e.valor)).not.toContain('Christian Flores');
+    expect(p.avisos.find(a => a.tipo === 'congelados-no-calza')?.detalle).toContain('«Christian Flores»');
+  });
+
+  it('quien cubre va en el recuadro vacío, con la cuenta que usó', () => {
+    // 26/10/2026: faltó uno y Christian Flores cubrió con «Pickers 16».
+    const p = planRegistro([mov()], dosFilas(['Joe Idrovo', ''], ['Mario Patiño', '']), NOMBRES_CONG,
+      [cong('Joe Idrovo', 'Mario Patiño', 300), cong('Christian Flores', 'Pickers 16', 120)]);
+    expect(p.escrituras).toEqual([
+      { fila: 14, columna: 'F', valor: 'Christian Flores' }, { fila: 14, columna: 'S', valor: 'Pickers 16' },
+    ]);
+  });
+
+  it('una persona sin nombre para la planilla no toma fila y se avisa dónde se completa', () => {
+    const p = planRegistro([mov()], dosFilas(), NOMBRES_CONG, [cong('Persona Nueva', 'Pickers 30', 50)]);
+    expect(p.escrituras).toEqual([]);
+    expect(p.avisos.find(a => a.tipo === 'sin-nombre-olas')?.detalle).toContain('Congelados: «Persona Nueva»');
+  });
+
+  it('si la hoja no tiene filas de CONGELADOS ese día, no se escribe nada y no se inventa', () => {
+    expect(planRegistro([mov()], grupo(10, '57CAS'), NOMBRES_CONG, DIA_29).escrituras
+      .some(e => e.valor === 'Joe Idrovo')).toBe(false);
+  });
+});
+
+describe('personasDeCongelados', () => {
+  it('junta por persona, suma líneas y elige la cuenta con más; avisa si usó dos', () => {
+    const r = personasDeCongelados([
+      { persona: 'Joe Idrovo', cuenta: 'Movimiento interno', registros: 200, estado: 'done' },
+      { persona: 'joe idrovo ', cuenta: 'Mario Patiño', registros: 40, estado: 'assigned' },
+      { persona: 'Joe Idrovo', cuenta: 'Movimiento interno', registros: 99, estado: 'done' },
+    ]);
+    expect(r).toEqual([{ persona: 'Joe Idrovo', cuenta: 'Movimiento interno', registros: 339,
+      cuentas: ['Movimiento interno', 'Mario Patiño'] }]);
+    const p = planRegistro([mov()], [{ fila: 13, tienda: '', seccion: 'CONGELADOS', pistolero: '', usuario: '' }],
+      new Map([['Joe Idrovo', 'Joe Idrovo']]), [
+        { persona: 'Joe Idrovo', cuenta: 'Movimiento interno', registros: 200, estado: 'done' },
+        { persona: 'Joe Idrovo', cuenta: 'Mario Patiño', registros: 40, estado: 'done' },
+      ]);
+    expect(p.avisos.find(a => a.tipo === 'congelados-dos-cuentas')?.detalle).toContain('en S va Movimiento interno');
+  });
+
+  it('lo anulado, lo sin liberar y lo sin persona no cuentan', () => {
+    expect(personasDeCongelados([
+      { persona: 'Joe Idrovo', cuenta: 'Movimiento interno', registros: 10, estado: 'cancel' },
+      { persona: '', cuenta: 'Mario Patiño', registros: 10, estado: 'done' },
+      { persona: 'Haisemberg Garmendia', cuenta: 'Mario Patiño', registros: 10, estado: 'confirmed' },
+    ])).toEqual([]);
   });
 });

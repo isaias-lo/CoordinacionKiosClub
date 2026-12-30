@@ -138,8 +138,9 @@ const POR_TIENDA = ['Comida', 'Aseo', 'Hogar'] as const;
  *  Cuando falta uno se dejan igual los dos recuadros. Quitar el segundo perdería el lugar donde
  *  va quien cubre — ver abajo.
  *
- *  Van en blanco porque esta planilla no registra congelados —viven en otra pestaña de Picking,
- *  y `desdeOdoo.ts` los excluye a propósito—, así que las completa una persona. No crearlas
+ *  Se crean en blanco. Hasta el 30/12/2026 las completaba una persona, porque esta planilla no
+ *  registraba congelados; desde ese día «Registrar en olas» las llena con lo de la vista
+ *  Congelados, una persona por fila (`personasDeCongelados` en `registroOlas.ts`). No crearlas
  *  obligaría a insertar filas al medio después, que es peor.
  *
  *  **Qué se completa a mano:** la columna F lleva el nombre de la persona y la S siempre

@@ -43,8 +43,12 @@
 //   queda con el primero que encuentra: el duplicado no daría error, daría un número mal.
 // - **No pisa lo escrito.** Una celda que ya tiene algo distinto se informa y se deja. Puede ser
 //   una corrección a mano hecha a propósito.
-// - **No toca congelados.** Esa sección vive en otra pestaña de Picking y no está en esta
-//   planilla; sus filas se dejan como están.
+// - **Congelados, desde el 30/12/2026, por persona.** Hasta ese día sus dos filas se dejaban como
+//   estaban y las llenaba una persona a mano: el 23/12 quedaron con las cuentas cruzadas, y el 28 y
+//   el 29 seguían vacías cuando se copió el respaldo, que atribuye Congelados por esas filas. Desde la
+//   vista Congelados de la Planilla (#974) se sabe quién hizo qué, y el coordinador decidió que
+//   «Registrar» las llene, con las mismas reglas de arriba: no crea filas —si trabajaron más personas
+//   que filas, se avisa—, y lo que ya está escrito se reconoce o se deja. Ver `personasDeCongelados`.
 
 import type { MovimientoPlanilla, SeccionPlanilla } from './armarPlanilla';
 import { SECCIONES_A_MANO } from './esqueletoOlas';
@@ -82,6 +86,8 @@ export interface Escritura {
 export interface Aviso {
   tipo: 'sin-nombre-olas' | 'sin-fila' | 'ya-escrita' | 'pickers-distintos' | 'fila-sin-dato'
       | 'chocolates-no-calza' | 'sin-fila-libre' | 'no-esta-en-bono'
+      // Congelados (30/12/2026): más personas que filas, o una persona con dos cuentas ese día.
+      | 'congelados-no-calza' | 'congelados-dos-cuentas'
       // No deja nada sin escribir: avisa que la hoja del bono le va a dar todo a una persona.
       // La pantalla lo muestra aparte. Ver `cuentaCompartida.ts`.
       | 'cuenta-compartida';
@@ -210,6 +216,46 @@ function calza(f: FilaHoja, p: ParConNombre): boolean {
   return okF && okS;
 }
 
+/** Lo que la vista Congelados manda de cada movimiento: quién, con qué cuenta y cuánto. */
+export interface LineaCongelados {
+  persona: string;
+  cuenta: string;
+  registros: number;
+  estado: string;
+}
+
+/** Una persona de Congelados del día, con la cuenta que va en S y todas las que usó. */
+export type PersonaCongelados = Pareja & { cuentas: string[] };
+
+/**
+ * Las personas que hicieron Congelados ese día, de la que más líneas hizo a la que menos.
+ *
+ * Una persona por fila, como Chocolates: la hoja no tiene filas de Congelados por tienda (ver `FILAS_CONGELADOS`
+ * en `esqueletoOlas.ts`). Va en S la cuenta con la que hizo más líneas. Si usó dos, la otra no entra en la
+ * fila —la hoja del bono cruza por fecha + cuenta—, y `planRegistro` lo avisa.
+ */
+export function personasDeCongelados(lineas: readonly LineaCongelados[]): PersonaCongelados[] {
+  const porPersona = new Map<string, { persona: string; registros: number; porCuenta: Map<string, number> }>();
+  for (const l of lineas) {
+    if (l.estado !== 'done' && l.estado !== 'assigned') continue;
+    const persona = (l.persona ?? '').trim();
+    if (!persona) continue;
+    const k = normalizar(persona);
+    const p = porPersona.get(k) ?? { persona, registros: 0, porCuenta: new Map<string, number>() };
+    const r = Number(l.registros) || 0;
+    p.registros += r;
+    const cuenta = (l.cuenta ?? '').trim();
+    if (cuenta) p.porCuenta.set(cuenta, (p.porCuenta.get(cuenta) ?? 0) + r);
+    porPersona.set(k, p);
+  }
+  return [...porPersona.values()]
+    .map(p => {
+      const cuentas = [...p.porCuenta].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([c]) => c);
+      return { persona: p.persona, cuenta: cuentas[0] ?? '', registros: p.registros, cuentas };
+    })
+    .sort((a, b) => b.registros - a.registros || a.persona.localeCompare(b.persona));
+}
+
 /**
  * El plan de escritura para un día.
  *
@@ -221,6 +267,8 @@ export function planRegistro(
   movimientos: MovimientoPlanilla[],
   filas: FilaHoja[],
   nombrePorPersona: ReadonlyMap<string, string>,
+  /** Lo de la vista Congelados (desde el 30/12/2026). Sin esto, sus filas se dejan como están. */
+  congelados: readonly LineaCongelados[] = [],
 ): PlanRegistro {
   const escrituras: Escritura[] = [];
   const avisos: Aviso[] = [];
@@ -234,6 +282,42 @@ export function planRegistro(
     if (!f.pistolero.trim()) { escrituras.push({ fila: f.fila, columna: 'F', valor: p.nombre }); algo = true; }
     if (!f.usuario.trim() && p.cuenta) { escrituras.push({ fila: f.fila, columna: 'S', valor: p.cuenta }); algo = true; }
     return algo;
+  };
+
+  /**
+   * Reparte unos pares en sus filas (`lugar` es cómo se nombran en los avisos: «23PEÑ Aseo», «Congelados»).
+   * Devuelve los pares con nombre que se quedaron sin fila.
+   */
+  const repartir = (suyas: FilaHoja[], conNombre: ParConNombre[], lugar: string): ParConNombre[] => {
+    // 1. Las filas que ya tienen algo se reconocen PRIMERO. Así registrar dos veces no mueve a
+    //    nadie de fila aunque entre una vez y otra haya cambiado quién hizo más, y una fila que
+    //    alguien completó a mano con uno de los pares no se toma como libre.
+    const pendientes = [...conNombre];
+    const libres: FilaHoja[] = [];
+    for (const f of suyas) {
+      const yaF = f.pistolero.trim(), yaS = f.usuario.trim();
+      if (!yaF && !yaS) { libres.push(f); continue; }
+      const i = pendientes.findIndex(p => calza(f, p));
+      if (i < 0) {
+        avisos.push({ tipo: 'ya-escrita',
+          detalle: `Fila ${f.fila} (${lugar}): ya dice «${yaF}»/«${yaS}» — no se tocó` });
+        continue;
+      }
+      const [p] = pendientes.splice(i, 1);
+      if (completar(f, p)) tocadas.add(f.fila);
+    }
+
+    // 2. Los pares que quedan van a las filas libres, del que más trabajó al que menos. Uno sin
+    //    nombre para la planilla ya está avisado y no toma fila: la que sobre queda para
+    //    completarlo a mano.
+    const sinFila: ParConNombre[] = [];
+    for (const p of pendientes) {
+      if (p.nombre === null) continue;
+      const f = libres.shift();
+      if (!f) { sinFila.push(p); continue; }
+      if (completar(f, p)) tocadas.add(f.fila);
+    }
+    return sinFila;
   };
 
   // ── Las filas por tienda: COMIDA, ASEO, HOGAR, celda por celda ──
@@ -286,38 +370,11 @@ export function planRegistro(
         detalle: `${cod} ${seccion}: «${p.persona}» no tiene nombre para esta planilla — ${DONDE_SE_COMPLETA}` });
     }
 
-    // 1. Las filas que ya tienen algo se reconocen PRIMERO. Así registrar dos veces no mueve a
-    //    nadie de fila aunque entre una vez y otra haya cambiado quién hizo más, y una fila que
-    //    alguien completó a mano con uno de los pares no se toma como libre.
-    const pendientes = [...conNombre];
-    const libres: FilaHoja[] = [];
-    for (const f of suyas) {
-      const yaF = f.pistolero.trim(), yaS = f.usuario.trim();
-      if (!yaF && !yaS) { libres.push(f); continue; }
-      const i = pendientes.findIndex(p => calza(f, p));
-      if (i < 0) {
-        avisos.push({ tipo: 'ya-escrita',
-          detalle: `Fila ${f.fila} (${cod} ${seccion}): ya dice «${yaF}»/«${yaS}» — no se tocó` });
-        continue;
-      }
-      const [p] = pendientes.splice(i, 1);
-      if (completar(f, p)) tocadas.add(f.fila);
-    }
-
-    // 2. Los pares que quedan van a las filas libres, del que más trabajó al que menos. Uno sin
-    //    nombre para la planilla ya está avisado y no toma fila: la que sobre queda para
-    //    completarlo a mano.
-    for (const p of pendientes) {
-      if (p.nombre === null) continue;
-      const f = libres.shift();
-      if (!f) {
-        // Solo pasa si una fila de la celda ya tenía escrito a otra persona: ese aviso dice qué
-        // fila no se tocó, y este dice a quién le faltó lugar.
-        avisos.push({ tipo: 'sin-fila-libre',
-          detalle: `${cod} ${seccion}: «${p.persona}» queda sin escribir — no hay fila libre` });
-        continue;
-      }
-      if (completar(f, p)) tocadas.add(f.fila);
+    for (const p of repartir(suyas, conNombre, `${cod} ${seccion}`)) {
+      // Solo pasa si una fila de la celda ya tenía escrito a otra persona: ese aviso dice qué
+      // fila no se tocó, y este dice a quién le faltó lugar.
+      avisos.push({ tipo: 'sin-fila-libre',
+        detalle: `${cod} ${seccion}: «${p.persona}» queda sin escribir — no hay fila libre` });
     }
   }
 
@@ -365,6 +422,35 @@ export function planRegistro(
       if (!yaS && dato.cuenta) escrituras.push({ fila: f.fila, columna: 'S', valor: dato.cuenta });
       tocadas.add(f.fila);
     });
+  }
+
+  // ── Las filas de CONGELADOS: una por persona, sin tienda, del día entero (30/12/2026) ──
+  //
+  // Son dos, siempre (`FILAS_CONGELADOS`), y el recuadro vacío es de quien cubre: con tres personas no se agrega
+  // ninguna fila, se escriben las dos que más hicieron y se avisa de la tercera. Las que alguien ya llenó a mano se
+  // reconocen primero, como en una celda: registrar después de llenarlas no mueve a nadie ni pisa nada.
+  const filasCong = filas.filter(f => normalizar(f.seccion) === 'CONGELADOS');
+  const genteCong = personasDeCongelados(congelados);
+  if (filasCong.length > 0 && genteCong.length > 0) {
+    const conNombre: ParConNombre[] = genteCong.map(g => ({
+      persona: g.persona, cuenta: g.cuenta, registros: g.registros, nombre: nombreOlas(g.persona, nombrePorPersona),
+    }));
+    for (const p of conNombre) {
+      if (p.nombre !== null) continue;
+      avisos.push({ tipo: 'sin-nombre-olas',
+        detalle: `Congelados: «${p.persona}» no tiene nombre para esta planilla — ${DONDE_SE_COMPLETA}` });
+    }
+    for (const g of genteCong) {
+      if (g.cuentas.length < 2) continue;
+      avisos.push({ tipo: 'congelados-dos-cuentas',
+        detalle: `Congelados: «${g.persona}» usó ${g.cuentas.join(' y ')}; en S va ${g.cuenta}, la de más líneas — ` +
+                 `lo de ${g.cuentas.slice(1).join(' y ')} no le llega por esta fila` });
+    }
+    for (const p of repartir(filasCong, conNombre, 'Congelados')) {
+      avisos.push({ tipo: 'congelados-no-calza',
+        detalle: `Congelados: «${p.persona}» queda sin escribir — la hoja tiene ${filasCong.length} ` +
+                 `${filasCong.length === 1 ? 'fila' : 'filas'} de CONGELADOS y no se agregan filas` });
+    }
   }
 
   // Las tiendas de la planilla que no tienen su fila en la hoja: el esqueleto se armó antes y
