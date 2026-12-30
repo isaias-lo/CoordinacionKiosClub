@@ -19,7 +19,7 @@
 // la tabla una tarjeta por persona (`TarjetasEstadisticas`). En el teléfono corre la página entera y no solo la
 // lista: con el encabezado fijo, a las tarjetas les quedaba un tercio de la pantalla.
 
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { PedidoDeEstadisticas, PickerStatRow } from '../picking-types';
 import { PedidosDePersona } from './PedidosDePersona';
@@ -48,6 +48,7 @@ import VistaRevision from './VistaRevision';
 import { useHojaDelBono } from './useHojaDelBono';
 import { esUnMes, mesDe, mesParaPedir, tablaBono, type DiaDeLaHoja } from './bonoComoLaHoja';
 import { porRevisar, revisionDelPeriodo } from './revisionDelPeriodo';
+import { CLAVE_REVISADOS, conRevisadas, leerRevisados, textoRevisados } from './revisadosGuardados';
 import { estadoDelPack, type UsoDelPack } from './packsSinReconocer';
 import { DIAS_ESPECIALES, FERIADOS_CHILE } from './planillaFormulas';
 import { nombreDelMes } from './cierreDelMes';
@@ -223,13 +224,24 @@ export function VistaEstadisticas({
       && (usoDePacks[String(p.productoId)]?.deMas ?? 0) > 0);
     return { conEfecto: conEfecto.length, deMas: conEfecto.reduce((t, p) => t + (usoDePacks[String(p.productoId)]?.deMas ?? 0), 0) };
   }, [datosBono.packs, usoDePacks]);
+  // «Ya revisado» (30/12/2026): las firmas dadas por revisadas, en este equipo. Ver `revisadosGuardados.ts`.
+  const [revisados, setRevisados] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    try { setRevisados(leerRevisados(window.localStorage.getItem(CLAVE_REVISADOS))); } catch { /* sin storage: nada revisado */ }
+  }, []);
+  const guardarRevisados = useCallback((s: Set<string>) => {
+    setRevisados(s);
+    try { window.localStorage.setItem(CLAVE_REVISADOS, textoRevisados(s)); } catch { /* sin storage: vale hasta recargar */ }
+  }, []);
+  const marcarRevisados = useCallback((firmas: string[]) => guardarRevisados(conRevisadas(revisados, firmas)),
+    [revisados, guardarRevisados]);
   const revision = useMemo(() => (!esMes || datosBono.estadoHoja === 'cargando' ? null : revisionDelPeriodo({
     desde: mes.desde, hasta: mes.hasta, hoy, tabla: tablaDelBono,
     periodoHoja: datosBono.hoja?.periodoHoja ?? null,
     diasSinUnidadesHoja: datosBono.hoja?.diasSinUnidadesHoja ?? [],
     control: datosBono.hoja?.control ?? [], dias: datosBono.hoja?.dias ?? DIAS_DE_LA_APP,
-    noValidadas: noValidadas ? noValidadas.length : null, packs: resumenPacks,
-  })), [esMes, datosBono.estadoHoja, datosBono.hoja, mes, hoy, tablaDelBono, noValidadas, resumenPacks]);
+    noValidadas: noValidadas ? noValidadas.length : null, packs: resumenPacks, revisados,
+  })), [esMes, datosBono.estadoHoja, datosBono.hoja, mes, hoy, tablaDelBono, noValidadas, resumenPacks, revisados]);
   const nRevisar = revision ? porRevisar(revision) : null;
   const anterior = useMemo(() => (porEspecialidadPrevio ? periodoAnterior(desde, hasta) : null), [porEspecialidadPrevio, desde, hasta]);
   const verMes = () => { const m = mesParaPedir(hasta, hoy); onPeriodo(m.desde, m.hasta); };
@@ -544,7 +556,9 @@ export function VistaEstadisticas({
           ) : esMes ? (
             <VistaRevision grupos={revision} cargando={datosBono.estadoHoja === 'cargando'} sinHoja={datosBono.estadoHoja === 'error'}
               packs={datosBono.packs} packsError={datosBono.estadoPacks === 'error'} uso={usoDePacks}
-              periodoTexto={nombreDelMes(mes.desde)} hoy={hoy} telefono={telefono} />
+              periodoTexto={nombreDelMes(mes.desde)} hoy={hoy} telefono={telefono}
+              onRevisar={marcarRevisados} revisados={revision?.revisados ?? 0}
+              onVolverAMostrar={() => guardarRevisados(new Set())} />
           ) : (
             <VistaBono tabla={null} esMes={false} mesTexto={nombreDelMes(mes.desde)} onVerMes={verMes}
               desde={desde} hasta={hasta} periodoHoja={null} sinHoja={false} cargandoHoja={false}

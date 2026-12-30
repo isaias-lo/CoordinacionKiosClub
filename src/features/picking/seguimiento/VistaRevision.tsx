@@ -7,7 +7,7 @@
 // de `packsSinReconocer.ts`, los dos puros y con tests.
 
 import { useMemo, useRef, useState } from 'react';
-import type { GrupoRevision, ItemRevision } from './revisionDelPeriodo';
+import { firmasDe, type GrupoRevision, type ItemRevision } from './revisionDelPeriodo';
 import {
   estadoDelPack, ordenarPacks, textoParaCopiar, type EstadoDelPack, type PackSinReconocer, type UsoDelPack,
 } from './packsSinReconocer';
@@ -35,6 +35,11 @@ export interface VistaRevisionProps {
   periodoTexto: string;
   hoy: string;
   telefono: boolean;
+  /** «Ya revisado» (30/12/2026): da por revisadas esas firmas en este equipo. Ver `revisadosGuardados.ts`. */
+  onRevisar?: (firmas: string[]) => void;
+  /** Cuántos avisos o días no salen porque se dieron por revisados. */
+  revisados?: number;
+  onVolverAMostrar?: () => void;
 }
 
 function TarjetaPacks({ packs, uso, periodoTexto, hoy, telefono }: {
@@ -163,14 +168,41 @@ export default function VistaRevision(p: VistaRevisionProps) {
             <h3>{titulo} · {p.grupos![k].length}</h3>
             {p.grupos![k].map(i => (
               <div key={i.id} className={`pk-ritem ${k}`}>
-                <b>{i.titulo}</b>
+                <div className="cab">
+                  <b>{i.titulo}</b>
+                  {/* Lo que está bien no se marca: no hay nada que resolver. */}
+                  {k !== 'bien' && p.onRevisar && firmasDe(i).length > 0 && (
+                    <button type="button" className="pk-btn pk-rrev" onClick={() => p.onRevisar!(firmasDe(i))}
+                      title="Deja de mostrar este aviso en este equipo. Vuelve solo si sus números cambian.">
+                      {i.dias && i.dias.length > 1 ? 'Ya revisados todos' : 'Ya revisado'}
+                    </button>
+                  )}
+                </div>
                 <span className="tx">{i.texto}</span>
+                {/* Con varios días, cada uno se da por revisado aparte: el 21/12 corregido a mano, el 22 todavía no. */}
+                {k !== 'bien' && p.onRevisar && i.dias && i.dias.length > 1 && (
+                  <div className="pk-rdias" role="group" aria-label="Dar un día por revisado">
+                    {i.dias.map(d => (
+                      <button key={d.firma} type="button" className="pk-rdia" onClick={() => p.onRevisar!([d.firma])}
+                        title={`Dar el ${d.texto} por revisado`}>
+                        {d.texto} <span aria-hidden="true">✓</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {i.donde && <span className="donde"><b>Dónde:</b> {i.donde}</span>}
               </div>
             ))}
           </div>
         )
       ))}
+      {!!p.revisados && p.revisados > 0 && (
+        <p className="pk-rrevisados">
+          {p.revisados === 1 ? 'Un aviso o día no sale' : `${p.revisados} avisos o días no salen`} porque se
+          {p.revisados === 1 ? ' dio' : ' dieron'} por revisados en este equipo.{' '}
+          {p.onVolverAMostrar && <button type="button" className="pk-btn" onClick={p.onVolverAMostrar}>Volver a mostrarlos</button>}
+        </p>
+      )}
       {p.packs && p.packs.length > 0 && (
         <TarjetaPacks packs={p.packs} uso={p.uso} periodoTexto={p.periodoTexto} hoy={p.hoy} telefono={p.telefono} />
       )}

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { porRevisar, revisionDelPeriodo, type EntradaRevision } from '../revisionDelPeriodo';
+import { firmasDe, porRevisar, revisionDelPeriodo, type EntradaRevision } from '../revisionDelPeriodo';
+import { conRevisadas, leerRevisados, textoRevisados } from '../revisadosGuardados';
 import type { TablaBono } from '../bonoComoLaHoja';
 
 const TABLA = (sinMarcar: string[], sinTerminaMes: boolean): TablaBono => ({
@@ -27,7 +28,7 @@ const BASE: EntradaRevision = {
 
 describe('revisionDelPeriodo', () => {
   const r = revisionDelPeriodo(BASE);
-  const ids = (g: keyof typeof r) => r[g].map(i => i.id);
+  const ids = (g: 'jefatura' | 'tu' | 'bien') => r[g].map(i => i.id);
 
   it('para la jefatura: las marcas, el período de la hoja y los packs', () => {
     expect(ids('jefatura')).toEqual(['marcas', 'periodo', 'packs']);
@@ -61,5 +62,70 @@ describe('revisionDelPeriodo', () => {
       diasSinUnidadesHoja: [], control: [], packs: { conEfecto: 0, deMas: 0 } });
     expect(porRevisar(limpio)).toBe(0);
     expect(porRevisar(r)).toBe(6);
+  });
+});
+
+describe('«Ya revisado» (30/12/2026)', () => {
+  it('un día dado por revisado deja de salir, y el aviso sigue con los otros', () => {
+    const r = revisionDelPeriodo({ ...BASE, revisados: new Set(['por-dueno|2026-12-21|35']) });
+    // En BASE, por dueño hay 28/12 (21); se agrega el 21/12 con 35 y se da por revisado.
+    const con21 = revisionDelPeriodo({ ...BASE, control: [...BASE.control,
+      { fecha: '2026-12-21', movOdoo: 100, enRespaldo: 100, porDueno: 35, cuentaCon2: 0, estado: 'Revisar', detalle: '' }],
+      revisados: new Set(['por-dueno|2026-12-21|35']) });
+    const item = con21.tu.find(i => i.id === 'por-dueno')!;
+    expect(item.titulo).toBe('1 día con movimientos puestos al dueño de la cuenta');
+    expect(item.dias?.map(d => d.fecha)).toEqual(['2026-12-28']);
+    expect(con21.revisados).toBe(1);
+    expect(r.revisados).toBe(0);
+  });
+
+  it('si el número de ese día cambia, la firma es otra y el aviso vuelve', () => {
+    const r = revisionDelPeriodo({ ...BASE, revisados: new Set(['por-dueno|2026-12-28|20']) });
+    expect(r.tu.find(i => i.id === 'por-dueno')?.dias?.map(d => d.texto)).toEqual(['28/12: 21']);
+  });
+
+  it('con todos sus días revisados, el aviso desaparece y baja el número de la pestaña', () => {
+    const r = revisionDelPeriodo({ ...BASE, revisados: new Set(['por-dueno|2026-12-28|21']) });
+    expect(r.tu.map(i => i.id)).not.toContain('por-dueno');
+    expect(porRevisar(r)).toBe(porRevisar(revisionDelPeriodo(BASE)) - 1);
+  });
+
+  it('un aviso entero (las marcas) se apaga hasta que cambie cuántos faltan', () => {
+    const apagado = revisionDelPeriodo({ ...BASE, revisados: new Set(['marcas|2']) });
+    expect(apagado.jefatura.map(i => i.id)).not.toContain('marcas');
+    const vuelve = revisionDelPeriodo({ ...BASE, tabla: TABLA(['A', 'B', 'C'], true), revisados: new Set(['marcas|2']) });
+    expect(vuelve.jefatura.map(i => i.id)).toContain('marcas');
+  });
+
+  it('los packs no vuelven cada día por las unidades de más: la firma es cuántos packs', () => {
+    const r = revisionDelPeriodo({ ...BASE, packs: { conEfecto: 7, deMas: 99999 }, revisados: new Set(['packs|7']) });
+    expect(r.jefatura.map(i => i.id)).not.toContain('packs');
+  });
+
+  it('lo que está bien no se marca, y un descuadre revisado igual saca «lo copiado calza»', () => {
+    const d = revisionDelPeriodo({ ...BASE, control: [{ ...BASE.control[0], enRespaldo: 150 }],
+      revisados: new Set(['descuadre|2026-12-24|150/158']) });
+    expect(d.tu.map(i => i.id)).not.toContain('descuadre');
+    expect(d.bien.map(i => i.id)).not.toContain('copiado');
+  });
+
+  it('firmasDe: las de cada día, o la del aviso', () => {
+    const r = revisionDelPeriodo(BASE);
+    expect(firmasDe(r.tu.find(i => i.id === 'compartidas')!)).toEqual(['compartidas|2026-12-24|10', 'compartidas|2026-12-28|1']);
+    expect(firmasDe(r.jefatura.find(i => i.id === 'packs')!)).toEqual(['packs|7']);
+  });
+});
+
+describe('revisadosGuardados', () => {
+  it('lee una lista de textos; lo demás es nada revisado', () => {
+    expect([...leerRevisados('["a","b"]')]).toEqual(['a', 'b']);
+    expect(leerRevisados('{"x":1}').size).toBe(0);
+    expect(leerRevisados('no es json').size).toBe(0);
+    expect(leerRevisados(null).size).toBe(0);
+  });
+
+  it('guarda las últimas con tope, y una re-marcada pasa al final', () => {
+    expect(textoRevisados(['a', 'b', 'c'], 2)).toBe('["b","c"]');
+    expect([...conRevisadas(new Set(['a', 'b']), ['a', 'c'])]).toEqual(['b', 'a', 'c']);
   });
 });
