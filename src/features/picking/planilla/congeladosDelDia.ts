@@ -35,6 +35,8 @@ export interface FilaCongelados {
   cuenta: string;
   /** Quién: el nombre elegido para su tanda, o la dueña de la cuenta en Congelados ese día. */
   persona: string;
+  /** El nombre se eligió para esta tanda (en Picking o en esta vista). Si no, es la dueña de la cuenta. */
+  elegido: boolean;
   tanda: string | null;
   /** `assigned` (en curso) o `done`. */
   estado: string;
@@ -55,6 +57,8 @@ export interface FilaCongelados {
 export interface OpcionesCongelados {
   /** Quién hizo el movimiento. Ver `PlanillaTab`: tanda > dueña de la cuenta en Congelados. */
   persona: (cuenta: string, tanda: string | null, cod: string) => string;
+  /** Si para esa tanda alguien eligió el nombre (30/12/2026). Sin esto, ninguno se da por elegido. */
+  elegido?: (cuenta: string, tanda: string | null, cod: string) => boolean;
   /** Las unidades como la hoja, por referencia del movimiento. */
   unidades?: ReadonlyMap<string, number> | null;
   /** Las tiendas del calendario de ese día; `null` si no se sabe (un día pasado). */
@@ -94,6 +98,7 @@ export function filasDeCongelados(
     filas.push({
       ref: m.ref, cod, cuenta, tanda, estado: m.estado,
       persona: op.persona(cuenta, tanda, cod) || cuenta,
+      elegido: op.elegido?.(cuenta, tanda, cod) ?? false,
       asignadoEn: m.asignadoEn, validadoEn: hecho ? m.validadoEn : null,
       minutos: hecho ? duracionMinutos(m.asignadoEn, m.validadoEn) : null,
       enParalelo: false,

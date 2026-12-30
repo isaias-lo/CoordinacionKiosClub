@@ -27,6 +27,8 @@ export interface VistaCongeladosProps {
   filtrando: boolean;
   /** Cómo van las unidades como la hoja: se piden aparte, a Odoo. */
   unidades: 'cargando' | 'listas' | 'error';
+  /** Tocar el nombre abre «¿Quién lo hizo?» para la tanda de esa fila (30/12/2026). Sin tanda no se puede. */
+  onCambiarPersona?: (f: FilaCongelados) => void;
 }
 
 const TEAL = '#0B6170', TEAL_FONDO = '#E3F6F9', AZUL = '#1E40AF';
@@ -41,7 +43,17 @@ const minutosDelDia = (hhmm: string): number | null => {
 const COLORES = [AZUL, TEAL, '#7C3AED', '#B45309'];
 
 export default function VistaCongelados({ filas, sinMovimiento, conCalendario, telefono, modo, onModo, filtrando,
-  unidades }: VistaCongeladosProps) {
+  unidades, onCambiarPersona }: VistaCongeladosProps) {
+  // El nombre, tocable si hay tanda: así se elige quién lo hizo igual que en Seco. Al lado, en gris, si todavía es
+  // la dueña de la cuenta y nadie lo eligió.
+  const nombre = (f: FilaCongelados) => {
+    const texto = <>{f.persona}{!f.elegido && <span style={{ color: '#94A3B8', fontSize: 11.5 }}> · dueño de la cuenta</span>}</>;
+    return onCambiarPersona && f.tanda && f.cuenta
+      ? <button type="button" onClick={() => onCambiarPersona(f)} title="Elegir quién lo hizo en esta tanda"
+          style={{ border: 0, background: 'transparent', padding: 0, font: 'inherit', color: '#1E40AF', cursor: 'pointer',
+                   textDecoration: 'underline dotted', textUnderlineOffset: 3, textAlign: 'left' }}>{texto}</button>
+      : texto;
+  };
   const personas = useMemo(() => resumenPorPersona(filas), [filas]);
   const colorDe = useMemo(() => new Map(personas.map((p, i) => [p.persona, COLORES[i % COLORES.length]])), [personas]);
   const totalLineas = filas.reduce((t, f) => t + f.registros, 0);
@@ -107,7 +119,7 @@ export default function VistaCongelados({ filas, sinMovimiento, conCalendario, t
                                                              display: 'grid', gridTemplateColumns: 'auto 1fr auto', gap: '2px 10px',
                                                              alignItems: 'baseline', fontVariantNumeric: 'tabular-nums' }}>
                   <b style={{ fontSize: 14 }}>{f.cod}</b>
-                  <span style={{ color: '#334155', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.persona}</span>
+                  <span style={{ color: '#334155', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{nombre(f)}</span>
                   <span style={{ fontWeight: 600, textAlign: 'right' }}>{unid(f.unidades, f)}{f.unidades !== null ? ' u' : ''}</span>
                   <span style={{ gridColumn: '1 / -1', fontSize: 12, color: '#475569' }}>
                     {horaChile(f.asignadoEn) || '—'} → {horaChile(f.validadoEn) || 'en curso'}
@@ -134,7 +146,7 @@ export default function VistaCongelados({ filas, sinMovimiento, conCalendario, t
                   {filas.map(f => (
                     <tr key={f.ref} data-cg-ref={f.ref} data-cg-cod={f.cod} data-cg-tanda={f.tanda ?? ''} title={f.ref}>
                       <td style={TDC}><b>{f.cod}</b>{f.fueraDelCalendario && <Marca texto="fuera del calendario" ambar />}</td>
-                      <td style={TDC}>{f.persona} <span style={{ color: '#64748B', fontSize: 11.5 }}>· {f.cuenta || '—'}</span></td>
+                      <td style={TDC}>{nombre(f)} <span style={{ color: '#64748B', fontSize: 11.5 }}>· {f.cuenta || '—'}</span></td>
                       <td style={{ ...TDC, color: '#64748B' }}>{f.tanda?.replace(/^BATCH\/DT\//, '') ?? '—'}</td>
                       <td style={TDC}>{horaChile(f.asignadoEn) || '—'}</td>
                       <td style={TDC}>{horaChile(f.validadoEn) || <span style={{ color: TEAL, fontWeight: 700 }}>en curso</span>}</td>
