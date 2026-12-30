@@ -96,7 +96,7 @@ describe('csvVistaPlanilla con backorders', () => {
 
 describe('csvCongelados', () => {
   const base: FilaCongelados = {
-    ref: '99REC/DT/167244', cod: '75PUC', cuenta: 'Movimiento interno', persona: 'Joe Idrovo',
+    ref: '99REC/DT/167244', cod: '75PUC', cuenta: 'Movimiento interno', persona: 'Joe Idrovo', elegido: false,
     tanda: 'BATCH/DT/79561', estado: 'done', asignadoEn: '2026-12-29 12:07:07', validadoEn: '2026-12-29 12:12:53',
     minutos: 5, enParalelo: false, registros: 1, unidades: 6, fueraDelCalendario: true,
   };

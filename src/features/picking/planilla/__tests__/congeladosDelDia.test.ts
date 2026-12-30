@@ -147,3 +147,19 @@ describe('diaDeCongelados', () => {
     expect(diaDeCongelados('hoy')).toBeNull();
   });
 });
+
+describe('el nombre elegido para la tanda (30/12/2026)', () => {
+  it('marca qué filas tienen nombre elegido y cuáles son de la dueña de la cuenta', () => {
+    const elegidas = new Set(['BATCH/DT/79867']);
+    const filas = filasDeCongelados(CRUDOS, DIA, {
+      persona: (c, tanda) => (tanda && elegidas.has(tanda) ? 'Christian Flores' : persona(c)),
+      elegido: (_c, tanda) => !!tanda && elegidas.has(tanda),
+    });
+    expect(filas.find(f => f.cod === '12LAS')).toMatchObject({ persona: 'Christian Flores', elegido: true });
+    expect(filas.find(f => f.cod === '07CCR')).toMatchObject({ persona: 'Haisemberg Garmendia', elegido: false });
+  });
+
+  it('sin la función, ninguno se da por elegido', () => {
+    expect(filasDeCongelados(CRUDOS, DIA, { persona }).every(f => !f.elegido)).toBe(true);
+  });
+});

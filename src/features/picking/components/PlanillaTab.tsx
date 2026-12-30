@@ -63,7 +63,7 @@ import { claveDeTanda, claveDeTarjeta, conNombresDePicking, etiquetasPorTarjeta,
          paraContarTandas, quienDiceLaEtiqueta, tandasPorTarjeta, type FilaNombreDePicking } from '../planilla/nombreDePicking';
 import { CuadroQuienLoHizo, type PedidoQuien } from './CuadroQuienLoHizo';
 import VistaCongelados, { type ModoCongelados } from './VistaCongelados';
-import { diaDeCongelados, filasDeCongelados, filtrarCongelados, sinMovimiento } from '../planilla/congeladosDelDia';
+import { diaDeCongelados, filasDeCongelados, filtrarCongelados, sinMovimiento, type FilaCongelados } from '../planilla/congeladosDelDia';
 import { fetchCalendarioCongelados } from '@/lib/calendarioCongeladosSync';
 import { ReporteDelDia } from './ReporteDelDia';
 import { usePersonasDisponibles } from '../ajustes/PersonasContext';
@@ -522,11 +522,14 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
   const calCongDelDia = esHoy
     ? (calCong?.fecha === fecha ? calCong.cods : null)
     : (fotoListaDelDia ? fotoDia.congelados : null);
+  // Si la tanda tiene un nombre elegido (en Picking o tocando el nombre en esta vista): si no, es la dueña.
+  const elegidoCongelados = useCallback((cuenta: string, tanda: string | null, cod: string) =>
+    !!tanda && !!etiquetas.get(claveDeTanda(cod, cuenta, tanda))?.etiqueta, [etiquetas]);
   const filasCong = useMemo(() => filasDeCongelados(crudos, fecha, {
-    persona: personaCongelados,
+    persona: personaCongelados, elegido: elegidoCongelados,
     unidades: unidadesCong?.fecha === fecha ? unidadesCong.porRef : null,
     calendario: calCongDelDia,
-  }), [crudos, fecha, personaCongelados, unidadesCong, calCongDelDia]);
+  }), [crudos, fecha, personaCongelados, elegidoCongelados, unidadesCong, calCongDelDia]);
   const filasCongVistas = useMemo(() => filtrarCongelados(filasCong, texto), [filasCong, texto]);
   const sinMovCong = useMemo(() => sinMovimiento(calCongDelDia, filasCong), [calCongDelDia, filasCong]);
   const quienEnAlerta = useMemo(() => (cuenta: string, esp: Especialidad) => {
@@ -786,6 +789,15 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
     if (!x.cuenta) return;
     setEligiendo({ fecha, esHoy, cod: x.cod, cuenta: x.cuenta, titulo: x.etiqueta,
                    registros: x.registros, actual: x.picker, tanda: x.tanda, variasTandas: x.variasTandas });
+  }, [fecha, esHoy]);
+
+  // En Congelados (30/12/2026), «¿Quién lo hizo?» guarda SOLO para la tanda de la fila (`variasTandas`): una cuenta de
+  // Congelados puede tener tarjeta de Seco en la misma tienda, y el nombre de la tarjeta es el de Seco. Ver
+  // `palletsDelCambio` en `nombrePorTanda.ts`. El nombre de la tanda es justo lo que lee `personaCongelados`.
+  const abrirCorreccionCongelados = useCallback((f: FilaCongelados) => {
+    if (!f.cuenta || !f.tanda) return;
+    setEligiendo({ fecha, esHoy, cod: f.cod, cuenta: f.cuenta, titulo: 'Congelados', registros: f.registros,
+                   actual: f.persona, tanda: f.tanda, variasTandas: true });
   }, [fecha, esHoy]);
 
   const cerrarQuien = useCallback(() => setEligiendo(null), []);
@@ -1335,7 +1347,7 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
             <div style={{ flex: 1, minWidth: 0, overflowY: telefono ? 'visible' : 'auto', paddingBottom: 12 }}>
               <VistaCongelados filas={filasCongVistas} sinMovimiento={sinMovCong} conCalendario={calCongDelDia !== null}
                                telefono={telefono} modo={modoCong} onModo={setModoCong} filtrando={!!texto.trim()}
-                               unidades={estadoUnidadesCong} />
+                               unidades={estadoUnidadesCong} onCambiarPersona={abrirCorreccionCongelados} />
             </div>
           )
           : filtrando && (vista === 'planilla' ? planilla.filas.length : delDia.length) === 0
