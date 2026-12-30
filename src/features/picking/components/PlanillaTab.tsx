@@ -26,6 +26,7 @@ import { AUTO_REFRESH_MS } from '../picking-types';
 import { fechaISOLocal } from '@/features/despacho/shared/fechaLocal';
 import { refreshCalendario } from '@/features/despacho/utils/useCalendario';
 import { codsDelDia } from '../planilla/codsDelDia';
+import { diasAPedir, tiendasConCarga } from '../planilla/loDelDia';
 import { diasPendientes, detallePendiente, ventanaAviso, type DiaPendiente } from '../planilla/diasPendientes';
 import { agruparConsultasPorDia } from '@/features/despacho/shared/consultasPorDia';
 import { armarPlanilla, SECCIONES, porAsignacion, type CeldaPlanilla, type MovimientoPlanilla, type Planilla, type SeccionPlanilla } from '../planilla/armarPlanilla';
@@ -213,7 +214,9 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
     return m;
   }, [consultas]);
 
-  const fechas = useMemo(() => consultas.map(c => c.dia), [consultas]);
+  // El día que se mira va SIEMPRE, aunque ninguna tienda lo pida: con la lista vacía —un viernes pasado con el
+  // calendario de la semana del feriado— no se pedía nada y el día salía en blanco. Ver `planilla/loDelDia.ts`.
+  const fechas = useMemo(() => diasAPedir(consultas, fecha), [consultas, fecha]);
   // El efecto depende de un TEXTO, no del arreglo. `cods` llega como un arreglo nuevo en cada
   // render de la pantalla, así que `consultas` y `fechas` también son nuevos aunque digan lo
   // mismo: con `fechas` en las dependencias el efecto se dispara en bucle y le pega a Odoo sin
@@ -362,19 +365,34 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
   }, [hoy]);
   useEffect(() => { void buscarPendientes(); }, [buscarPendientes]);
 
+  // Las tiendas que trabajaron el día que se mira, de los movimientos CRUDOS de Odoo: antes del filtro por la
+  // lista, que es justo el que las dejaba afuera. Una tienda es una del catálogo, con la misma regla que los
+  // extras de más abajo. Ver `planilla/loDelDia.ts`.
+  const cargaDelDia = useMemo(() => {
+    const catalogo = new Set(Object.keys(fichas));
+    const esTienda = (cod: string) => (catalogo.size > 0 ? catalogo.has(cod) : !DESTINOS_NO_TIENDA.has(cod));
+    return tiendasConCarga(crudos, fecha, esTienda);
+  }, [crudos, fecha, fichas]);
+  // Un TEXTO para el efecto de abajo: el arreglo es nuevo en cada carga aunque diga lo mismo.
+  const claveCarga = cargaDelDia.join(',');
+
   // Las tiendas de un día pasado: del calendario de ESE día de la semana, más las que tuvieron
   // carga y no estaban (las de adelanto). Ver `codsDelDia`.
+  //
+  // Hasta el 30/12/2026 esto recibía `movimientos`, que ya venían filtrados por esta misma lista —y eran los del
+  // día que se miraba antes—, así que las de adelanto nunca llegaban, y con el calendario vacío no había nada
+  // que pedirle a Odoo. Ahora corre otra vez cuando cambian las tiendas con carga, que es un texto ordenado: en
+  // un día pasado eso pasa una vez, al llegar la respuesta, y no reordena la lista mientras se mira, porque las
+  // del calendario van en su orden y las demás al final en orden alfabético.
   useEffect(() => {
     if (esHoy) { setCodsOtroDia(null); return; }
     let vivo = true;
+    const carga = claveCarga ? claveCarga.split(',').map(cod => ({ cod })) : [];
     refreshCalendario()
-      .then(cal => { if (vivo) setCodsOtroDia(codsDelDia(cal as never, fecha, movimientos)); })
-      .catch(() => { if (vivo) setCodsOtroDia(codsDelDia(null, fecha, movimientos)); });
+      .then(cal => { if (vivo) setCodsOtroDia(codsDelDia(cal as never, fecha, carga)); })
+      .catch(() => { if (vivo) setCodsOtroDia(codsDelDia(null, fecha, carga)); });
     return () => { vivo = false; };
-    // `movimientos` a propósito NO está en las dependencias: entra en la primera vuelta con lo
-    // que haya y volver a correr esto en cada carga reharía la lista mientras se mira.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [esHoy, fecha]);
+  }, [esHoy, fecha, claveCarga]);
 
   const tiendas = useMemo(
     () => cods.map(cod => {
