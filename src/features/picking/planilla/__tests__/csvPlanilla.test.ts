@@ -99,17 +99,18 @@ describe('csvCongelados', () => {
     ref: '99REC/DT/167244', cod: '75PUC', cuenta: 'Movimiento interno', persona: 'Joe Idrovo', elegido: false,
     tanda: 'BATCH/DT/79561', estado: 'done', asignadoEn: '2026-12-29 12:07:07', validadoEn: '2026-12-29 12:12:53',
     minutos: 5, enParalelo: false, registros: 1, unidades: 6, fueraDelCalendario: true,
+    origen: 'Abastecimiento Congelados 75PUC 29/12/2026', tipo: null,
   };
 
   it('una línea por movimiento, con la hora de Chile y las unidades como la hoja', () => {
     const [enc, l1] = csvCongelados([base], '2026-12-29').split('\n');
-    expect(enc.split(',')).toHaveLength(14);
-    expect(l1).toBe('2026-12-29,75PUC,Joe Idrovo,Movimiento interno,BATCH/DT/79561,99REC/DT/167244,Validado,09:07,09:12,5,,1,6,sí');
+    expect(enc.split(',')).toHaveLength(15);
+    expect(l1).toBe('2026-12-29,75PUC,Joe Idrovo,Movimiento interno,BATCH/DT/79561,99REC/DT/167244,Validado,09:07,09:12,5,,1,6,sí,');
   });
 
   it('en curso: sin validado, sin minutos y sin unidades, en vez de ceros', () => {
     const l = csvCongelados([{ ...base, estado: 'assigned', validadoEn: null, minutos: null, unidades: null,
       fueraDelCalendario: false }], '2026-12-29').split('\n')[1];
-    expect(l).toBe('2026-12-29,75PUC,Joe Idrovo,Movimiento interno,BATCH/DT/79561,99REC/DT/167244,En curso,09:07,,,,1,,');
+    expect(l).toBe('2026-12-29,75PUC,Joe Idrovo,Movimiento interno,BATCH/DT/79561,99REC/DT/167244,En curso,09:07,,,,1,,,');
   });
 });

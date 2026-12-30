@@ -122,11 +122,12 @@ export default function VistaCongelados({ filas, sinMovimiento, conCalendario, t
                   <span style={{ color: '#334155', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{nombre(f)}</span>
                   <span style={{ fontWeight: 600, textAlign: 'right' }}>{unid(f.unidades, f)}{f.unidades !== null ? ' u' : ''}</span>
                   <span style={{ gridColumn: '1 / -1', fontSize: 12, color: '#475569' }}>
+                    {f.tipo && <Marca texto={f.tipo} tono="violeta" titulo={f.origen} primera />}
                     {horaChile(f.asignadoEn) || '—'} → {horaChile(f.validadoEn) || 'en curso'}
                     {f.minutos !== null && <> · {formatearDuracion(f.minutos)}</>}
                     {f.enParalelo && <Marca texto="en paralelo" />}
                     {' · '}{f.registros} líneas
-                    {f.fueraDelCalendario && <Marca texto="fuera del calendario" ambar />}
+                    {f.fueraDelCalendario && <Marca texto="fuera del calendario" tono="ambar" />}
                   </span>
                 </div>
               ))}
@@ -144,8 +145,12 @@ export default function VistaCongelados({ filas, sinMovimiento, conCalendario, t
                 </thead>
                 <tbody>
                   {filas.map(f => (
-                    <tr key={f.ref} data-cg-ref={f.ref} data-cg-cod={f.cod} data-cg-tanda={f.tanda ?? ''} title={f.ref}>
-                      <td style={TDC}><b>{f.cod}</b>{f.fueraDelCalendario && <Marca texto="fuera del calendario" ambar />}</td>
+                    <tr key={f.ref} data-cg-ref={f.ref} data-cg-cod={f.cod} data-cg-tanda={f.tanda ?? ''} title={`${f.ref} · ${f.origen}`}>
+                      <td style={TDC}>
+                        <b>{f.cod}</b>
+                        {f.tipo && <Marca texto={f.tipo} tono="violeta" titulo={f.origen} />}
+                        {f.fueraDelCalendario && <Marca texto="fuera del calendario" tono="ambar" />}
+                      </td>
                       <td style={TDC}>{nombre(f)} <span style={{ color: '#64748B', fontSize: 11.5 }}>· {f.cuenta || '—'}</span></td>
                       <td style={{ ...TDC, color: '#64748B' }}>{f.tanda?.replace(/^BATCH\/DT\//, '') ?? '—'}</td>
                       <td style={TDC}>{horaChile(f.asignadoEn) || '—'}</td>
@@ -180,10 +185,22 @@ export default function VistaCongelados({ filas, sinMovimiento, conCalendario, t
 
 const TDC = { padding: '6px 9px', borderBottom: '1px solid #EEF2F6', whiteSpace: 'nowrap', color: '#0F172A' } as const;
 
-function Marca({ texto, ambar }: { texto: string; ambar?: boolean }) {
+// Verde azulado: «en paralelo». Ámbar: «fuera del calendario». Violeta: lo que no es el abastecimiento de siempre
+// («Agregado helado»), del color de los agregados de la Planilla.
+const TONOS = {
+  teal: { background: TEAL_FONDO, color: TEAL },
+  ambar: { background: '#FEF3C7', color: '#92400E' },
+  violeta: { background: '#F5F3FF', color: '#6D28D9' },
+} as const;
+
+function Marca({ texto, tono = 'teal', titulo, primera }: {
+  texto: string; tono?: keyof typeof TONOS; titulo?: string;
+  /** Va al principio de la línea: sin el margen de la izquierda y con uno a la derecha. */
+  primera?: boolean;
+}) {
   return (
-    <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 600, borderRadius: 4, padding: '1px 5px', whiteSpace: 'nowrap',
-                   background: ambar ? '#FEF3C7' : TEAL_FONDO, color: ambar ? '#92400E' : TEAL }}>{texto}</span>
+    <span title={titulo} style={{ ...TONOS[tono], marginLeft: primera ? 0 : 6, marginRight: primera ? 6 : 0, fontSize: 10.5,
+                                  fontWeight: 600, borderRadius: 4, padding: '1px 5px', whiteSpace: 'nowrap' }}>{texto}</span>
   );
 }
 
@@ -237,6 +254,7 @@ function LineaDeTiempo({ filas, personas, colorDe, telefono, resumen, resumenes 
                         )}
                       </div>
                       <span style={{ color: '#475569' }}>{horaChile(f.asignadoEn) || '—'}</span>
+                      {f.tipo && <span style={{ gridColumn: '2 / -1', marginTop: -1 }}><Marca texto={f.tipo} tono="violeta" titulo={f.origen} primera /></span>}
                     </div>
                   );
                 })}
@@ -249,11 +267,13 @@ function LineaDeTiempo({ filas, personas, colorDe, telefono, resumen, resumenes 
                   const carril = c.get(f.ref);
                   if (a === null || b === null || carril === undefined) return null;
                   return (
-                    <div key={f.ref} data-cg-ref={f.ref} data-cg-cod={f.cod} data-cg-tanda={f.tanda ?? ''} title={`${f.cod} · ${horaChile(f.asignadoEn)}–${horaChile(f.validadoEn)} · ${f.registros} líneas`}
+                    <div key={f.ref} data-cg-ref={f.ref} data-cg-cod={f.cod} data-cg-tanda={f.tanda ?? ''} title={`${f.cod}${f.tipo ? ` · ${f.tipo}` : ''} · ${horaChile(f.asignadoEn)}–${horaChile(f.validadoEn)} · ${f.registros} líneas`}
                          style={{ position: 'absolute', top: 2 + carril * 22, height: 20, left: `${pct(a)}%`, width: `${Math.max(0.6, pct(b) - pct(a))}%`,
-                                  background: color, color: '#fff', fontSize: 10.5, fontWeight: 600, lineHeight: '20px', padding: '0 3px',
-                                  borderRadius: 4, overflow: 'hidden', whiteSpace: 'nowrap', border: '1px solid #fff', boxSizing: 'border-box' }}>
-                      {f.cod}
+                                  backgroundColor: color, color: '#fff', fontSize: 10.5, fontWeight: 600, lineHeight: '20px', padding: '0 3px',
+                                  borderRadius: 4, overflow: 'hidden', whiteSpace: 'nowrap', border: '1px solid #fff', boxSizing: 'border-box',
+                                  // El agregado, rayado: el bloque es angosto para el nombre, que va al lado del código si cabe.
+                                  ...(f.tipo ? { backgroundImage: 'repeating-linear-gradient(135deg, rgba(255,255,255,.28) 0 4px, transparent 4px 8px)' } : {}) }}>
+                      {f.cod}{f.tipo && <span style={{ fontWeight: 500 }}> · {f.tipo}</span>}
                     </div>
                   );
                 })}

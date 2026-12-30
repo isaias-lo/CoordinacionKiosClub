@@ -77,12 +77,12 @@ export function csvVistaDetalle(movimientos: MovimientoPlanilla[], fecha: string
  */
 export function csvCongelados(filas: readonly FilaCongelados[], fecha: string): string {
   const lineas = [['Fecha', 'Tienda', 'Persona', 'Cuenta', 'Tanda', 'Movimiento', 'Estado', 'Asignado', 'Validado',
-    'Minutos', 'En paralelo', 'Líneas', 'Unidades hoja', 'Fuera del calendario'].join(',')];
+    'Minutos', 'En paralelo', 'Líneas', 'Unidades hoja', 'Fuera del calendario', 'Tipo'].join(',')];
   for (const f of filas) {
     lineas.push(fila([
       fecha, f.cod, f.persona, f.cuenta, f.tanda ?? '', f.ref, f.estado === 'done' ? 'Validado' : 'En curso',
       horaChile(f.asignadoEn), horaChile(f.validadoEn), f.minutos ?? '', f.enParalelo ? 'sí' : '',
-      f.registros, f.unidades ?? '', f.fueraDelCalendario ? 'sí' : '',
+      f.registros, f.unidades ?? '', f.fueraDelCalendario ? 'sí' : '', f.tipo ?? '',
     ]));
   }
   return lineas.join('\n');
