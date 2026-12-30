@@ -97,7 +97,8 @@ export const DESTINOS_NO_TIENDA: ReadonlySet<string> = new Set(['88ML', '88WLT',
 
 /** Lo de otras áreas. Seremi va a tiendas, así que el destino no alcanza para separarlo. */
 const DE_OTRAS_AREAS = /seremi|meli\s*full|walmart|traspaso\b.*\bweb/i;
-const CONGELADOS = /congelad/i;
+// «helado» desde el 30/12/2026: un «Agregado helados» es de Congelados (`especialidadDeOrigin`) y sale en su vista.
+const CONGELADOS = /congelad|helado/i;
 const EXTRA = /Abastecimiento\s+Extra\s+(?:Apertura\s+)?(Comida|Aseo|Hogar|Chocolates?)/i;
 const AGREGADO = /^\s*agregado/i;
 const ES_SECCION = new Set<string>(SECCIONES);

@@ -85,6 +85,26 @@ describe('especialidadDeOrigin: los agregados de chocolates (24/12/2026)', () =>
   });
 });
 
+describe('especialidadDeOrigin: los agregados de congelados (30/12/2026)', () => {
+  it.each([
+    'Agregado helado Congelados 65POF 30/12/2026',
+    'Agregado helado Congelados 56PZA 30/12/2026',
+    'Agregado Congelados 34SMB 23/12/2026',
+    'Abastecimiento Emergencia 58TAM con Congelados 16/12/2026',
+    'Agregado helados 01TPS 30/12/2026',
+  ])('«%s» va a Congelados', origen => {
+    expect(especialidadDeOrigin(origen)).toBe('congelados');
+  });
+
+  it('el prefijo manda: una devolución de congelados sigue en Seco', () => {
+    expect(especialidadDeOrigin('Devolución de Congelados 01TPS')).toBe('seco');
+  });
+
+  it('un agregado de chocolates sigue en Chocolates', () => {
+    expect(especialidadDeOrigin('Agregado Chocolates 41ANA 22/12/2026')).toBe('chocolates');
+  });
+});
+
 describe('fueraDeEstadisticas: Meli y Walmart Full (24/12/2026)', () => {
   it.each([
     'Abastecimiento Meli Full 99REC/Stock NonFood 21/12/2026',
