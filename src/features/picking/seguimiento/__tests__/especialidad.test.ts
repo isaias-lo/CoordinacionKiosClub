@@ -104,3 +104,45 @@ describe('fueraDeEstadisticas: Meli y Walmart Full (24/12/2026)', () => {
     expect(fueraDeEstadisticas(null)).toBe(false);
   });
 });
+
+describe('fueraDeEstadisticas: otras áreas con la regla de la Planilla (29/12/2026)', () => {
+  // Movimientos reales del 21/09 al 29/12/2026 que se colaban con la regla solo por origen.
+  it.each([
+    ['Abastecimiento Prioritarios 88ML 13/11/2026', '88ML/Stock'],
+    ['Faltantes ML Full 20/10/2026', '88ML/Stock'],
+    ['Abastecimiento Faltantes 28/12/2026', '88ML/Stock'],
+    ['No Etiquetados a Web 01/10/2026', '99WEB/WR01-101-1'],
+    ['Traspaso Seremi a Web 12/11/2026', '99WEB/Seremi - 1'],
+    ['Agregado Seremi a Tiendas 29CFL 17/11/2026 (Con Fecha corta)', '29CFL/Entrada'],
+  ])('«%s» a %s queda fuera', (origen, destino) => {
+    expect(fueraDeEstadisticas(origen, destino)).toBe(true);
+  });
+
+  it('Walmart se reconoce también por el destino', () => {
+    expect(fueraDeEstadisticas('Abastecimiento Prioritarios', '88WLT/Stock')).toBe(true);
+  });
+
+  it('Seremi y los traspasos a la Web se reconocen sin el destino, como en la Planilla', () => {
+    expect(fueraDeEstadisticas('Agregado Seremi a Tiendas 32BNV 16/11/2026')).toBe(true);
+    expect(fueraDeEstadisticas('Traspaso Seremi a Web PT2 25/11/2026')).toBe(true);
+  });
+
+  it.each([
+    ['Abastecimiento Comida 78FER 27/11/2026', '78FER/Stock'],
+    ['Abastecimiento Apertura Hogar 1 - 62PLD', '62PLD/Entrada'],
+    ['Agregado exhibidores 03/11/2026', '29CFL/Entrada'],
+    ['Abastecimiento Congelados 34SMB 02/11/2026', '99REC/Stock'],
+  ])('lo de tienda queda: «%s» a %s', (origen, destino) => {
+    expect(fueraDeEstadisticas(origen, destino)).toBe(false);
+  });
+
+  it('Falabella Full queda: no hay una decisión que lo saque', () => {
+    expect(fueraDeEstadisticas('Abastecimiento Falabella Full 24/11/2026', '88FAL/Stock')).toBe(false);
+  });
+
+  it('un destino vacío, raro o con espacios no rompe nada', () => {
+    expect(fueraDeEstadisticas('Abastecimiento Comida 41ANA', '')).toBe(false);
+    expect(fueraDeEstadisticas('Abastecimiento Comida 41ANA', null)).toBe(false);
+    expect(fueraDeEstadisticas('Abastecimiento Comida 41ANA', ' 88ml /Stock')).toBe(true);
+  });
+});

@@ -1273,11 +1273,13 @@ export async function POST(req: NextRequest) {
       // pasar las erratas: el 19/11/2026 una decía «AUDIOTORIA». Una auditoría colada acá no se
       // ve como un error — se ve como un picker que hizo 89 unidades más, y esas unidades son la
       // base del CPH y de la tendencia. Ver `esAuditoria`.
-      // Meli y Walmart Full tampoco: son de otra área (decisión del 24/12/2026). Se sacan acá, antes de
+      // Lo de otras áreas tampoco —Meli, Walmart Full, la Web y Seremi—, por el origen o por el destino,
+      // con la misma regla de la Planilla (decisiones del 24/12 y 29/12/2026). Se sacan acá, antes de
       // leer sus líneas, y así no llegan ni a la pantalla ni al respaldo. Ver `fueraDeEstadisticas`.
       const pickings = rawPickings.filter(p => {
         const origen = typeof p.origin === 'string' ? p.origin : '';
-        return !esAuditoria(origen) && !fueraDeEstadisticas(origen);
+        const destino = Array.isArray(p.location_dest_id) ? String(p.location_dest_id[1] ?? '') : '';
+        return !esAuditoria(origen) && !fueraDeEstadisticas(origen, destino);
       });
 
       if (!pickings.length) {
