@@ -49,4 +49,12 @@ export function esSinPesar(item: {
   return !item.peso || item.peso <= 0;
 }
 
+/**
+ * ¿Bodega ya guardó esta unidad? `null` = todavía no. Un 0 es una unidad guardada sin pasar por la
+ * balanza, y cuenta como pesada (31 dic 2026, ver `shared/baldosaTienda.ts`).
+ */
+export function slotPesado(peso_kg: number | string | null | undefined): boolean {
+  return peso_kg != null && peso_kg !== '' && Number(peso_kg) >= 0;
+}
+
 export const DIMS_SIN_PESAR = { peso: 0, alto: 0, largo: 0, ancho: 0, pesoVolumetrico: 0 } as const;

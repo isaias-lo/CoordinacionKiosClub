@@ -3,7 +3,7 @@
 // Una tienda está en uno de cuatro estados, y son los mismos que los filtros de arriba:
 //
 //     lista       → alguien la marcó Terminada.
-//     cerrar      → todo lo que Picking imprimió está pesado, pero nadie la marcó todavía.
+//     cerrar      → todo lo que Picking imprimió está guardado, pero nadie la marcó todavía.
 //     curso       → tiene al menos una unidad cargada y le falta algo.
 //     pendiente   → no tiene nada cargado todavía.
 //
@@ -27,14 +27,14 @@ type Pesable = Exclude<ClaseUnidad, 'agregado'>;
 export type ConteoPesable = Record<Pesable, number>;
 
 /**
- * `faltan` son las unidades de Picking sin guardar en Bodega (`unidadesSinGuardar(...).total`) y
- * `sinPesar`, las guardadas con peso 0. Sin `faltan` no se puede saber si está todo, y la tienda
+ * `faltan` son las unidades de Picking sin guardar en Bodega (`unidadesSinGuardar(...).total`).
+ * Lo guardado en 0 kg cuenta como pesado (31 dic, ver `baldosaTienda.ts`). Sin `faltan` no se puede saber si está todo, y la tienda
  * nunca sale «por cerrar».
  */
-export function estadoLista(t: { cargadas: number; terminada: boolean; nuevas?: number; faltan?: number; sinPesar?: number }): EstadoLista {
+export function estadoLista(t: { cargadas: number; terminada: boolean; nuevas?: number; faltan?: number }): EstadoLista {
   if (t.terminada) return (t.nuevas ?? 0) > 0 ? 'curso' : 'lista';
   if (t.cargadas <= 0) return 'pendiente';
-  if (t.faltan === 0 && (t.sinPesar ?? 0) === 0) return 'cerrar';
+  if (t.faltan === 0) return 'cerrar';
   return 'curso';
 }
 
@@ -163,14 +163,13 @@ export type TonoChip = 'ok' | 'aviso' | 'cerrar' | 'curso' | 'apagado';
 /**
  * La etiqueta de estado de una fila. Lo que hay que ir a mirar gana:
  *   1. unidades que Picking imprimió después de marcarla terminada;
- *   2. unidades guardadas sin pesar (la excepción que hay que perseguir);
- *   3. terminada sin guía (antes, la tarjeta ámbar);
- *   4. el estado del día.
+ *   2. terminada sin guía (antes, la tarjeta ámbar);
+ *   3. el estado del día.
+ * Lo guardado en 0 kg ya no manda acá: cuenta como pesado y va aparte, en gris (`textoEnCero`).
  */
-export function chipFila(t: { estado: EstadoLista; sinPesar: number; conGuia: boolean; nuevas?: number }): { texto: string; tono: TonoChip } {
+export function chipFila(t: { estado: EstadoLista; conGuia: boolean; nuevas?: number }): { texto: string; tono: TonoChip } {
   const n = t.nuevas ?? 0;
   if (n > 0) return { texto: `${n} nueva${n === 1 ? '' : 's'} de Picking`, tono: 'aviso' };
-  if (t.sinPesar > 0) return { texto: `${t.sinPesar} sin pesar`, tono: 'aviso' };
   if (t.estado === 'lista') return t.conGuia ? { texto: 'Lista', tono: 'ok' } : { texto: 'Falta guía', tono: 'aviso' };
   if (t.estado === 'cerrar') return { texto: 'Por cerrar', tono: 'cerrar' };
   if (t.estado === 'curso') return { texto: 'Pesando', tono: 'curso' };

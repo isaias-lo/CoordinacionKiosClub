@@ -4,14 +4,14 @@ import { pesajePorTienda, palletsVisibles } from '../pesajePicking';
 const norm = (c: string) => c.toUpperCase().replace(/\s+/g, '');
 
 describe('pesajePorTienda', () => {
-  it('cuenta pallets y pesados por tienda (02SCL del 30 nov: 4 pallets, 2 pesados)', () => {
+  it('cuenta pallets y pesados por tienda (4 pallets: 2 con peso, 1 guardado en 0, 1 sin guardar)', () => {
     const filas = [
       { store_cod: '02SCL', tipo: 'P', peso_kg: 410 },
       { store_cod: '02SCL', tipo: 'P', peso_kg: '388.5' },
       { store_cod: '02SCL', tipo: 'P', peso_kg: null },
       { store_cod: '02SCL', tipo: 'P', peso_kg: 0 },
     ];
-    expect(pesajePorTienda(filas, norm)).toEqual({ '02SCL': { pallets: 4, pesados: 2 } });
+    expect(pesajePorTienda(filas, norm)).toEqual({ '02SCL': { pallets: 4, pesados: 3 } });
   });
   it('solo pallets: bultos, chocolates, cajas y pallets web no cuentan', () => {
     const filas = ['B', 'CH', 'CC', 'CN', 'W', 'C'].map(tipo => ({ store_cod: '01TPS', tipo, peso_kg: null }));

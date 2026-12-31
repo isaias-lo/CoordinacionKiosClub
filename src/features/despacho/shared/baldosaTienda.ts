@@ -6,8 +6,7 @@
 // ── UNA LÍNEA POR TIPO (28 dic) ────────────────────────────────────────────────────────────────
 //
 // Cada tipo en su renglón: «P 2/6 · faltan 4». El «2/6» es lo pesado sobre todo lo que lleva la
-// tienda, y «faltan» es TODO lo que no está pesado: lo que Picking imprimió y Bodega no guardó, más
-// lo guardado sin pesar.
+// tienda, y «faltan» es lo que Picking imprimió y Bodega no guardó.
 //
 // Del 17/12 al 28/12 la baldosa decía solo «Faltan 2 P · 1 B». Tenía su razón: con el «3/5
 // pallets · 1/2 b.» de antes había que restar de cabeza para saber qué ir a buscar, y eran dos o
@@ -19,17 +18,17 @@
 //
 // ── QUÉ CUENTA COMO PESADO ─────────────────────────────────────────────────────────────────────
 //
-// `avanceFila` cuenta lo GUARDADO, con peso o «sin pesar»: su `pesadas` son las guardadas. La
-// baldosa le resta lo guardado sin pesar (`esSinPesar`, por tipo), así el anillo y el «2/6» dicen
-// lo pesado de verdad. El total es lo guardado más lo de Picking sin guardar
+// Lo GUARDADO, también lo guardado en 0 kg. Hasta el 31/12 se le restaba lo guardado sin pesar,
+// para que el «2/6» dijera lo pesado de verdad. Ese día, víspera de fiesta, Bodega guardó todo en 0
+// sin pasar por la balanza, las baldosas quedaron en «0/6 · faltan 6» y no se sabía qué ya estaba
+// registrado. Isaias pidió que lo guardado en 0 cuente como pesado. Que quedó en 0 no se esconde:
+// la tarjeta lo dice aparte, en gris (`textoEnCero`). El total es lo guardado más lo de Picking sin guardar
 // (`unidadesSinGuardar`), el mismo dato con que `estadoLista` decide «Por cerrar»: una tienda por
 // cerrar nunca dice «faltan». Solo sin nada guardado y nada de Picking el total es lo que espera el
 // despacho o el calendario, como antes: «P 0/4».
 
 import type { AvanceTienda, AvanceTipo } from './unidadVisual';
 import type { EstadoLista, Faltantes } from './listaTiendas';
-import { contarPorClase, type ClaseEnvase } from './numeroCard';
-import { esSinPesar } from './sinPesar';
 
 type Clase = AvanceTipo['clase'];
 
@@ -51,28 +50,14 @@ export const ESTADO_BALDOSA: Record<EstadoLista, string> = {
   pendiente: 'sin empezar',
 };
 
-/** Lo guardado sin pesar, por tipo. */
-export type SinPesarPorTipo = Partial<Record<Clase, number>>;
-
 /**
- * Lo guardado sin pesar de una tienda, por tipo. Es la cuenta de los DOS espejos: cada uno pasa su
- * clasificador (`claseSantiago(i.tipo)` en RM/Costa, `claseNacional(i.pkg)` en Nacional), y
- * `esSinPesar` ya mira los dos campos. Adquisiciones y web/retiro no se pesan, así que no entran.
- */
-export function contarSinPesar<T extends Parameters<typeof esSinPesar>[0]>(
-  items: readonly T[], claseDe: (item: T) => ClaseEnvase,
-): SinPesarPorTipo {
-  return contarPorClase(items.filter(esSinPesar), claseDe);
-}
-
-/**
- * El avance de la baldosa, con `pesadas` = pesadas de verdad.
+ * El avance de la baldosa: `pesadas` son las guardadas, también las que quedaron en 0 kg.
  *
  * `guardado` es el de `avanceFila` (guardadas y el total que espera Picking o el despacho);
  * `sinGuardar`, lo de Picking que Bodega no guardó. Sin ese dato se queda con el total de
  * `avanceFila`.
  */
-export function avancePesado(guardado: AvanceTienda, sinPesar: SinPesarPorTipo, sinGuardar?: Faltantes | null): AvanceTienda {
+export function avancePesado(guardado: AvanceTienda, sinGuardar?: Faltantes | null): AvanceTienda {
   const nadaGuardado = guardado.porTipo.every(t => t.pesadas <= 0);
   const nadaDePicking = !sinGuardar || sinGuardar.total <= 0;
   const porTipo: AvanceTipo[] = [];
@@ -83,7 +68,7 @@ export function avancePesado(guardado: AvanceTienda, sinPesar: SinPesarPorTipo, 
       ? Math.max(guardadas, t?.total ?? 0)
       : guardadas + Math.max(0, sinGuardar[LETRA[clase]] ?? 0);
     if (total <= 0) continue;
-    porTipo.push({ clase, pesadas: Math.max(0, guardadas - Math.max(0, sinPesar[clase] ?? 0)), total });
+    porTipo.push({ clase, pesadas: guardadas, total });
   }
   return {
     pesadas: porTipo.reduce((s, t) => s + t.pesadas, 0),
@@ -97,7 +82,7 @@ export interface LineaBaldosa {
   letra: 'P' | 'C' | 'B' | 'CH';
   pesadas: number;
   total: number;
-  /** Todo lo que no está pesado: sin guardar más guardado sin pesar. */
+  /** Lo de Picking que Bodega no guardó. */
   faltan: number;
 }
 
@@ -110,6 +95,11 @@ export function lineasBaldosa(a: AvanceTienda): LineaBaldosa[] {
 export function textoFalta(n: number): string {
   if (n <= 0) return '✓';
   return `${n === 1 ? 'falta' : 'faltan'} ${n}`;
+}
+
+/** «2 en 0 kg»: cuántas de las guardadas no pasaron por la balanza. `null` si ninguna. */
+export function textoEnCero(n: number): string | null {
+  return n > 0 ? `${n} en 0 kg` : null;
 }
 
 /** Lo que dice la baldosa cuando la tienda no tiene ninguna unidad. */

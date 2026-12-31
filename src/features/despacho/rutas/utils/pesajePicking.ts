@@ -18,6 +18,8 @@
 //     el mayor de los dos números, como anticipo, y cuántos faltan por pesar.
 // Nada de esto entra a la capacidad del camión, al registro ni al manifiesto.
 
+import { slotPesado } from '../../shared/sinPesar';
+
 /** Fila de `picking_pallets` como la devuelve `/api/picking-pallets?date=` (solo activas). */
 export interface FilaPesaje {
   store_cod?: string | null;
@@ -28,7 +30,7 @@ export interface FilaPesaje {
 export interface PesajeTienda {
   /** Pallets que Picking tiene para la tienda ese día. */
   pallets: number;
-  /** De esos, los que ya tienen peso. */
+  /** De esos, los que Bodega ya guardó, también en 0 kg. */
   pesados: number;
 }
 
@@ -49,7 +51,7 @@ export function pesajePorTienda(
     const k = norm(cod);
     const t = out[k] ?? (out[k] = { pallets: 0, pesados: 0 });
     t.pallets += 1;
-    if (Number(f.peso_kg) > 0) t.pesados += 1;
+    if (slotPesado(f.peso_kg)) t.pesados += 1;
   }
   return out;
 }

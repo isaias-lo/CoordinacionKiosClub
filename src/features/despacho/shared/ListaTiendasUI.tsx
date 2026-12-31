@@ -34,7 +34,7 @@ import { usePesadoSinRegistrar, AvisoPesadoSinRegistrar, PildoraRegistro, type B
 import { StoreProgressBar } from './StoreProgressBar';
 import type { ViendoInfo } from './usePresenciaTienda';
 import { chipFila, textoUnidadesDelDia, TITULO_GRUPO, type EstadoLista, type Faltantes, type TonoChip } from './listaTiendas';
-import { agregadosBaldosa, ariaBaldosa, avancePesado, lineasBaldosa, pctAnillo, pctOdoo, sinLineas, textoFalta, type SinPesarPorTipo } from './baldosaTienda';
+import { agregadosBaldosa, ariaBaldosa, avancePesado, lineasBaldosa, pctAnillo, pctOdoo, sinLineas, textoEnCero, textoFalta } from './baldosaTienda';
 import { textoJuntadoTienda, type JuntadoTienda } from './juntados';
 import { textoCamion, type CargaCamion } from './cargaEnCamion';
 
@@ -60,10 +60,9 @@ export interface FilaTiendaProps {
   avance: AvanceTienda;
   /** Adquisiciones y web/retiro: no se pesan, pero existen y hay que verlas. */
   agregados?: { adquisicion: number; webRetiro: number };
+  /** Guardadas en 0 kg. Cuentan como pesadas; se dicen aparte (`textoEnCero`). */
   sinPesar: number;
-  /** Lo guardado sin pesar, por tipo (`contarSinPesar`). La baldosa lo resta para decir lo PESADO. */
-  sinPesarPorTipo: SinPesarPorTipo;
-  /** Lo que Picking imprimió y Bodega no guardó, por tipo. Con lo sin pesar, es el «faltan» de la baldosa. */
+  /** Lo que Picking imprimió y Bodega no guardó, por tipo: el «faltan» de la baldosa. */
   faltan?: Faltantes | null;
   /** Unidades que Picking imprimió después de marcar la tienda terminada. Ver `nuevasTrasTerminar`. */
   nuevas?: number;
@@ -113,7 +112,8 @@ export function FilaTienda(props: FilaTiendaProps) {
   if (props.forma === 'baldosa') return <BaldosaTienda {...props} />;
   const { cod, nombre, tipo, piso, tope, estado, activa, conGuia, avance, agregados, sinPesar, nuevas, odoo, viendo, onSelect, onDragStart, accion, juntado, camion } = props;
   const textoJuntado = textoJuntadoTienda(juntado);
-  const chip = chipFila({ estado, sinPesar, conGuia, nuevas });
+  const chip = chipFila({ estado, conGuia, nuevas });
+  const enCero = textoEnCero(sinPesar);
   const otros = agregados ? [
     agregados.adquisicion > 0 && { letra: 'A', n: agregados.adquisicion, titulo: 'Adquisiciones: no se pesan' },
     agregados.webRetiro > 0 && { letra: 'W', n: agregados.webRetiro, titulo: 'Web / retiro: no se pesan' },
@@ -140,7 +140,7 @@ export function FilaTienda(props: FilaTiendaProps) {
               el tope tiene que verse ANTES de abrirla. Ver `ChipTope`. */}
           <ChipTope piso={piso ?? 0} tope={tope} />
         </span>
-        {/* Un aviso (nuevas de Picking, sin pesar) sigue mandando aunque el camión ya esté cerrado:
+        {/* Un aviso (nuevas de Picking) sigue mandando aunque el camión ya esté cerrado:
             es justo lo que se quedaría abajo. Si no hay aviso, la patente toma el lugar del estado. */}
         {camion && chip.tono !== 'aviso'
           ? <PatenteCamion camion={camion} />
@@ -153,6 +153,7 @@ export function FilaTienda(props: FilaTiendaProps) {
           {avance.total > 0
             ? <><BarraAvance pesadas={avance.pesadas} total={avance.total} /><ConteoPorTipo avance={avance} /></>
             : <span className="flex-1">Sin unidades</span>}
+          {enCero && <span className="whitespace-nowrap tabular-nums">{enCero}</span>}
           {otros.map(o => (
             <span key={o.letra} title={o.titulo} className="whitespace-nowrap tabular-nums">
               <span className="font-barlow-condensed font-extrabold text-text-2">{o.letra}</span> {o.n}
@@ -230,11 +231,12 @@ function Centro({ sigla, numero, chico = false }: { sigla: string; numero: strin
   );
 }
 
-export function BaldosaTienda({ cod, nombre, tipo, piso, tope, estado, activa, conGuia, avance, agregados, sinPesar, sinPesarPorTipo, faltan, nuevas, odoo, viendo, onSelect, onDragStart, accion, juntado, camion }: FilaTiendaProps) {
+export function BaldosaTienda({ cod, nombre, tipo, piso, tope, estado, activa, conGuia, avance, agregados, sinPesar, faltan, nuevas, odoo, viendo, onSelect, onDragStart, accion, juntado, camion }: FilaTiendaProps) {
   const textoJuntado = textoJuntadoTienda(juntado);
-  const chip = chipFila({ estado, sinPesar, conGuia, nuevas });
-  // Lo PESADO, no lo guardado: el anillo, los renglones y el lector de pantalla dicen lo mismo.
-  const pesado = avancePesado(avance, sinPesarPorTipo, faltan);
+  const chip = chipFila({ estado, conGuia, nuevas });
+  const enCero = textoEnCero(sinPesar);
+  // Lo guardado, también en 0 kg: el anillo, los renglones y el lector de pantalla dicen lo mismo.
+  const pesado = avancePesado(avance, faltan);
   const lineas = lineasBaldosa(pesado);
   const pct = pctAnillo(estado, pesado);
   // `formatCod` deja «53 VAL»: las letras distinguen la tienda, el número va chico debajo.
@@ -245,7 +247,7 @@ export function BaldosaTienda({ cod, nombre, tipo, piso, tope, estado, activa, c
   const aviso = chip.tono === 'aviso' ? chip.texto : null;
   // En la baldosa el tope se muestra SOLO si se pasó. La fila tiene ancho para el «máx 4»
   // callado; una baldosa de 116 px no, y un dato de referencia ahí le quita lugar al aviso que
-  // sí hay que ver. Se suma a la misma línea ámbar que «sin pesar».
+  // sí hay que ver. Se suma a la misma línea que los avisos.
   const avisoTope = estadoTope(piso ?? 0, tope) === 'excedido' ? textoTope(piso ?? 0, tope) : null;
   const conOdoo = !!odoo && odoo.total > 0;
   const odooPct = pctOdoo(odoo);
@@ -253,7 +255,7 @@ export function BaldosaTienda({ cod, nombre, tipo, piso, tope, estado, activa, c
   return (
     <div draggable={!!onDragStart} onDragStart={onDragStart} className="relative min-w-0">
       <button type="button" onClick={onSelect} aria-current={activa ? 'true' : undefined} data-tienda-lista=""
-        aria-label={[ariaBaldosa({ nombre, cod, estado, avance: pesado, chip: chip.texto, conGuia, agregados, odoo }), avisoTope, textoJuntado, camion ? textoCamion(camion) : null].filter(Boolean).join(', ')}
+        aria-label={[ariaBaldosa({ nombre, cod, estado, avance: pesado, chip: chip.texto, conGuia, agregados, odoo }), enCero, avisoTope, textoJuntado, camion ? textoCamion(camion) : null].filter(Boolean).join(', ')}
         title={tipo ? `${nombre} · ${tipo.label}` : nombre}
         className={`w-full h-full min-h-[116px] rounded-card px-1.5 pt-2 pb-1.5 flex flex-col items-center gap-0.5 text-center cursor-pointer select-none transition-colors active:opacity-80 ${camion ? CAJA_CARGADA : CAJA_BALDOSA[estado]} ${activa ? 'ring-2 ring-navy ring-offset-2 ring-offset-bg' : ''}`}>
         {/* Dos anillos: afuera lo pesado, adentro los movimientos de Odoo (ámbar mientras
@@ -299,9 +301,10 @@ export function BaldosaTienda({ cod, nombre, tipo, piso, tope, estado, activa, c
             {textoJuntado.split(' · ').map((parte, i) => <span key={i} className="whitespace-nowrap">{parte}</span>)}
           </span>
         )}
-        {(aviso || avisoTope || (conGuia && estado !== 'lista') || otros.length > 0 || conOdoo) && (
+        {(aviso || enCero || avisoTope || (conGuia && estado !== 'lista') || otros.length > 0 || conOdoo) && (
           <span aria-hidden="true" className="flex flex-wrap justify-center gap-x-1.5 gap-y-0.5 text-rotulo tracking-normal leading-tight">
             {aviso && <span className="font-bold text-est-aviso">{aviso}</span>}
+            {enCero && <span className="text-text-sub tabular-nums">{enCero}</span>}
             {avisoTope && <span className="font-bold text-est-aviso tabular-nums">{avisoTope}</span>}
             {conGuia && estado !== 'lista' && <span className="font-bold uppercase text-sky-600">Guía</span>}
             {otros.map(o => <span key={o} className="text-text-sub">{o}</span>)}

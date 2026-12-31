@@ -49,16 +49,13 @@ describe('resumenDia y filtros', () => {
 });
 
 describe('chipFila', () => {
-  it('lo sin pesar gana sobre todo', () => {
-    expect(chipFila({ estado: 'lista', sinPesar: 2, conGuia: true })).toEqual({ texto: '2 sin pesar', tono: 'aviso' });
-  });
   it('terminada sin guía avisa; con guía, lista', () => {
-    expect(chipFila({ estado: 'lista', sinPesar: 0, conGuia: false }).texto).toBe('Falta guía');
-    expect(chipFila({ estado: 'lista', sinPesar: 0, conGuia: true })).toEqual({ texto: 'Lista', tono: 'ok' });
+    expect(chipFila({ estado: 'lista', conGuia: false }).texto).toBe('Falta guía');
+    expect(chipFila({ estado: 'lista', conGuia: true })).toEqual({ texto: 'Lista', tono: 'ok' });
   });
   it('en curso y sin empezar', () => {
-    expect(chipFila({ estado: 'curso', sinPesar: 0, conGuia: false }).texto).toBe('Pesando');
-    expect(chipFila({ estado: 'pendiente', sinPesar: 0, conGuia: false }).tono).toBe('apagado');
+    expect(chipFila({ estado: 'curso', conGuia: false }).texto).toBe('Pesando');
+    expect(chipFila({ estado: 'pendiente', conGuia: false }).tono).toBe('apagado');
   });
 });
 
@@ -72,8 +69,8 @@ describe('terminada, y Picking imprime algo después', () => {
     expect(nuevasTrasTerminar(false, 2)).toBe(0);
   });
   it('el aviso gana sobre todo lo demás', () => {
-    expect(chipFila({ estado: 'curso', sinPesar: 3, conGuia: true, nuevas: 1 })).toEqual({ texto: '1 nueva de Picking', tono: 'aviso' });
-    expect(chipFila({ estado: 'curso', sinPesar: 0, conGuia: true, nuevas: 2 }).texto).toBe('2 nuevas de Picking');
+    expect(chipFila({ estado: 'curso', conGuia: true, nuevas: 1 })).toEqual({ texto: '1 nueva de Picking', tono: 'aviso' });
+    expect(chipFila({ estado: 'curso', conGuia: true, nuevas: 2 }).texto).toBe('2 nuevas de Picking');
   });
 });
 
@@ -89,26 +86,23 @@ describe('textoUnidadesDelDia', () => {
 });
 
 describe('por cerrar: todo pesado, falta marcarla lista (17 dic)', () => {
-  it('sin nada de Picking por guardar ni guardado sin pesar, pide que la cierren', () => {
-    expect(estadoLista({ cargadas: 5, terminada: false, faltan: 0, sinPesar: 0 })).toBe('cerrar');
+  it('sin nada de Picking por guardar, pide que la cierren', () => {
+    expect(estadoLista({ cargadas: 5, terminada: false, faltan: 0 })).toBe('cerrar');
   });
   it('si falta algo de Picking, sigue pesando', () => {
-    expect(estadoLista({ cargadas: 3, terminada: false, faltan: 2, sinPesar: 0 })).toBe('curso');
-  });
-  it('una unidad guardada sin peso no la deja «por cerrar»', () => {
-    expect(estadoLista({ cargadas: 5, terminada: false, faltan: 0, sinPesar: 1 })).toBe('curso');
+    expect(estadoLista({ cargadas: 3, terminada: false, faltan: 2 })).toBe('curso');
   });
   it('sin saber qué falta nunca sale por cerrar: el dato es obligatorio para afirmarlo', () => {
     expect(estadoLista({ cargadas: 5, terminada: false })).toBe('curso');
   });
   it('vacía sigue sin empezar aunque no le falte nada', () => {
-    expect(estadoLista({ cargadas: 0, terminada: false, faltan: 0, sinPesar: 0 })).toBe('pendiente');
+    expect(estadoLista({ cargadas: 0, terminada: false, faltan: 0 })).toBe('pendiente');
   });
   it('marcada gana: la marca sigue siendo manual', () => {
-    expect(estadoLista({ cargadas: 5, terminada: true, faltan: 0, sinPesar: 0 })).toBe('lista');
+    expect(estadoLista({ cargadas: 5, terminada: true, faltan: 0 })).toBe('lista');
   });
   it('el chip la nombra «Por cerrar» y la barra la cuenta aparte', () => {
-    expect(chipFila({ estado: 'cerrar', sinPesar: 0, conGuia: false })).toEqual({ texto: 'Por cerrar', tono: 'cerrar' });
+    expect(chipFila({ estado: 'cerrar', conGuia: false })).toEqual({ texto: 'Por cerrar', tono: 'cerrar' });
     expect(resumenDia(['cerrar', 'cerrar', 'lista']).cerrar).toBe(2);
   });
 });

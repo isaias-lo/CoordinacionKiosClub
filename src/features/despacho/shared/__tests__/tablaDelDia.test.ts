@@ -9,11 +9,11 @@ const falta = (o: Partial<Omit<Faltantes, 'total'>>): Faltantes => {
   const c = { P: 0, B: 0, C: 0, CH: 0, ...o };
   return { ...c, total: c.P + c.B + c.C + c.CH };
 };
-/** Una tienda como la arma su baldosa: guardadas, lo que espera Picking, lo sin pesar y lo sin guardar. */
-const tienda = (cod: string, nombre: string, estado: EstadoLista, guardadas: Conteo, sinGuardar: Conteo, sinPesar: Conteo = {}) => {
+/** Una tienda como la arma su baldosa: guardadas, lo que espera Picking y lo sin guardar. */
+const tienda = (cod: string, nombre: string, estado: EstadoLista, guardadas: Conteo, sinGuardar: Conteo) => {
   const g = { ...cero, ...guardadas }, s = { ...cero, ...sinGuardar };
   const esperadas = { pallet: g.pallet + s.pallet, bulto: g.bulto + s.bulto, contenedor: g.contenedor + s.contenedor, chocolate: g.chocolate + s.chocolate };
-  const avance = avancePesado(avanceDeConteos(g, esperadas), sinPesar,
+  const avance = avancePesado(avanceDeConteos(g, esperadas),
     falta({ P: s.pallet, B: s.bulto, C: s.contenedor, CH: s.chocolate }));
   return filaTablaDia(cod, nombre, estado, avance);
 };
@@ -24,7 +24,7 @@ const DIA = [
   tienda('08RNC', 'Reñaca', 'cerrar', { pallet: 6, chocolate: 3 }, {}),
   tienda('01TPS', 'Trapenses', 'curso', { pallet: 2 }, { pallet: 4 }),
   tienda('13PIE', 'Pie Andino', 'curso', { pallet: 2, bulto: 1 }, { pallet: 1, bulto: 1, chocolate: 1 }),
-  tienda('16PQA', 'Parque Arauco', 'curso', { pallet: 2, chocolate: 3 }, {}, { chocolate: 2 }),
+  tienda('16PQA', 'Parque Arauco', 'curso', { pallet: 2, chocolate: 1 }, { chocolate: 2 }),
   tienda('33CON', 'Concón', 'pendiente', {}, { pallet: 4, chocolate: 3 }),
   tienda('37VIÑ', 'Viña del Mar', 'lista', { pallet: 7 }, {}),
 ];
