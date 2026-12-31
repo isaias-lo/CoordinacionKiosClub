@@ -149,6 +149,11 @@ export interface FilaBono {
   sku: number;
   /** «Sí» en la columna T de «Bono»: en la hoja impresa va en gris. */
   deAuditoria: boolean;
+  /**
+   * El recuadro de la hoja impresa (31/12/2026): Seco, o, dentro del bloque «Congelados- Chocolate», el área donde tuvo
+   * más horas (empate: Chocolate). Solo separa lo impreso: el bloque y las cuentas siguen siendo uno.
+   */
+  areaImpresa: 'Seco' | 'Chocolate' | 'Congelados';
 }
 
 /** Lo que dice cada aviso, en pantalla y en papel. */
@@ -253,6 +258,7 @@ export function tablaBono(e: EntradaBono): TablaBono {
       cph: horas > 0 ? p.u / horas : 0,
       cphAnterior: ant && horasAnt > 0 ? ant.u / horasAnt : null,
       pedidos: p.ops, sku: p.sku, deAuditoria: esSi(marca?.auditoria ?? ''),
+      areaImpresa: (bloque === 'Seco' ? 'Seco' : p.h.congelados > p.h.chocolates ? 'Congelados' : 'Chocolate') as FilaBono['areaImpresa'],
     };
   });
 

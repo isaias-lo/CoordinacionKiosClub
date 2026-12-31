@@ -10,8 +10,10 @@
 // ── QUÉ LLEVA ─────────────────────────────────────────────────────────────────────────────────
 //
 //   · Solo el equipo: quien tiene «Sí» en «Indefinido» o en «Termina mes» (`partirPorEquipo`, del #984).
-//   · Seco y «Congelados y Chocolate» en tablas aparte, ordenadas por unidades. En la segunda no van «cumple horas» ni
-//     «factor horas»: ese bloque se paga por unidades y la meta de horas no le cambia nada.
+//   · Tres recuadros, Seco, Chocolate y Congelados, ordenados por unidades (31/12/2026: cada uno se compara con los de
+//     su área). Chocolate y Congelados son un solo bloque del bono —se paga por unidades y la meta de horas no le cambia
+//     nada—, así que en esos dos no van «cumple horas» ni «factor horas». Cada persona del bloque va al área donde tuvo
+//     más horas en el período (`areaImpresa`); quien trabajó en las dos sale una vez, con todo lo suyo.
 //   · Pedidos y SKU (productos por movimiento, #985), unidades como la hoja, aporte, horas, cumple horas, factor horas y
 //     CPH, con el total de cada bloque. Los números son los de la pantalla: aquí no se calcula nada nuevo.
 //   · Sin puntos, sin montos y sin «Qué mirar»: se muestra a todos (decisión del 30/12/2026).
@@ -60,7 +62,7 @@ function bloque(titulo: string, xs: FilaBono[], conHoras: boolean): string {
     + `<td>${H > 0 ? miles(U / H) : '–'}</td></tr>`;
   return `<h2>${escapeHtml(titulo)} <span>${xs.length} ${xs.length === 1 ? 'persona' : 'personas'}</span></h2>
 <table><colgroup><col style="width:4%"><col style="width:24%">${'<col style="width:9%">'.repeat(8)}</colgroup>
-<tr class="h"><th>#</th><th class="l">Persona</th><th>Pedidos</th><th>SKU</th><th>Unidades</th><th>Aporte</th><th>Horas</th><th>Cumple horas</th><th>Factor horas</th><th>CPH</th></tr>
+<tr class="h"><th>#</th><th class="l">Persona</th><th>Pedidos</th><th>SKU</th><th>Unidades</th><th>Aporte</th><th>Horas</th><th>Cumple h</th><th>Factor h</th><th>CPH</th></tr>
 ${xs.map(fila).join('\n')}
 ${total}</table>`;
 }
@@ -68,8 +70,7 @@ ${total}</table>`;
 export function htmlDelBono(h: HojaDelBono): string {
   const t = h.tabla;
   const { equipo } = partirPorEquipo(t);
-  const seco = equipo.filter(f => f.bloque === 'Seco');
-  const cong = equipo.filter(f => f.bloque === 'Congelados- Chocolate');
+  const de = (a: FilaBono['areaImpresa']) => equipo.filter(f => f.areaImpresa === a);
   const conGris = equipo.some(f => f.deAuditoria);
   const periodo = periodoLargo(h.desde, h.hasta);
   return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Productividad de Picking · ${escapeHtml(h.mes)}</title>
@@ -78,8 +79,8 @@ export function htmlDelBono(h: HojaDelBono): string {
 body{font-family:Inter,Arial,sans-serif;font-size:9.2pt;color:#111}
 .top{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:1.6pt solid #111;padding-bottom:2mm}
 h1{font-size:16pt}.p{font-size:10pt;color:#333}.k{font-size:9pt;text-align:right;color:#222;line-height:1.4}
-h2{font-size:11pt;margin:2.4mm 0 1mm}h2 span{font-weight:400;font-size:9pt;color:#444}
-table{width:100%;border-collapse:collapse;table-layout:fixed}td,th{border:.5pt solid #9AA3AF;padding:.3mm 2mm;text-align:right;font-variant-numeric:tabular-nums}
+h2{font-size:11pt;margin:1.8mm 0 .7mm}h2 span{font-weight:400;font-size:9pt;color:#444}
+table{width:100%;border-collapse:collapse;table-layout:fixed}td,th{border:.5pt solid #9AA3AF;padding:.22mm 2mm;text-align:right;font-variant-numeric:tabular-nums}
 .h th{background:#1E293B;color:#fff;font-size:8.8pt;border-color:#1E293B}.l{text-align:left}.c{text-align:center;color:#444}.b{font-weight:700}
 .aud td{background:#E3E6EB;font-style:italic}.t td{background:#1E293B;color:#fff;font-weight:700;border-color:#1E293B}
 .f{display:flex;justify-content:space-between;gap:8mm;font-size:8pt;color:#333;margin-top:2mm;line-height:1.4}
@@ -88,9 +89,10 @@ table{width:100%;border-collapse:collapse;table-layout:fixed}td,th{border:.5pt s
 </style></head><body>
 <div class="top"><div><h1>Productividad de Picking</h1><div class="p">${escapeHtml(periodo)}</div></div>
 <div class="k">Meta de horas: <b>${dec(t.meta)} h</b> (6 h 30 por día hábil)<br>Mínimo de unidades: <b>${miles(t.minimo)}</b> · CPH objetivo: <b>${miles(t.objetivo)}</b></div></div>
-${bloque('Seco', seco, true)}
-${bloque('Congelados y Chocolate', cong, false)}
-<div class="f"><div><b>Pedidos:</b> movimientos de tienda preparados. <b>SKU:</b> cada producto una vez por pedido. <b>Unidades:</b> cada pack cerrado cuenta como 1. <b>CPH:</b> unidades por hora de trabajo.${conGris ? ' En gris, equipo de Auditoría.' : ''} Ordenado de mayor a menor en unidades.${t.conEquipo ? '' : ' Nadie está marcado todavía como del equipo: salen todos.'}</div><div>Generado el ${escapeHtml(h.generado)}</div></div>
+${bloque('Seco', de('Seco'), true)}
+${bloque('Chocolate', de('Chocolate'), false)}
+${bloque('Congelados', de('Congelados'), false)}
+<div class="f"><div><b>Pedidos:</b> movimientos de tienda preparados. <b>SKU:</b> cada producto una vez por pedido. <b>Cumple h y Factor h:</b> horas contra la meta, solo en Seco. <b>Unidades:</b> cada pack cerrado cuenta como 1. <b>CPH:</b> unidades por hora de trabajo.${conGris ? ' En gris, equipo de Auditoría.' : ''} Ordenado de mayor a menor en unidades.${t.conEquipo ? '' : ' Nadie está marcado todavía como del equipo: salen todos.'}</div><div>Generado el ${escapeHtml(h.generado)}</div></div>
 <button class="imprimir" onclick="window.print()">Imprimir</button>
 </body></html>`;
 }
