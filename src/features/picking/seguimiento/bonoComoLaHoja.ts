@@ -29,6 +29,14 @@
 //   Factor ritmo  CPH ÷ objetivo, entre 0,75 y 10.
 //   Mínimo        percentil 20 (como PERCENTILE de Sheets) de las unidades de Seco de quienes terminan el mes.
 //   Cumple        «Congelados- Chocolate» siempre; Seco si llega al mínimo.
+//
+// ── SOLO EL EQUIPO EN LO IMPRESO (30/12/2026) ─────────────────────────────────────────────────
+//
+// La lista de «Bono» junta a todos los que pickearon: el 30/12 eran 46, y unos 19 son de otras áreas, practicantes o
+// apoyos. Pedido del coordinador: al imprimir, solo su equipo —quien tiene «Sí» en «Indefinido» o en «Termina mes»—;
+// los demás no se borran, quedan aparte (en «Todo» del respaldo y al final de la pestaña). Es solo qué se MUESTRA:
+// las cuentas no cambian. El objetivo de CPH sigue siendo el promedio de todos los de Seco, como `contenidoBono`.
+// Mientras nadie tenga una marca, el equipo es todos: si no, la pestaña y la hoja impresa saldrían vacías.
 
 import type { PickerStatRow } from '../picking-types';
 import type { Especialidad } from './especialidad';
@@ -132,7 +140,16 @@ export interface FilaBono {
   cphAnterior: number | null;
   /** Lo que conviene mirar de esta fila. */
   avisos: Array<'ritmo-al-piso' | 'horas-bajas' | 'pocas-horas'>;
+  /** «Sí» en «Indefinido» o en «Termina mes»: sale en lo impreso. Ver la cabecera. */
+  delEquipo: boolean;
 }
+
+/** Lo que dice cada aviso, en pantalla y en papel. */
+export const TEXTO_DEL_AVISO: Record<FilaBono['avisos'][number], string> = {
+  'ritmo-al-piso': 'ritmo al piso',
+  'horas-bajas': 'horas bajas a la fecha',
+  'pocas-horas': 'pocas horas en el período',
+};
 
 export interface TablaBono {
   filas: FilaBono[];
@@ -146,6 +163,8 @@ export interface TablaBono {
   sinTerminaMes: boolean;
   /** Personas del bono sin marcar «Indefinido» o «Termina mes» (ni «Sí» ni «No»). */
   sinMarcar: string[];
+  /** Alguien tiene «Sí» en «Indefinido» o en «Termina mes». Sin eso, el equipo es todos (ver `partirPorEquipo`). */
+  conEquipo: boolean;
 }
 
 export interface EntradaBono {
@@ -180,6 +199,28 @@ function porPersona(por: EntradaBono['porEspecialidad']) {
 
 const esSi = (s: string) => s.trim() === 'Sí';
 const marcado = (s: string) => s.trim() === 'Sí' || s.trim() === 'No';
+
+/** Del equipo: «Sí» con tilde en «Indefinido» o en «Termina mes», como lo comparan las fórmulas de la hoja. */
+export function esDelEquipo(m: { indefinido: string; terminaMes: string }): boolean {
+  return esSi(m.indefinido) || esSi(m.terminaMes);
+}
+
+/**
+ * Las filas del equipo (las que se imprimen) y las de fuera, en el orden de la tabla. Mientras nadie tenga una marca,
+ * el equipo es todos.
+ */
+export function partirPorEquipo(t: Pick<TablaBono, 'filas' | 'conEquipo'>): { equipo: FilaBono[]; fuera: FilaBono[] } {
+  if (!t.conEquipo) return { equipo: [...t.filas], fuera: [] };
+  return { equipo: t.filas.filter(f => f.delEquipo), fuera: t.filas.filter(f => !f.delEquipo) };
+}
+
+/** La flecha del CPH contra el período anterior, como texto: «▲ 12 %», «= igual» o «—». */
+export function textoVsAnterior(f: Pick<FilaBono, 'cph' | 'cphAnterior'>): string {
+  if (f.cphAnterior === null || f.cphAnterior <= 0 || f.cph <= 0) return '—';
+  const d = (f.cph - f.cphAnterior) / f.cphAnterior;
+  if (Math.abs(d) < 0.005) return '= igual';
+  return `${d > 0 ? '▲' : '▼'} ${Math.round(Math.abs(d) * 100)} %`;
+}
 
 /** La tabla de la pestaña, con las fórmulas de la hoja. Sin puntos ni monto (decisión del 30/12/2026). */
 export function tablaBono(e: EntradaBono): TablaBono {
@@ -221,7 +262,7 @@ export function tablaBono(e: EntradaBono): TablaBono {
     if (f.horas < 5) avisos.push('pocas-horas');
     return {
       ...f, cumplimiento, aLaFecha, factorHoras: (1 - PESO_HORAS) + PESO_HORAS * cumplimiento, factorRitmo,
-      cumpleMinimo: f.bloque === 'Congelados- Chocolate' || f.unidades >= minimo, avisos,
+      cumpleMinimo: f.bloque === 'Congelados- Chocolate' || f.unidades >= minimo, avisos, delEquipo: esDelEquipo(f),
     };
   }).sort((a, b) => b.unidades - a.unidades || a.persona.localeCompare(b.persona));
 
@@ -229,5 +270,6 @@ export function tablaBono(e: EntradaBono): TablaBono {
     filas, meta, metaALaFecha: metaHoy, diasHabiles: dh, diasHabilesALaFecha: dhHoy, objetivo, minimo,
     sinTerminaMes: deFinDeMes.length === 0,
     sinMarcar: filas.filter(f => !marcado(f.indefinido) || !marcado(f.terminaMes)).map(f => f.persona),
+    conEquipo: filas.some(f => f.delEquipo),
   };
 }

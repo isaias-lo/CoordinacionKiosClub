@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   DIAS_ESPECIALES, FERIADOS_CHILE, FILAS_DE_PERSONAS, LEEME, PRIMERA_FILA_TODO, cambiosDiasEspeciales, columnaDe,
-  contenidoBono, personasParaAgregar, PRIMERA_FILA_BONO, contenidoDiasHabiles, contenidoLeeme, contenidoTodo, diaDeLaSemana, formulasDeDia, horaChileDeOdoo,
+  contenidoBono, contenidoBonoDelEquipo, PESTANAS_DE_FORMULAS, personasParaAgregar, PRIMERA_FILA_BONO, contenidoDiasHabiles, contenidoLeeme, contenidoTodo, diaDeLaSemana, formulasDeDia, horaChileDeOdoo,
   isoDeCelda, letra, paraLocale, sumarMinutos, ultimoValidado, ultimosPorDia,
 } from '../planillaFormulas';
 
@@ -45,7 +45,7 @@ describe('paraLocale', () => {
 describe('todas las fórmulas se pueden leer en una hoja es_ES', () => {
   const todas = [
     ...formulas(contenidoTodo(RESUMEN).valores), ...formulas(contenidoDiasHabiles().valores),
-    ...formulas(contenidoBono().valores),
+    ...formulas(contenidoBono().valores), ...formulas(contenidoBonoDelEquipo().valores),
   ];
 
   it('paréntesis y comillas parejos', () => {
@@ -290,5 +290,38 @@ describe('Bono: «Indefinido» y «Termina mes» con lista Sí / No', () => {
   it('las fórmulas comparan con «Sí» con tilde, el mismo valor de la lista', () => {
     const fila = contenidoBono().valores[PRIMERA_FILA_BONO - 1].map(String);
     expect(fila.some(f => f.includes('C14="Sí"') && f.includes('D14="Sí"'))).toBe(true);
+  });
+});
+
+describe('Bono del equipo: lo que se imprime (30/12/2026)', () => {
+  const c = contenidoBonoDelEquipo();
+
+  it('se crea después de «Bono», que es de donde sale', () => {
+    expect(PESTANAS_DE_FORMULAS.indexOf('Bono del equipo')).toBe(PESTANAS_DE_FORMULAS.indexOf('Bono') + 1);
+  });
+
+  it('las filas de «Bono» con «Sí» en Indefinido o en Termina mes, Seco primero y por unidades', () => {
+    const f = String(c.valores[5][0]);
+    expect(f).toContain('FILTER(Bono!A14:M113;(Bono!C14:C113="Sí")+(Bono!D14:D113="Sí"))');
+    expect(f).toContain(';2;FALSE;5;FALSE)');
+    expect(f.startsWith('=IFERROR(SORT(')).toBe(true);
+  });
+
+  it('el encabezado es el de «Bono», de Persona a Bono propuesto, y queda fijo arriba', () => {
+    expect(c.valores[4]).toEqual(contenidoBono().valores[12].slice(0, 13));
+    expect(c.valores[4][0]).toBe('Persona');
+    expect(c.valores[4][12]).toBe('Bono propuesto');
+    expect(c.fijas).toBe(5);
+    expect(c.negrita).toEqual([4]);
+  });
+
+  it('el período y los números de arriba salen de «Bono», sin escribir nada propio', () => {
+    expect(c.valores[0].slice(0, 4)).toEqual(['Desde', '=TO_DATE(Bono!B1)', 'Hasta', '=TO_DATE(Bono!D1)']);
+    expect(c.valores[1]).toEqual(['Meta de horas', '=Bono!B6', 'Días hábiles', '=Bono!B5']);
+    expect(c.valores[2].slice(0, 4)).toEqual(['Objetivo (CPH)', '=Bono!B8', 'Mínimo de unidades', '=Bono!B7']);
+  });
+
+  it('«Léeme» la explica', () => {
+    expect(LEEME.some(f => f[0] === 'Bono del equipo')).toBe(true);
   });
 });

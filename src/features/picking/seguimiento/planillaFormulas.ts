@@ -1,4 +1,4 @@
-// Las pestañas de FÓRMULAS del respaldo: «Todo», «Días hábiles», «Bono» y «Léeme». Módulo puro: arma
+// Las pestañas de FÓRMULAS del respaldo: «Todo», «Días hábiles», «Bono», «Bono del equipo» y «Léeme». Módulo puro: arma
 // lo que se escribe; `lib/respaldoSheet.ts` lo escribe UNA vez, cuando la pestaña no existe, para no
 // pisar lo que la jefatura cambie después (los parámetros del bono, quién es indefinido, la hora real
 // de salida de un día especial).
@@ -25,8 +25,12 @@ import { claveDeEncabezado } from './respaldoProductividad';
 
 export type Celda = string | number;
 
-/** En el orden en que se crean: «Bono» usa «Todo» y «Días hábiles», que tienen que existir antes. */
-export const PESTANAS_DE_FORMULAS = ['Todo', 'Días hábiles', 'Bono', 'Léeme'] as const;
+/**
+ * En el orden en que se crean: «Bono» usa «Todo» y «Días hábiles», y «Bono del equipo» usa «Bono»: tienen que existir
+ * antes. Una pestaña nueva en esta lista se crea sola en la próxima copia al respaldo (`completarPlanilla`), sin tocar
+ * las que ya están.
+ */
+export const PESTANAS_DE_FORMULAS = ['Todo', 'Días hábiles', 'Bono', 'Bono del equipo', 'Léeme'] as const;
 export type PestanaDeFormulas = typeof PESTANAS_DE_FORMULAS[number];
 
 /** Lo que se escribe en una pestaña nueva, desde A1. */
@@ -269,6 +273,36 @@ export function contenidoBono(): Contenido {
   };
 }
 
+// ── «Bono del equipo»: lo que se imprime (30/12/2026) ──────────────────────────────────────────
+//
+// «Bono» lista a todos los que pickearon: el 30/12 eran 46, y unos 19 de otras áreas, practicantes o apoyos. Pedido del
+// coordinador: al imprimir, solo su equipo, quien tiene «Sí» en «Indefinido» o en «Termina mes»; los demás no se borran.
+// «Bono» no se toca: la app lo escribe una sola vez y sus fórmulas cuentan a todos (el objetivo de CPH es el promedio de
+// todos los de Seco). Esta pestaña muestra solo sus filas del equipo, Seco primero y por unidades, como la hoja de Mario.
+
+/** La fila del encabezado de «Bono del equipo» (desde 1); debajo, la tabla que se derrama. */
+export const FILA_ENCABEZADO_EQUIPO = 5;
+
+export function contenidoBonoDelEquipo(): Contenido {
+  const ultima = PRIMERA_FILA_BONO + FILAS_DE_PERSONAS - 1;
+  const col = (c: string) => `Bono!${c}${PRIMERA_FILA_BONO}:${c}${ultima}`;
+  const encabezado = contenidoBono().valores[FILA_ENCABEZADO_BONO - 1].slice(0, 13);
+  return {
+    valores: [
+      ['Desde', '=TO_DATE(Bono!B1)', 'Hasta', '=TO_DATE(Bono!D1)',
+        'Solo el equipo: quien tiene «Sí» en Indefinido o en Termina mes (pestaña «Bono», columnas Q y R). Los demás siguen en «Bono» y en «Todo».'],
+      ['Meta de horas', '=Bono!B6', 'Días hábiles', '=Bono!B5'],
+      ['Objetivo (CPH)', '=Bono!B8', 'Mínimo de unidades', '=Bono!B7', 'el objetivo es el promedio de todos los de Seco, como en «Bono»'],
+      [],
+      encabezado,
+      [`=IFERROR(SORT(FILTER(Bono!A${PRIMERA_FILA_BONO}:M${ultima};(${col('C')}="Sí")+(${col('D')}="Sí"));2;FALSE;5;FALSE);`
+        + '"Nadie tiene todavía «Sí» en Indefinido ni en Termina mes: márcalos en «Bono», columnas Q y R.")'],
+    ],
+    negrita: [FILA_ENCABEZADO_EQUIPO - 1],
+    fijas: FILA_ENCABEZADO_EQUIPO,
+  };
+}
+
 // ── Las personas de «Bono» en la columna P (29/12/2026) ────────────────────────────────────────
 //
 // A la derecha de «Bono» la jefatura marca, por nombre, quién es indefinido y quién termina el mes (P, Q, R y S).
@@ -323,6 +357,7 @@ export const LEEME: ReadonlyArray<readonly [string, string, string]> = [
   ['La fórmula', 'Meta = 6,5 × días hábiles · Cumplimiento = MIN(horas ÷ meta ; 1) · Factor horas = 0,4 + 0,6 × cumplimiento · Puntos = unidades hoja × factor ritmo × factor horas.', 'Las columnas J a N de la hoja de Mario, con la meta en vez de D1.'],
   ['Congelados- Chocolate', 'Se paga por unidades × $2, sin factores: la meta de horas no le cambia nada.', 'Hoja de Mario, su propio bloque.'],
   ['Personas del bono', 'A la derecha de «Bono», en P, la app agrega sola a cada persona nueva; la jefatura marca en Q (indefinido) y R (termina el mes) «Sí» o «No» de la lista: solo cuenta «Sí» con tilde. En S, el bloque solo si hace falta; sin bloque escrito, va al de más horas. Si a alguien se le vence el contrato no se borra: se marca «No» en «Termina mes».', 'La jefatura, como en la hoja de Mario.'],
+  ['Bono del equipo', 'Lo que se imprime: las filas de «Bono» de quien tiene «Sí» en Indefinido o en Termina mes, Seco primero y por unidades. Los demás no se borran: siguen en «Bono» y en «Todo».', 'Fórmulas sobre «Bono»; pedido del coordinador, 30/12/2026.'],
   ['Control', 'Un día por fila: lo copiado, cuánto de lo atribuido es seguro y lo dudoso. «Revisar» si hubo movimientos puestos al dueño de la cuenta, una cuenta con dos personas o alguien sin fila en la hoja del bono.', 'La app, cada vez que copia.'],
   ['Cierre nocturno', 'Cada noche, cerca de las 23:15, la app vuelve a copiar hoy y los dos días anteriores: lo que se valida tarde entra igual.', 'La app.'],
 ];

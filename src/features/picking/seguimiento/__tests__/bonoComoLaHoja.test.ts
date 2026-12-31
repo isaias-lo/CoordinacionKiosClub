@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  diasHabiles, esUnMes, mesDe, mesParaPedir, percentil, tablaBono, type DiaDeLaHoja, type MarcaDeJefatura,
+  diasHabiles, esDelEquipo, esUnMes, mesDe, mesParaPedir, partirPorEquipo, percentil, tablaBono, textoVsAnterior,
+  type DiaDeLaHoja, type MarcaDeJefatura,
 } from '../bonoComoLaHoja';
 import type { PickerStatRow } from '../../picking-types';
 
@@ -138,5 +139,43 @@ describe('esUnMes y mesParaPedir', () => {
   it('pide el mes hasta hoy si está en curso, y entero si ya pasó', () => {
     expect(mesParaPedir('2026-12-29', '2026-12-30')).toEqual({ desde: '2026-12-01', hasta: '2026-12-30' });
     expect(mesParaPedir('2026-11-10', '2026-12-30')).toEqual({ desde: '2026-11-01', hasta: '2026-11-30' });
+  });
+});
+
+describe('solo el equipo en lo impreso (30/12/2026)', () => {
+  it('del equipo es quien tiene «Sí» con tilde en Indefinido o en Termina mes', () => {
+    expect(esDelEquipo({ indefinido: 'Sí', terminaMes: 'Sí' })).toBe(true);
+    // Contrato a plazo: Indefinido «No», Termina mes «Sí».
+    expect(esDelEquipo({ indefinido: 'No', terminaMes: 'Sí' })).toBe(true);
+    expect(esDelEquipo({ indefinido: 'Sí', terminaMes: 'No' })).toBe(true);
+    expect(esDelEquipo({ indefinido: '', terminaMes: '' })).toBe(false);
+    expect(esDelEquipo({ indefinido: 'No', terminaMes: 'No' })).toBe(false);
+    // Sin tilde no cuenta, igual que en las fórmulas de la hoja.
+    expect(esDelEquipo({ indefinido: 'Si', terminaMes: 'Si' })).toBe(false);
+  });
+
+  it('los sin marca quedan fuera, en el orden de la tabla; las cuentas no cambian', () => {
+    const t = tablaBono(BASE);
+    expect(t.conEquipo).toBe(true);
+    const { equipo, fuera } = partirPorEquipo(t);
+    expect(equipo.map(f => f.persona)).toEqual(['Cristobal Labra', 'Joe Idrovo', 'Rafael Von Dem Bussche']);
+    expect(fuera.map(f => f.persona)).toEqual(['Tanya Molina']);
+    // El objetivo sigue contando a Tanya, que es de Seco y no está marcada: es solo qué se muestra.
+    expect(t.objetivo).toBeCloseTo((2461 / 9.7 + 409 / 5.18 + 134 / 2.47) / 3);
+  });
+
+  it('mientras nadie tenga una marca, el equipo es todos', () => {
+    const t = tablaBono({ ...BASE, marcas: [] });
+    expect(t.conEquipo).toBe(false);
+    expect(partirPorEquipo(t).equipo).toHaveLength(4);
+    expect(partirPorEquipo(t).fuera).toEqual([]);
+  });
+
+  it('la flecha contra el período anterior, en texto', () => {
+    expect(textoVsAnterior({ cph: 112, cphAnterior: 100 })).toBe('▲ 12 %');
+    expect(textoVsAnterior({ cph: 80, cphAnterior: 100 })).toBe('▼ 20 %');
+    expect(textoVsAnterior({ cph: 100.2, cphAnterior: 100 })).toBe('= igual');
+    expect(textoVsAnterior({ cph: 100, cphAnterior: null })).toBe('—');
+    expect(textoVsAnterior({ cph: 0, cphAnterior: 100 })).toBe('—');
   });
 });
