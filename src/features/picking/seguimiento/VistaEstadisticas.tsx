@@ -90,7 +90,7 @@ const COLUMNAS: {
     celda: r => miles(r.cph), total: t => miles(t.cph) },
   { key: 'ops', label: 'OPERACIONES', hint: 'Operaciones completadas',
     celda: r => miles(r.ops), total: t => miles(t.ops) },
-  { key: 'lineCount', label: 'SKU', hint: 'SKU escaneados en el período: cada línea de un pedido cuenta uno, así que un SKU que va a 30 tiendas cuenta 30',
+  { key: 'lineCount', label: 'SKU', hint: 'SKU del período: los productos distintos de cada movimiento, sumados, como la hoja del bono. Un producto que va a 30 tiendas cuenta 30; uno que Odoo partió en dos líneas del mismo movimiento cuenta 1',
     celda: r => miles(r.lineCount), total: t => miles(t.sku) },
   { key: 'units', label: 'UNIDADES', hint: 'Unidades movidas según Odoo. Debajo, en ámbar, las mismas contadas como la hoja del bono: cada pack cerrado vale 1.',
     celda: r => miles(r.units), total: t => miles(t.unidades) },
@@ -540,9 +540,9 @@ export function VistaEstadisticas({
         {enRendimiento && !verAuditoria && (
         <div className="pk-kpis seis">
           <div className="pk-kpi"><span className="l">Operaciones</span><span className="v">{miles(t.ops)}</span></div>
-          {/* «SKU» a secas: suma líneas, y un SKU que va a 30 tiendas cuenta 30 veces, así que
-              «distintos» decía otra cosa. Una sola palabra en pantalla, papel y planilla: SKU
-              (decisión del 24/12/2026). */}
+          {/* «SKU» a secas: suma los productos de cada movimiento, y un SKU que va a 30 tiendas cuenta 30 veces,
+              así que «distintos» decía otra cosa. Una sola palabra en pantalla, papel y planilla: SKU (decisión
+              del 24/12/2026). Desde el 30/12/2026, un producto partido en dos líneas cuenta 1. */}
           <div className="pk-kpi"><span className="l">SKU</span><span className="v">{miles(t.sku)}</span></div>
           <div className="pk-kpi"><span className="l">Unidades</span><span className="v">{miles(t.unidades)}</span>
             {t.unidadesHoja !== null && <span className="pk-plan">como la hoja {miles(t.unidadesHoja)}</span>}</div>

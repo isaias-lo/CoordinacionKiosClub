@@ -495,7 +495,7 @@ export const STAT_COLS: { key: keyof PickerStatRow; label: string; hint: string;
   { key: 'name',              label: 'Nombre',            hint: 'Responsable (Odoo) + nombre configurado' },
   { key: 'ops',               label: 'Ops',               hint: 'Operaciones completadas',                right: true },
   { key: 'avgMinutesPerOp',   label: 'Prom / Op',         hint: 'Tiempo promedio por operación',          right: true },
-  { key: 'lineCount',         label: 'Cant. SKU',         hint: 'Cantidad de SKUs / líneas escaneadas',   right: true },
+  { key: 'lineCount',         label: 'Cant. SKU',         hint: 'Productos distintos de cada movimiento, sumados',   right: true },
   { key: 'avgSecondsPerLine', label: 'T. Prom / SKU',     hint: 'Tiempo promedio por SKU escaneado',      right: true },
   { key: 'units',             label: 'Unidades',          hint: 'Unidades movidas (qty done)',             right: true },
   { key: 'avgMinutesPerOp',   label: 'T. Prom / Pedido',  hint: 'Tiempo promedio por pedido completo',    right: true },

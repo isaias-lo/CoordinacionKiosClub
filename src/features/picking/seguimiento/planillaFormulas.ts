@@ -339,7 +339,7 @@ export function personasParaAgregar(
 
 export const LEEME: ReadonlyArray<readonly [string, string, string]> = [
   ['Palabra', 'Qué es', 'De dónde sale'],
-  ['SKU', 'Cada línea de un pedido. Un SKU que va a 30 tiendas cuenta 30.', 'Odoo: las líneas de los movimientos validados.'],
+  ['SKU', 'Cada producto distinto de un movimiento. Un SKU que va a 30 tiendas cuenta 30; uno que Odoo partió en dos líneas del mismo movimiento cuenta 1.', 'Odoo: los productos de las líneas validadas (desde el 30/12/2026; antes, las líneas).'],
   ['Unidades Odoo', 'Las que salieron al validar, no las pedidas: si pidieron 50 y salieron 45, cuenta 45.', 'Odoo.'],
   ['Unidades hoja', 'Las unidades como las cuenta la hoja del bono: cada pack cerrado vale 1.', 'La regla de la hoja: lista de materiales, packs antes que masters.'],
   ['Horas reales', 'La unión de las tandas de la persona: cada minuto cuenta una vez aunque tenga varias tandas abiertas. Las tandas abiertas más de 7 h no suman tiempo.', 'Odoo: asignación y validación de cada tanda.'],

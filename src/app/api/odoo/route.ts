@@ -28,7 +28,9 @@ import { leerRegistro } from '@/lib/olasSheet';
 import { baseOdoo, conBaseVigente, descubrirBaseOdoo } from '@/lib/odooBase';
 import { agruparPorDia, movimientosDelAviso, type FilaOdooAviso } from '@/features/picking/planilla/diasPendientes';
 import { ESPECIALIDADES, especialidadDeOrigin, fueraDeEstadisticas } from '@/features/picking/seguimiento/especialidad';
-import { unidadesPorMovimiento, unidadesSonDudosas, type GrupoMoveLine } from '@/features/picking/seguimiento/unidadesDeOdoo';
+import {
+  productosPorMovimiento, skuDelMovimiento, unidadesPorMovimiento, unidadesSonDudosas, type GrupoMoveLine,
+} from '@/features/picking/seguimiento/unidadesDeOdoo';
 import {
   packsDeListas, tablaDePacks, tipoDePack, unidadesComoLaHoja,
   type ComponenteDeOdoo, type LineaMovida, type ListaDeOdoo, type PackDeProducto, type UnidadesDeMovimiento,
@@ -1478,6 +1480,9 @@ export async function POST(req: NextRequest) {
       let packsPorMovimiento: Map<number, UnidadesDeMovimiento> | null = null;
       // [ESTADÍSTICAS › Revisión] Lo de cada pack que la hoja no reconoce en el período, con las mismas líneas.
       let usoDePacks: Record<string, UsoDelPack> | null = null;
+      // El SKU como la hoja: productos distintos de cada movimiento, con las mismas líneas (30/12/2026). Ver
+      // `productosPorMovimiento`. Sin `conPacks`, o si la lectura falla, `null`: el SKU queda en líneas, como antes.
+      let productos: Map<number, number> | null = null;
       if (body.conPacks === true) {
         try {
           const packs = await packsCacheados();
@@ -1496,6 +1501,7 @@ export async function POST(req: NextRequest) {
               }
             }
           }
+          productos = productosPorMovimiento(lineas);
           packsPorMovimiento = unidadesComoLaHoja(lineas, tabla);
           usoDePacks = usoDePacksSinReconocer(packs, lineas, tabla);
         } catch (e) {
@@ -1630,7 +1636,8 @@ export async function POST(req: NextRequest) {
             tanda: Array.isArray(p.batch_id) ? p.batch_id[1] : null,
             especialidad: especialidadDeOrigin(origin || null),
             units: ml?.units ?? 0,
-            lines: ml?.lines ?? 0,
+            // El SKU: productos distintos, no líneas (30/12/2026). De acá salen también el respaldo y su «Resumen diario».
+            lines: skuDelMovimiento(productos, p.id, ml?.lines ?? 0),
             ...(packsPorMovimiento ? {
               unitsHoja: packsPorMovimiento.get(p.id)?.comoLaHoja ?? 0,
               unitsTodosLosPacks: packsPorMovimiento.get(p.id)?.conTodosLosPacks ?? 0,
