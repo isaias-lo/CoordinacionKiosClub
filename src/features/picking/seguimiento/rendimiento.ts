@@ -46,7 +46,8 @@ export interface OperacionCruda {
   asignadoEn: string | false | null;
   /** `date_done`: cuándo lo validó. */
   validadoEn: string | false | null;
-  /** Unidades movidas y líneas escaneadas, de `stock.move.line`.
+  /** Unidades movidas y SKU, de `stock.move.line`. `lines` es el SKU: los productos distintos del movimiento desde
+   *  el 30/12/2026 (`skuDelMovimiento`); antes, sus líneas.
    *
    *  Las unidades salen de sumar `quantity`, NO `qty_done`: ese es calculado y no almacenado, y
    *  `read_group` lo devuelve ausente en vez de dar error. Ver `unidadesDeOdoo.ts`. */

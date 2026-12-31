@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { unidadesPorMovimiento, unidadesSonDudosas, type GrupoMoveLine } from '../unidadesDeOdoo';
+import { unidadesPorMovimiento, unidadesSonDudosas, type GrupoMoveLine, productosPorMovimiento, skuDelMovimiento } from '../unidadesDeOdoo';
 
 const g = (id: number, quantity: number | undefined, lines: number): GrupoMoveLine => ({
   picking_id: [id, `99REC/DT/${id}`],
@@ -78,5 +78,35 @@ describe('unidadesSonDudosas', () => {
   it('un día entero de ceros LEGÍTIMOS no dispara el aviso', () => {
     // La diferencia que el `?? 0` borraba: cero es un número, ausente es un campo que no llegó.
     expect(unidadesSonDudosas(unidadesPorMovimiento([g(1, 0, 5), g(2, 0, 7)]))).toBe(false);
+  });
+});
+
+describe('el SKU: productos distintos de cada movimiento (30/12/2026)', () => {
+  // 99REC/DT/161977: 80 líneas y 79 productos. Las Casitas de Jengibre Swiss Miss (FGLLCUN101) salieron en dos
+  // líneas: 6 u de B/B15-101 y 12 u de B/B16-202. Acá, reducido a tres productos.
+  const SWISS = 101, OTRO = 202, TERCERO = 303;
+  const lineas = [
+    { picking_id: 9314208, product_id: SWISS }, { picking_id: 9314208, product_id: SWISS },
+    { picking_id: 9314208, product_id: OTRO }, { picking_id: 9314208, product_id: TERCERO },
+    { picking_id: 9314151, product_id: OTRO },
+  ];
+
+  it('un producto partido en dos líneas del mismo movimiento cuenta 1', () => {
+    const p = productosPorMovimiento(lineas);
+    expect(p.get(9314208)).toBe(3);
+    expect(p.get(9314151)).toBe(1);
+  });
+
+  it('el mismo producto en dos movimientos cuenta en los dos, como la hoja', () => {
+    expect(productosPorMovimiento([{ picking_id: 1, product_id: SWISS }, { picking_id: 2, product_id: SWISS }]))
+      .toEqual(new Map([[1, 1], [2, 1]]));
+  });
+
+  it('el SKU usa los productos; sin el dato, las líneas como antes', () => {
+    const p = productosPorMovimiento(lineas);
+    expect(skuDelMovimiento(p, 9314208, 4)).toBe(3);
+    expect(skuDelMovimiento(null, 9314208, 4)).toBe(4);
+    expect(skuDelMovimiento(p, 555, 7)).toBe(7);
+    expect(skuDelMovimiento(new Map(), 9314208, 0)).toBe(0);
   });
 });
