@@ -179,3 +179,21 @@ describe('solo el equipo en lo impreso (30/12/2026)', () => {
     expect(textoVsAnterior({ cph: 0, cphAnterior: 100 })).toBe('—');
   });
 });
+
+describe('para la hoja impresa: pedidos, SKU y Auditoría (31/12/2026)', () => {
+  const conOps = (name: string, u: number, h: number, ops: number, sku: number): PickerStatRow => ({ ...fila(name, u, h), ops, lineCount: sku });
+  it('pedidos y SKU suman las áreas de cada persona; las cuentas no cambian', () => {
+    const t = tablaBono({ ...BASE, porEspecialidad: {
+      seco: [conOps('Tanya Molina', 134, 1.97, 3, 120)], chocolates: [conOps('Tanya Molina', 0, 0.5, 1, 9)],
+      congelados: [conOps('Joe Idrovo', 2156, 7.27, 20, 600)] } });
+    const tanya = t.filas.find(f => f.persona === 'Tanya Molina')!;
+    expect([tanya.pedidos, tanya.sku]).toEqual([4, 129]);
+    expect(tanya.horas).toBeCloseTo(2.47);
+  });
+
+  it('Auditoría sale de la columna T; sin marca, nadie', () => {
+    const t = tablaBono({ ...BASE, marcas: [...MARCAS.slice(0, 2), { ...MARCAS[2], auditoria: 'Sí' }] });
+    expect(t.filas.find(f => f.persona === 'Joe Idrovo')?.deAuditoria).toBe(true);
+    expect(tablaBono(BASE).filas.some(f => f.deAuditoria)).toBe(false);
+  });
+});

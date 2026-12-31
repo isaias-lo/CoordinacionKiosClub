@@ -100,10 +100,11 @@ export function filasDeLaP(ps: ReadonlyArray<ReadonlyArray<unknown>>): { quedan:
   const quedan: string[][] = [];
   const sacar: string[] = [];
   for (const fila of ps) {
-    const [p, q, r, s] = [0, 1, 2, 3].map(i => texto(fila[i]));
+    const [p, q, r, s, t] = [0, 1, 2, 3, 4].map(i => texto(fila[i]));
     if (p.trim() === '') continue;
     if (sinTildes(r) === 'no') { sacar.push(p); continue; }
-    quedan.push([p, q, r, s]);
+    // La T (Auditoría, 31/12/2026) va con su fila: si se quedara quieta, al juntar las filas quedaría al lado de otra persona.
+    quedan.push([p, q, r, s, t]);
   }
   return { quedan, sacar };
 }

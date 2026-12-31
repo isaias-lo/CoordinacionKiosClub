@@ -23,10 +23,10 @@ export function periodoDeLaHoja(fila: readonly unknown[] | undefined): { desde: 
   return desde && hasta ? { desde, hasta } : null;
 }
 
-/** Las marcas de la jefatura: «Bono»!P:S desde la primera fila de personas. Sin persona, se salta. */
+/** Las marcas de la jefatura: «Bono»!P:T desde la primera fila de personas (T: Auditoría). Sin persona, se salta. */
 export function marcasDeLaHoja(valores: readonly (readonly unknown[])[]): MarcaDeJefatura[] {
   return valores
-    .map(f => ({ persona: texto(f[0]), indefinido: texto(f[1]), terminaMes: texto(f[2]), bloque: texto(f[3]) }))
+    .map(f => ({ persona: texto(f[0]), indefinido: texto(f[1]), terminaMes: texto(f[2]), bloque: texto(f[3]), auditoria: texto(f[4]) }))
     .filter(m => m.persona !== '');
 }
 
