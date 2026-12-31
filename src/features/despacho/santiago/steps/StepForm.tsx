@@ -62,7 +62,7 @@ import { tipoCodeSantiago } from '../../shared/tipoCode';
 import { registrarTiendasSantiagoBD } from '../data/tiendasSantiago';
 import { sheetsSantiagoWrite } from '../utils/sheetsSantiago';
 import { FilaTienda, UnidadesDelDia, FechasBodega, RotuloLista, RotuloGrupo, PieLista, BaldosaAgregar, ZonaGuias, GRILLA_MOSAICO } from '@/features/despacho/shared/ListaTiendasUI';
-import { avancePesado, contarSinPesar, type SinPesarPorTipo } from '@/features/despacho/shared/baldosaTienda';
+import { avancePesado } from '@/features/despacho/shared/baldosaTienda';
 import { filaTablaDia } from '@/features/despacho/shared/tablaDelDia';
 import { usePlegarCabecera } from '@/features/despacho/shared/usePlegarCabecera';
 import { avanceDeConteos, estadoLista, gruposHoy, nuevasTrasTerminar, resumenDia, chipResumen, siguienteConFaltantes, textoFaltan, type EstadoLista, type Faltantes } from '@/features/despacho/shared/listaTiendas';
@@ -248,11 +248,9 @@ function TiendaGridCard({
   t, isActive, isToday, itemCount, palletCount, contenedorCount, chocolateCount,
   bultoCount, adquisicionCount = 0, webRetiroCount = 0,
   despachoP, despachoB, despachoC, despachoCH, hasGuide, storeDoneOps = 0, storeTotalOps = 0,
-  tipoCat, tope, terminada, viendo, sinPesarCount, sinPesarPorTipo, nuevas = 0, faltan: faltanPicking, estado,
+  tipoCat, tope, terminada, viendo, sinPesarCount, nuevas = 0, faltan: faltanPicking, estado,
   onSelect, onAddToday, onRemoveFromToday, forma, juntado, camion,
 }: {
-  /** Lo guardado sin pesar, por tipo: la baldosa lo resta para decir lo pesado. Ver `contarSinPesar`. */
-  sinPesarPorTipo: SinPesarPorTipo;
   /** Lo de Picking sin guardar en Bodega, por tipo: «Faltan 2 P · 1 B». Ver `unidadesSinGuardar`. */
   faltan?: Faltantes;
   /** El estado ya calculado por la lista (`estadoDe`), para que baldosa y barra digan lo mismo. */
@@ -271,7 +269,7 @@ function TiendaGridCard({
   /** [Presencia] Quién más tiene esta tienda abierta ahora. */
   viendo?: ViendoInfo[];
   /** Unidades guardadas sin pesar. Se veía solo DENTRO de la tienda; ahora también desde la
-   *  lista, que es donde se decide a cuál entrar. Ver `chipFila`. */
+   *  lista, que es donde se decide a cuál entrar. Ver `textoEnCero`. */
   sinPesarCount?: number;
   /** Lo que Picking imprimió después de marcarla terminada. Ver `nuevasTrasTerminar`. */
   nuevas?: number;
@@ -298,11 +296,11 @@ function TiendaGridCard({
   return (
     <FilaTienda cod={formatCod(t.cod)} nombre={t.tienda} tipo={tipoBadge(tipoCat)}
       piso={pisoOcupado({ pallet: palletCount, contenedor: contenedorCount })} tope={tope}
-      estado={estado ?? estadoLista({ cargadas: itemCount, terminada: !!terminada, nuevas, faltan: faltanPicking?.total, sinPesar: sinPesarCount })}
+      estado={estado ?? estadoLista({ cargadas: itemCount, terminada: !!terminada, nuevas, faltan: faltanPicking?.total })}
       activa={isActive} conGuia={!!hasGuide} nuevas={nuevas} faltan={faltanPicking}
       avance={avanceDeConteos(cargadas, esperadas)}
       agregados={{ adquisicion: adquisicionCount, webRetiro: webRetiroCount }}
-      sinPesar={sinPesarCount ?? 0} sinPesarPorTipo={sinPesarPorTipo}
+      sinPesar={sinPesarCount ?? 0}
       odoo={isToday ? { done: storeDoneOps, total: storeTotalOps } : undefined}
       viendo={viendo} onSelect={onSelect} accion={accion} forma={forma} juntado={juntado} camion={camion} />
   );
@@ -1066,7 +1064,7 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
   const nuevasDe = (cod: string) => nuevasTrasTerminar(terminadas.get(cod)?.terminada === true, faltanDe(cod).total);
   const estadoDe = (t: TiendaSantiago) => estadoLista({
     cargadas: (items[t.cod] || []).length, terminada: terminadas.get(t.cod)?.terminada === true,
-    nuevas: nuevasDe(t.cod), faltan: faltanDe(t.cod).total, sinPesar: (items[t.cod] || []).filter(esSinPesar).length,
+    nuevas: nuevasDe(t.cod), faltan: faltanDe(t.cod).total,
   });
   const tiendasBarra = todayTiendas
     .filter(t => !isRegionesCod(t.cod) && (t.region === 'VR' ? selectedGrps.has('costa') : selectedGrps.has('rm')));
@@ -1087,7 +1085,7 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
     const tI = items[t.cod] || [];
     return filaTablaDia(t.cod, t.tienda, estadoDe(t), avancePesado(
       avanceDeConteos(contarPorClase(tI, i => claseSantiago(i.tipo)), esperadasDe(t.cod)),
-      contarSinPesar(tI, i => claseSantiago(i.tipo)), faltanDe(t.cod)));
+      faltanDe(t.cod)));
   });
   // Picking imprime algo en una tienda de hoy ya terminada: toast, aunque se esté en otra tienda.
   useAvisoNuevasTrasTerminar(
@@ -1129,11 +1127,11 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
   // formRows queda igual; solo se ordena la VISTA. Los handlers operan por row.id.
   const orderedRows = ordenarCardsPorTipo(formRows, r => r.tipo);
   // Lo que falta pesar y lo ya pesado: así se lee ahora la tienda abierta. Una unidad guardada
-  // «sin pesar» no cuenta como pesada — el aviso de la tienda terminada ya existe por eso.
+  // en 0 kg cuenta como pesada (31 dic, ver `baldosaTienda.ts`); su fila lleva la marca «sin pesar».
   const pendientes = orderedRows.filter(r => !(r.saved && r.savedItem));
   const pesadas    = orderedRows.filter(r => r.saved && r.savedItem);
   const avance = avanceTienda(
-    orderedRows.map(r => ({ tipo: r.tipo, pesada: !!(r.saved && r.savedItem && !esSinPesar(r.savedItem)) })),
+    orderedRows.map(r => ({ tipo: r.tipo, pesada: !!(r.saved && r.savedItem) })),
     { pallet: ghostCards.filter(g => g.type === 'p').length,
       bulto:  ghostCards.filter(g => g.type === 'b').length,
       contenedor: ghostCards.filter(g => g.type === 'c').length },
@@ -2605,7 +2603,7 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
                 <TiendaGridCard key={t.cod} t={t} tipoCat={tipoCatByCod[t.cod]} tope={topeByCod[t.cod]} camion={cargaCamion.get(claveTienda(t.cod))}
                   isActive={currentTienda?.cod === t.cod} isToday
                   itemCount={tI.length} palletCount={contarPorClase(tI, i => claseSantiago(i.tipo)).pallet}
-                  sinPesarCount={tI.filter(esSinPesar).length} sinPesarPorTipo={contarSinPesar(tI, i => claseSantiago(i.tipo))}
+                  sinPesarCount={tI.filter(esSinPesar).length}
                   contenedorCount={contarPorClase(tI, i => claseSantiago(i.tipo)).contenedor}
                   chocolateCount={contarPorClase(tI, i => claseSantiago(i.tipo)).chocolate}
                   bultoCount={contarPorClase(tI, i => claseSantiago(i.tipo)).bulto}
@@ -2646,7 +2644,7 @@ export function StepForm({ onRegistrar, registered, onReopen, terminatedAt }: St
                 <TiendaGridCard key={t.cod} t={t} tipoCat={tipoCatByCod[t.cod]} tope={topeByCod[t.cod]} camion={cargaCamion.get(claveTienda(t.cod))}
                   isActive={currentTienda?.cod === t.cod} isToday={false}
                   itemCount={tI.length} palletCount={contarPorClase(tI, i => claseSantiago(i.tipo)).pallet}
-                  sinPesarCount={tI.filter(esSinPesar).length} sinPesarPorTipo={contarSinPesar(tI, i => claseSantiago(i.tipo))}
+                  sinPesarCount={tI.filter(esSinPesar).length}
                   contenedorCount={contarPorClase(tI, i => claseSantiago(i.tipo)).contenedor}
                   chocolateCount={contarPorClase(tI, i => claseSantiago(i.tipo)).chocolate}
                   bultoCount={contarPorClase(tI, i => claseSantiago(i.tipo)).bulto}

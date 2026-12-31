@@ -40,6 +40,7 @@ import type { EstadoTienda } from './estadoTienda';
 import type { ExtraPlanilla, ExtrasDelDia } from './extrasPlanilla';
 import { tipoPrincipal, tiposDesdeMovimientos } from '@/features/despacho/shared/tiendasPorTipo';
 import { claveDePersona } from '@/features/picking/seguimiento/respaldoProductividad';
+import { slotPesado } from '@/features/despacho/shared/sinPesar';
 
 /** Cuántos de cada estado, y cuántas líneas (registros de Odoo) suman. */
 export interface Conteo {
@@ -143,7 +144,7 @@ export function contarPalletsDelDia(filas: readonly { tipo: string | null; peso_
     else if (t === 'CC' || t === 'CN') p.congelados++;
     else p.otros++;
     p.total++;
-    if (Number(f.peso_kg) > 0) p.pesados++;
+    if (slotPesado(f.peso_kg)) p.pesados++;
   }
   return p;
 }

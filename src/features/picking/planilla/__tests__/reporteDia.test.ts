@@ -65,7 +65,7 @@ describe('armarReporte', () => {
 describe('contarPalletsDelDia', () => {
   it('cuenta por tipo y cuántos ya tienen peso', () => {
     expect(contarPalletsDelDia([{ tipo: 'P', peso_kg: '300' }, { tipo: 'cc', peso_kg: 5 }, { tipo: 'C', peso_kg: null }, { tipo: 'X', peso_kg: 0 }]))
-      .toEqual({ pallets: 1, bultos: 0, chocolates: 0, contenedores: 1, congelados: 1, otros: 1, total: 4, pesados: 2 });
+      .toEqual({ pallets: 1, bultos: 0, chocolates: 0, contenedores: 1, congelados: 1, otros: 1, total: 4, pesados: 3 });
   });
 });
 
@@ -78,7 +78,7 @@ describe('textoReporte', () => {
       '> Por asignar 3: 02SCL, 67ACH',
       '> Comida 1 · Aseo 1 · Hogar 1',
       '> *4 unidades:* Pallets 1 · Bultos 1 · Chocolates 2',
-      '> Pesadas en Bodega: 2 de 4',
+      '> Pesadas en Bodega: 3 de 4',
       '> *1 de 3 tiendas* lista', '',
       '*🚨 URGENCIA · 2 tiendas*', '2 de 3 hechos', '⏳ 1 en curso', '',
       '*ABASTECIMIENTO · 1 tienda*', '0 de 1 hecho', '⏳ 1 por asignar', '',
@@ -108,7 +108,7 @@ describe('textoReporte', () => {
     // 02SCL tiene urgencia y abastecimiento: cuenta en Urgencia. 99XXX no tiene movimientos del día.
     expect(conUnidades.porTipo.map(t => [t.tipo, t.pallets?.total])).toEqual([['Urgencia', 17], ['Abastecimiento', 0], ['Apertura', 13]]);
     const t = textoReporte(conUnidades);
-    expect(t).toContain('*🚨 URGENCIA · 2 tiendas*\n2 de 3 hechos\n17 unidades: Pallets 5 · Bultos 9 · Chocolates 3 · 5 pesadas\n');
+    expect(t).toContain('*🚨 URGENCIA · 2 tiendas*\n2 de 3 hechos\n17 unidades: Pallets 5 · Bultos 9 · Chocolates 3 · 14 pesadas\n');
     expect(t).toContain('*ABASTECIMIENTO · 1 tienda*\n0 de 1 hecho\n0 unidades\n');
     expect(t).toContain('*APERTURA · 67ACH*\n0 de 2 hechos\n13 unidades: Pallets 12 · Bultos 0 · Chocolates 0 · Otros 1 · 4 pesadas\n');
     expect(r.porTipo.every(x => x.pallets === null)).toBe(true);

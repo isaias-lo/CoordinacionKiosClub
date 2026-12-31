@@ -45,7 +45,7 @@ import { indicesABorrar } from '@/features/despacho/shared/borrarVarios';
 import { confirmarCambioGuardado, confirmarEliminarVarios, confirmarQuitarSinGuardar, PEDIDO_SIN_PESAR, PEDIDO_REABRIR_TIENDA, pedidoPesoRaro } from '@/features/despacho/shared/confirmarGuardado';
 import { confirmar } from '@/features/despacho/shared/confirmar';
 import { FilaTienda, UnidadesDelDia, FechasBodega, RotuloLista, RotuloGrupo, PieLista, BaldosaAgregar, ZonaGuias, GRILLA_MOSAICO } from '@/features/despacho/shared/ListaTiendasUI';
-import { avancePesado, contarSinPesar, type SinPesarPorTipo } from '@/features/despacho/shared/baldosaTienda';
+import { avancePesado } from '@/features/despacho/shared/baldosaTienda';
 import { filaTablaDia } from '@/features/despacho/shared/tablaDelDia';
 import { usePlegarCabecera } from '@/features/despacho/shared/usePlegarCabecera';
 import { avisoAntesDeRegistrar, chequeoAntesDeRegistrar } from '@/features/despacho/shared/resumenDia';
@@ -248,13 +248,11 @@ interface GridCardProps {
   /** [Presencia] Quién más tiene esta tienda abierta ahora. */
   viendo?: ViendoInfo[];
   /** Unidades guardadas sin pesar. Se veía solo DENTRO de la tienda; ahora también desde la
-   *  lista, que es donde se decide a cuál entrar. Ver `chipFila`. */
+   *  lista, que es donde se decide a cuál entrar. Ver `textoEnCero`. */
   sinPesarCount?: number;
-  /** Lo guardado sin pesar, por tipo: la baldosa lo resta para decir lo pesado. Ver `contarSinPesar`. */
-  sinPesarPorTipo: SinPesarPorTipo;
   /** Lo que Picking imprimió después de marcarla terminada. Ver `nuevasTrasTerminar`. */
   nuevas?: number;
-  /** Lo de Picking sin guardar en Bodega, por tipo. Con lo sin pesar, es el «faltan» de la baldosa. Ver `unidadesSinGuardar`. */
+  /** Lo de Picking sin guardar en Bodega, por tipo: el «faltan» de la baldosa. Ver `unidadesSinGuardar`. */
   faltan?: Faltantes;
   /** El estado ya calculado por la lista (`estadoDe`), para que baldosa y barra digan lo mismo. */
   estado?: EstadoLista;
@@ -272,7 +270,7 @@ interface GridCardProps {
   /** Ya va en un camión cerrado. Ver `cargaEnCamion.ts`. */
   camion?: CargaCamion;
 }
-function TiendaGridCard({ name, isActive, isToday, itemCount, palletCount, contenedorCount, chocolateCount, bultoCount, adquisicionCount = 0, webRetiroCount = 0, pickingP = 0, pickingB = 0, pickingC = 0, pickingCH = 0, preset, hasPdf, storeDoneOps = 0, storeTotalOps = 0, tipoCat, tope, terminada, viendo, sinPesarCount, sinPesarPorTipo, nuevas = 0, faltan: faltanPicking, estado, onSelect, onDragStart, onAddToday, onRemoveFromToday, forma, juntado, camion }: GridCardProps) {
+function TiendaGridCard({ name, isActive, isToday, itemCount, palletCount, contenedorCount, chocolateCount, bultoCount, adquisicionCount = 0, webRetiroCount = 0, pickingP = 0, pickingB = 0, pickingC = 0, pickingCH = 0, preset, hasPdf, storeDoneOps = 0, storeTotalOps = 0, tipoCat, tope, terminada, viendo, sinPesarCount, nuevas = 0, faltan: faltanPicking, estado, onSelect, onDragStart, onAddToday, onRemoveFromToday, forma, juntado, camion }: GridCardProps) {
   const t = TIENDAS[name];
   // El bulto ya NO sale por resta: así caían adentro las adquisiciones y los web/retiro. Ver
   // `contarPorClase`. Lo que falta es lo que Picking imprimió y Bodega todavía no cargó; sin
@@ -285,11 +283,11 @@ function TiendaGridCard({ name, isActive, isToday, itemCount, palletCount, conte
   return (
     <FilaTienda cod={formatCod(t.cod)} nombre={t.name} tipo={tipoBadge(tipoCat)}
       piso={pisoOcupado({ pallet: palletCount, contenedor: contenedorCount })} tope={tope}
-      estado={estado ?? estadoLista({ cargadas: itemCount, terminada: !!terminada, nuevas, faltan: faltanPicking?.total, sinPesar: sinPesarCount })}
+      estado={estado ?? estadoLista({ cargadas: itemCount, terminada: !!terminada, nuevas, faltan: faltanPicking?.total })}
       activa={isActive} conGuia={!!hasPdf} nuevas={nuevas} faltan={faltanPicking}
       avance={avanceDeConteos(cargadas, esperadas)}
       agregados={{ adquisicion: adquisicionCount, webRetiro: webRetiroCount }}
-      sinPesar={sinPesarCount ?? 0} sinPesarPorTipo={sinPesarPorTipo}
+      sinPesar={sinPesarCount ?? 0}
       odoo={isToday ? { done: storeDoneOps, total: storeTotalOps } : undefined}
       viendo={viendo} onSelect={onSelect} onDragStart={onDragStart} accion={accion} forma={forma} juntado={juntado} camion={camion} />
   );
@@ -807,11 +805,11 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
   // VISTA; el estado formRows queda igual y los handlers operan por row.id.
   const orderedRows = ordenarCardsPorTipo(formRows, r => r.pkg);
   // Lo que falta pesar y lo ya pesado, que es como se lee la tienda ahora. Una unidad guardada
-  // "sin pesar" NO cuenta como pesada: el aviso de la tienda terminada ya existe por eso.
+  // en 0 kg cuenta como pesada (31 dic, ver `baldosaTienda.ts`); su fila lleva la marca «sin pesar».
   const pendientes = orderedRows.filter(r => !(r.saved && r.savedItem));
   const pesadas    = orderedRows.filter(r => r.saved && r.savedItem);
   const avance = avanceTienda(
-    orderedRows.map(r => ({ tipo: r.pkg, pesada: !!(r.saved && r.savedItem && !esSinPesar(r.savedItem)) })),
+    orderedRows.map(r => ({ tipo: r.pkg, pesada: !!(r.saved && r.savedItem) })),
     { pallet: ghostCards.filter(g => g.type === 'p').length,
       bulto:  ghostCards.filter(g => g.type === 'b').length,
       contenedor: ghostCards.filter(g => g.type === 'c').length },
@@ -1051,7 +1049,7 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
   const nuevasDe = (t: { name: string; cod: string }) => nuevasTrasTerminar(terminadas.get(t.cod)?.terminada === true, faltanDe(t).total);
   const estadoDe = (t: { name: string; cod: string }) => estadoLista({
     cargadas: (dispatchData[t.name] || []).length, terminada: terminadas.get(t.cod)?.terminada === true,
-    nuevas: nuevasDe(t), faltan: faltanDe(t).total, sinPesar: (dispatchData[t.name] || []).filter(esSinPesar).length,
+    nuevas: nuevasDe(t), faltan: faltanDe(t).total,
   });
   const tiendasBarra = all.filter(t => allTodayCods.includes(t.cod));
   const resumenHoy = resumenDia(tiendasBarra.map(estadoDe));
@@ -1073,7 +1071,7 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
     return filaTablaDia(t.cod, TIENDAS[t.name]?.name ?? t.name, estadoDe(t), avancePesado(
       avanceDeConteos(contarPorClase(cardItems, i => claseNacional(i.pkg)),
         esperadasConEstimacion(pickingDe(t), cardItems.length, presets[t.name])),
-      contarSinPesar(cardItems, i => claseNacional(i.pkg)), faltanDe(t)));
+      faltanDe(t)));
   });
   const avanceResumen = { listas: resumenHoy.lista, total: resumenHoy.total };
   // Picking imprime algo en una tienda de hoy ya terminada: toast, aunque se esté en otra tienda.
@@ -2924,7 +2922,6 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
                     <TiendaGridCard key={t.name} name={t.name} tipoCat={tipoCatByCod[t.cod]} tope={topeByCod[t.cod]} camion={cargaCamion.get(claveTienda(t.cod))}
                       isActive={selectedTienda === t.name} isToday
                       itemCount={cardItems.length} sinPesarCount={cardItems.filter(esSinPesar).length}
-                      sinPesarPorTipo={contarSinPesar(cardItems, i => claseNacional(i.pkg))}
                       palletCount={contarPorClase(cardItems, i => claseNacional(i.pkg)).pallet}
                       contenedorCount={contarPorClase(cardItems, i => claseNacional(i.pkg)).contenedor}
                       chocolateCount={contarPorClase(cardItems, i => claseNacional(i.pkg)).chocolate}
@@ -2977,7 +2974,6 @@ export function TiendasPage({ onRegistrar }: { onRegistrar?: () => void } = {}) 
                       <TiendaGridCard key={t.name} name={t.name} tipoCat={tipoCatByCod[t.cod]} tope={topeByCod[t.cod]} camion={cargaCamion.get(claveTienda(t.cod))}
                         isActive={selectedTienda === t.name} isToday={false}
                         itemCount={cardItems.length} sinPesarCount={cardItems.filter(esSinPesar).length}
-                        sinPesarPorTipo={contarSinPesar(cardItems, i => claseNacional(i.pkg))}
                         palletCount={contarPorClase(cardItems, i => claseNacional(i.pkg)).pallet}
                         contenedorCount={contarPorClase(cardItems, i => claseNacional(i.pkg)).contenedor}
                         chocolateCount={contarPorClase(cardItems, i => claseNacional(i.pkg)).chocolate}

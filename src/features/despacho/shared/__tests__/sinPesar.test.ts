@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { esSinPesar } from '../sinPesar';
+import { esSinPesar, slotPesado } from '../sinPesar';
 import {
   TIPO_ADQUISICION, TIPO_WEB_RETIRO, PKG_ADQUISICION, PKG_WEB_RETIRO,
   LABEL_ADQUISICION, LABEL_WEB_RETIRO,
@@ -66,5 +66,12 @@ describe('los AGREGADOS no esperan que nadie los pese', () => {
 
   it('un agregado al que alguien SÍ le puso peso tampoco está sin pesar', () => {
     expect(esSinPesar({ peso: 12, tipo: TIPO_ADQUISICION })).toBe(false);
+  });
+});
+
+describe('slotPesado: lo que Bodega ya guardó, según picking_pallets (31 dic)', () => {
+  it('guardado en 0 kg cuenta; sin guardar (null) no', () => {
+    expect([0, '0', 312.5, '312.5'].map(slotPesado)).toEqual([true, true, true, true]);
+    expect([null, undefined, '', 'x', -1].map(slotPesado)).toEqual([false, false, false, false, false]);
   });
 });
