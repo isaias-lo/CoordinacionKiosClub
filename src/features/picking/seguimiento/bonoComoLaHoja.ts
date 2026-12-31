@@ -55,12 +55,14 @@ export interface DiaDeLaHoja {
   salida: string;
 }
 
-/** Lo que la jefatura marca a la derecha de «Bono» (P a S). */
+/** Lo que la jefatura marca a la derecha de «Bono» (P a T). */
 export interface MarcaDeJefatura {
   persona: string;
   indefinido: string;
   terminaMes: string;
   bloque: string;
+  /** Columna T: «Sí» si es del equipo de Auditoría (31/12/2026). Solo pinta la hoja impresa; no entra en ninguna cuenta. */
+  auditoria?: string;
 }
 
 export const META_POR_DIA = 6.5;
@@ -142,6 +144,11 @@ export interface FilaBono {
   avisos: Array<'ritmo-al-piso' | 'horas-bajas' | 'pocas-horas'>;
   /** «Sí» en «Indefinido» o en «Termina mes»: sale en lo impreso. Ver la cabecera. */
   delEquipo: boolean;
+  /** Movimientos y SKU (productos por movimiento) del período, sumando sus áreas. Solo para la hoja impresa. */
+  pedidos: number;
+  sku: number;
+  /** «Sí» en la columna T de «Bono»: en la hoja impresa va en gris. */
+  deAuditoria: boolean;
 }
 
 /** Lo que dice cada aviso, en pantalla y en papel. */
@@ -182,14 +189,16 @@ export interface EntradaBono {
 
 /** Horas y unidades hoja de cada persona en cada área, por clave. */
 function porPersona(por: EntradaBono['porEspecialidad']) {
-  const m = new Map<string, { persona: string; u: number; h: Record<Especialidad, number> }>();
+  const m = new Map<string, { persona: string; u: number; ops: number; sku: number; h: Record<Especialidad, number> }>();
   for (const esp of ['seco', 'chocolates', 'congelados'] as const) {
     for (const r of por[esp] ?? []) {
       const clave = claveDePersona(r.name);
       if (!clave) continue;
-      const p = m.get(clave) ?? { persona: r.name.replace(/\s*\(\s*apoyo\s*\)\s*$/i, '').trim(), u: 0,
+      const p = m.get(clave) ?? { persona: r.name.replace(/\s*\(\s*apoyo\s*\)\s*$/i, '').trim(), u: 0, ops: 0, sku: 0,
         h: { seco: 0, chocolates: 0, congelados: 0 } };
       p.u += r.unidadesHoja ?? 0;
+      p.ops += r.ops ?? 0;
+      p.sku += r.lineCount ?? 0;
       p.h[esp] += (r.totalMinutes ?? 0) / 60;
       m.set(clave, p);
     }
@@ -243,6 +252,7 @@ export function tablaBono(e: EntradaBono): TablaBono {
       indefinido: (marca?.indefinido ?? '').trim(), terminaMes: (marca?.terminaMes ?? '').trim(),
       cph: horas > 0 ? p.u / horas : 0,
       cphAnterior: ant && horasAnt > 0 ? ant.u / horasAnt : null,
+      pedidos: p.ops, sku: p.sku, deAuditoria: esSi(marca?.auditoria ?? ''),
     };
   });
 

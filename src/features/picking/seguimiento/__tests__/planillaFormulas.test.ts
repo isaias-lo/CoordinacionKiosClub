@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   DIAS_ESPECIALES, FERIADOS_CHILE, FILAS_DE_PERSONAS, LEEME, PRIMERA_FILA_TODO, cambiosDiasEspeciales, columnaDe,
-  contenidoBono, contenidoBonoDelEquipo, PESTANAS_DE_FORMULAS, personasParaAgregar, PRIMERA_FILA_BONO, contenidoDiasHabiles, contenidoLeeme, contenidoTodo, diaDeLaSemana, formulasDeDia, horaChileDeOdoo,
+  contenidoBono, PESTANAS_DE_FORMULAS, personasParaAgregar, PRIMERA_FILA_BONO, contenidoDiasHabiles, contenidoLeeme, contenidoTodo, diaDeLaSemana, formulasDeDia, horaChileDeOdoo,
   isoDeCelda, letra, paraLocale, sumarMinutos, ultimoValidado, ultimosPorDia,
 } from '../planillaFormulas';
 
@@ -45,7 +45,7 @@ describe('paraLocale', () => {
 describe('todas las fórmulas se pueden leer en una hoja es_ES', () => {
   const todas = [
     ...formulas(contenidoTodo(RESUMEN).valores), ...formulas(contenidoDiasHabiles().valores),
-    ...formulas(contenidoBono().valores), ...formulas(contenidoBonoDelEquipo().valores),
+    ...formulas(contenidoBono().valores),
   ];
 
   it('paréntesis y comillas parejos', () => {
@@ -283,8 +283,8 @@ describe('personasParaAgregar: los nombres nuevos llegan solos a la columna P de
 
 describe('Bono: «Indefinido» y «Termina mes» con lista Sí / No', () => {
   it('al crear la pestaña, Q y R de todas las filas de personas solo aceptan «Sí» o «No»', () => {
-    expect(contenidoBono().validaciones).toEqual([{ filaDesde: 13, filaHasta: 113, colDesde: 16, colHasta: 18,
-      valores: ['Sí', 'No'], ayuda: 'Elige Sí o No. Solo cuenta «Sí» con tilde.' }]);
+    expect(contenidoBono().validaciones?.[0]).toEqual({ filaDesde: 13, filaHasta: 113, colDesde: 16, colHasta: 18,
+      valores: ['Sí', 'No'], ayuda: 'Elige Sí o No. Solo cuenta «Sí» con tilde.' });
   });
 
   it('las fórmulas comparan con «Sí» con tilde, el mismo valor de la lista', () => {
@@ -293,35 +293,16 @@ describe('Bono: «Indefinido» y «Termina mes» con lista Sí / No', () => {
   });
 });
 
-describe('Bono del equipo: lo que se imprime (30/12/2026)', () => {
-  const c = contenidoBonoDelEquipo();
-
-  it('se crea después de «Bono», que es de donde sale', () => {
-    expect(PESTANAS_DE_FORMULAS.indexOf('Bono del equipo')).toBe(PESTANAS_DE_FORMULAS.indexOf('Bono') + 1);
+describe('Una sola hoja impresa del bono (31/12/2026)', () => {
+  it('«Bono del equipo» ya no se crea: lo impreso es la hoja de la app', () => {
+    expect(PESTANAS_DE_FORMULAS).toEqual(['Todo', 'Días hábiles', 'Bono', 'Léeme']);
+    expect(LEEME.some(f => f[0] === 'Bono del equipo')).toBe(false);
   });
 
-  it('las filas de «Bono» con «Sí» en Indefinido o en Termina mes, Seco primero y por unidades', () => {
-    const f = String(c.valores[5][0]);
-    expect(f).toContain('FILTER(Bono!A14:M113;(Bono!C14:C113="Sí")+(Bono!D14:D113="Sí"))');
-    expect(f).toContain(';2;FALSE;5;FALSE)');
-    expect(f.startsWith('=IFERROR(SORT(')).toBe(true);
-  });
-
-  it('el encabezado es el de «Bono», de Persona a Bono propuesto, y queda fijo arriba', () => {
-    expect(c.valores[4]).toEqual(contenidoBono().valores[12].slice(0, 13));
-    expect(c.valores[4][0]).toBe('Persona');
-    expect(c.valores[4][12]).toBe('Bono propuesto');
-    expect(c.fijas).toBe(5);
-    expect(c.negrita).toEqual([4]);
-  });
-
-  it('el período y los números de arriba salen de «Bono», sin escribir nada propio', () => {
-    expect(c.valores[0].slice(0, 4)).toEqual(['Desde', '=TO_DATE(Bono!B1)', 'Hasta', '=TO_DATE(Bono!D1)']);
-    expect(c.valores[1]).toEqual(['Meta de horas', '=Bono!B6', 'Días hábiles', '=Bono!B5']);
-    expect(c.valores[2].slice(0, 4)).toEqual(['Objetivo (CPH)', '=Bono!B8', 'Mínimo de unidades', '=Bono!B7']);
-  });
-
-  it('«Léeme» la explica', () => {
-    expect(LEEME.some(f => f[0] === 'Bono del equipo')).toBe(true);
+  it('T es «Auditoría», con lista Sí / No, y ninguna fórmula la usa', () => {
+    expect(contenidoBono().valores[12][19]).toBe('Auditoría');
+    expect(contenidoBono().validaciones?.[1]).toMatchObject({ colDesde: 19, colHasta: 20, valores: ['Sí', 'No'] });
+    const formulas = contenidoBono().valores.flat().filter((v): v is string => typeof v === 'string' && v.startsWith('='));
+    expect(formulas.some(f => /\$?T\$?\d/.test(f))).toBe(false);
   });
 });

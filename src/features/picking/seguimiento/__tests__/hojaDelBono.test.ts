@@ -15,8 +15,8 @@ describe('periodoDeLaHoja y marcas', () => {
   it('las marcas de P a S, sin las filas vacías', () => {
     expect(marcasDeLaHoja([['Joe Idrovo', 'Sí', 'Sí', ''], ['', '', '', ''], ['Haisemberg Garmendia', 'Sí', '', 'Congelados- Chocolate']]))
       .toEqual([
-        { persona: 'Joe Idrovo', indefinido: 'Sí', terminaMes: 'Sí', bloque: '' },
-        { persona: 'Haisemberg Garmendia', indefinido: 'Sí', terminaMes: '', bloque: 'Congelados- Chocolate' },
+        { persona: 'Joe Idrovo', indefinido: 'Sí', terminaMes: 'Sí', bloque: '', auditoria: '' },
+        { persona: 'Haisemberg Garmendia', indefinido: 'Sí', terminaMes: '', bloque: 'Congelados- Chocolate', auditoria: '' },
       ]);
   });
 });
@@ -71,5 +71,11 @@ describe('diasSinUnidadesHoja', () => {
 
   it('sin la columna «Unidades hoja», todos los días con horas', () => {
     expect(diasSinUnidadesHoja([['Fecha', 'Horas reales'], ['17/12/2026', 3]], '2026-12-01', '2026-12-31')).toEqual(['2026-12-17']);
+  });
+});
+
+describe('la columna T: Auditoría (31/12/2026)', () => {
+  it('se lee con las demás marcas', () => {
+    expect(marcasDeLaHoja([['Karla Solar', 'Sí', 'Sí', '', 'Sí']])[0].auditoria).toBe('Sí');
   });
 });

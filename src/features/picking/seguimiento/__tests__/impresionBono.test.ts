@@ -1,64 +1,82 @@
 import { describe, it, expect } from 'vitest';
-import { htmlDelBono } from '../impresionBono';
+import { htmlDelBono, periodoLargo } from '../impresionBono';
 import { tablaBono, type MarcaDeJefatura } from '../bonoComoLaHoja';
 import type { PickerStatRow } from '../../picking-types';
 
-const fila = (name: string, unidadesHoja: number, horas: number): PickerStatRow => ({
-  name, ops: 10, totalMinutes: horas * 60, avgMinutesPerOp: 0, units: 0, lineCount: 0, avgSecondsPerLine: 0, cph: 0,
-  unidadesHoja,
+const fila = (name: string, unidadesHoja: number, horas: number, ops = 10, lineCount = 100): PickerStatRow => ({
+  name, ops, totalMinutes: horas * 60, avgMinutesPerOp: 0, units: 0, lineCount, avgSecondsPerLine: 0, cph: 0, unidadesHoja,
 });
 const MARCAS: MarcaDeJefatura[] = [
-  { persona: 'Cristobal Labra', indefinido: 'Sí', terminaMes: 'Sí', bloque: '' },
-  // A plazo: no es indefinido, pero termina el mes.
-  { persona: 'Rafael Von Dem Bussche', indefinido: 'No', terminaMes: 'Sí', bloque: '' },
-  { persona: 'Joe Idrovo', indefinido: 'Sí', terminaMes: 'Sí', bloque: '' },
+  // Personas y números de ejemplo: el repositorio es público.
+  { persona: 'Ana Pérez', indefinido: 'Sí', terminaMes: 'Sí', bloque: '' },
+  // A plazo: no es indefinido, pero termina el mes. Y es de Auditoría.
+  { persona: 'Bruno Díaz', indefinido: 'No', terminaMes: 'Sí', bloque: '', auditoria: 'Sí' },
+  { persona: 'Carla Soto', indefinido: 'Sí', terminaMes: 'Sí', bloque: '' },
 ];
 const ENTRADA = {
-  marcas: MARCAS, dias: [], desde: '2026-12-01', hasta: '2026-12-31', hoy: '2026-12-30',
+  marcas: MARCAS, dias: [], desde: '2026-12-24', hasta: '2026-12-30', hoy: '2026-12-30',
   porEspecialidad: {
-    seco: [fila('Cristobal Labra', 2461, 9.7), fila('Rafael Von Dem Bussche', 409, 5.18), fila('Tanya <Molina> (Apoyo)', 134, 1.97)],
-    congelados: [fila('Joe Idrovo', 2156, 7.27)],
+    seco: [fila('Ana Pérez', 4000, 20, 30, 1400), fila('Bruno Díaz', 1600, 16, 14, 800), fila('Dana <Prueba> (Apoyo)', 100, 2)],
+    congelados: [fila('Carla Soto', 3900, 14, 44, 1100)],
   },
 };
 const hoja = (marcas = MARCAS) => htmlDelBono({
-  tabla: tablaBono({ ...ENTRADA, marcas }), mes: 'diciembre 2026', desde: '2026-12-01', hasta: '2026-12-31', generado: '30/12 18:40',
+  tabla: tablaBono({ ...ENTRADA, marcas }), mes: 'diciembre 2026', desde: '2026-12-24', hasta: '2026-12-30', generado: '30/12 18:40',
 });
 
-describe('htmlDelBono', () => {
-  it('imprime solo el equipo, con los dos bloques', () => {
+describe('htmlDelBono: una página carta horizontal (31/12/2026)', () => {
+  it('carta horizontal, y los fondos se imprimen también en blanco y negro', () => {
     const h = hoja();
-    expect(h).toContain('Cristobal Labra');
-    expect(h).toContain('Rafael Von Dem Bussche');
-    expect(h).toContain('Joe Idrovo');
-    expect(h).not.toContain('Molina');
-    expect(h).toContain('Bloque principal · Seco');
-    expect(h).toContain('Congelados- Chocolate');
+    expect(h).toContain('size:Letter landscape');
+    expect(h).toContain('print-color-adjust:exact');
   });
 
-  it('dice cuántos quedan fuera y dónde están sus números', () => {
-    expect(hoja()).toContain('1 persona queda fuera de esta hoja');
-    expect(hoja()).toContain('«Todo» del respaldo');
+  it('solo el equipo, con Seco y «Congelados y Chocolate» aparte', () => {
+    const h = hoja();
+    expect(h).toContain('Ana Pérez');
+    expect(h).toContain('Carla Soto');
+    expect(h).not.toContain('Prueba');
+    expect(h).toContain('<h2>Seco <span>2 personas</span></h2>');
+    expect(h).toContain('<h2>Congelados y Chocolate <span>1 persona</span></h2>');
   });
 
-  it('sin puntos ni monto, como la pantalla', () => {
+  it('las columnas de la maqueta, con pedidos y SKU, sin puntos, montos ni «Qué mirar»', () => {
     const h = hoja();
-    expect(h).not.toContain('Bono propuesto');
-    expect(h).not.toContain('Puntos');
+    expect(h).toContain('<th>Pedidos</th><th>SKU</th><th>Unidades</th><th>Aporte</th><th>Horas</th><th>Cumple horas</th><th>Factor horas</th><th>CPH</th>');
+    expect(h).toContain('<td>30</td><td>1.400</td><td class="b">4.000</td>');
+    for (const no of ['Puntos', 'Bono propuesto', 'Qué mirar', 'Vs. anterior']) expect(h).not.toContain(no);
     expect(h).not.toMatch(/\$\s?\d/);
   });
 
-  it('mientras nadie esté marcado salen todos, y lo dice; los nombres van escapados', () => {
-    const h = hoja([]);
-    expect(h).toContain('Nadie tiene todavía «Sí»');
-    expect(h).toContain('Tanya &lt;Molina&gt;');
-    expect(h).not.toContain('<Molina>');
+  it('en Congelados y Chocolate no van cumple horas ni factor horas', () => {
+    const carla = hoja().split('\n').find(l => l.includes('Carla Soto'))!;
+    expect(carla).toContain('<td class="c">–</td><td class="c">–</td>');
   });
 
-  it('el título, el período y las reglas de arriba', () => {
+  it('el total de cada bloque: sumas, 100 % y el CPH del bloque', () => {
     const h = hoja();
-    expect(h).toContain('<h1>Bono · diciembre 2026</h1>');
-    expect(h).toContain('01/12 → 31/12');
-    expect(h).toContain('Objetivo CPH:');
-    expect(h).toContain('3 personas');
+    expect(h).toContain('<td class="l">Total</td><td>44</td><td>2.200</td><td>5.600</td><td>100 %</td><td>36,0</td>');
+    expect(h).toContain('<td>156</td></tr>');
+  });
+
+  it('Auditoría en gris (columna T); sin marca, nadie en gris y no se menciona', () => {
+    expect(hoja()).toContain('<tr class="aud"><td class="c">2</td><td class="l">Bruno Díaz</td>');
+    expect(hoja()).toContain('En gris, equipo de Auditoría.');
+    const sin = hoja(MARCAS.map(m => ({ ...m, auditoria: '' })));
+    expect(sin).not.toContain('class="aud"');
+    expect(sin).not.toContain('En gris');
+  });
+
+  it('mientras nadie esté marcado salen todos y lo dice; los nombres van escapados', () => {
+    const h = hoja([]);
+    expect(h).toContain('salen todos');
+    expect(h).toContain('Dana &lt;Prueba&gt;');
+    expect(h).not.toContain('<Prueba>');
+  });
+
+  it('el período en palabras', () => {
+    expect(hoja()).toContain('Del 24 al 30 de diciembre de 2026');
+    expect(periodoLargo('2026-12-28', '2027-01-03')).toBe('Del 28 de diciembre de 2026 al 3 de enero de 2027');
+    expect(periodoLargo('2027-01-01', '2027-01-31')).toBe('Del 1 al 31 de enero de 2027');
   });
 });

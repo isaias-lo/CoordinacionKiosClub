@@ -64,7 +64,7 @@ describe('filasDeLaP: después de cerrar salen de la P los «No» en «Termina m
 
   it('quedan los demás en el mismo orden, juntos arriba, con sus marcas pegadas', () => {
     expect(filasDeLaP(ps)).toEqual({
-      quedan: [['Ariana Nikol Velazco', 'Sí', 'Sí', ''], ['Bryan Montecinos', 'Sí', '', ''], ['Christian Flores', 'Sí', 'Sí', 'Congelados- Chocolate']],
+      quedan: [['Ariana Nikol Velazco', 'Sí', 'Sí', '', ''], ['Bryan Montecinos', 'Sí', '', '', ''], ['Christian Flores', 'Sí', 'Sí', 'Congelados- Chocolate', '']],
       sacar: ['Jordi Caceres'],
     });
   });
@@ -78,7 +78,7 @@ describe('filasDeLaP: después de cerrar salen de la P los «No» en «Termina m
   });
 
   it('filas cortas o vacías no rompen nada', () => {
-    expect(filasDeLaP([['Carlos Mañan'], [], [null, null, 'No']])).toEqual({ quedan: [['Carlos Mañan', '', '', '']], sacar: [] });
+    expect(filasDeLaP([['Carlos Mañan'], [], [null, null, 'No']])).toEqual({ quedan: [['Carlos Mañan', '', '', '', '']], sacar: [] });
   });
 });
 
@@ -104,5 +104,12 @@ describe('aCeldas: la copia es de valores, nunca de fórmulas', () => {
     expect(fila[1]).toEqual({});
     expect(fila[2]).toEqual({});
     expect(fila[3]).toEqual({ userEnteredValue: { numberValue: 0 } });
+  });
+});
+
+describe('filasDeLaP: la T (Auditoría) se mueve con su persona (31/12/2026)', () => {
+  it('al sacar a alguien de arriba, la marca de quien sube va con él', () => {
+    const r = filasDeLaP([['Jordi Caceres', 'No', 'No', '', ''], ['Karla Solar', 'Sí', 'Sí', '', 'Sí']]);
+    expect(r.quedan).toEqual([['Karla Solar', 'Sí', 'Sí', '', 'Sí']]);
   });
 });

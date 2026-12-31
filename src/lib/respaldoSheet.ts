@@ -35,7 +35,7 @@ import {
   encabezadosAlDia, tramosAReemplazar, type FilaRespaldo, type PestanaRespaldo,
 } from '@/features/picking/seguimiento/respaldoProductividad';
 import {
-  FILAS_DE_PERSONAS, PESTANAS_DE_FORMULAS, PRIMERA_FILA_BONO, cambiosDiasEspeciales, contenidoBono, contenidoBonoDelEquipo, contenidoDiasHabiles,
+  FILAS_DE_PERSONAS, PESTANAS_DE_FORMULAS, PRIMERA_FILA_BONO, cambiosDiasEspeciales, contenidoBono, contenidoDiasHabiles,
   contenidoLeeme, contenidoTodo, isoDeCelda, personasParaAgregar,
   paraLocale, type Contenido, type PestanaDeFormulas,
 } from '@/features/picking/seguimiento/planillaFormulas';
@@ -292,7 +292,6 @@ export async function completarPlanilla(ultimosPorDia: ReadonlyMap<string, strin
         'Todo': () => contenidoTodo(encResumen),
         'Días hábiles': contenidoDiasHabiles,
         'Bono': contenidoBono,
-        'Bono del equipo': contenidoBonoDelEquipo,
         'Léeme': contenidoLeeme,
       };
       for (const pestana of faltan) {
@@ -400,7 +399,7 @@ export async function vistaDelCierre(hoy: string): Promise<VistaDelCierre> {
   const sheets = cliente();
   const [periodo, ps, hist] = await Promise.all([
     sheets.spreadsheets.values.get({ spreadsheetId: RESPALDO_ID, range: rango('Bono', 'A1:D1'), valueRenderOption: 'UNFORMATTED_VALUE' }),
-    sheets.spreadsheets.values.get({ spreadsheetId: RESPALDO_ID, range: rango('Bono', `P${PRIMERA_FILA_BONO}:S${ULTIMA_FILA_BONO}`) }),
+    sheets.spreadsheets.values.get({ spreadsheetId: RESPALDO_ID, range: rango('Bono', `P${PRIMERA_FILA_BONO}:T${ULTIMA_FILA_BONO}`) }),
     sheets.spreadsheets.get({ spreadsheetId: HISTORICOS_ID, fields: 'sheets.properties.title' }),
   ]);
   const fila = periodo.data.values?.[0] ?? [];
@@ -428,7 +427,7 @@ export async function leerHojaDelBono(): Promise<HojaDelBonoCruda> {
     valueRenderOption: 'UNFORMATTED_VALUE',
     ranges: [
       rango('Bono', 'A1:D1'),
-      rango('Bono', `P${PRIMERA_FILA_BONO}:S${ULTIMA_FILA_BONO}`),
+      rango('Bono', `P${PRIMERA_FILA_BONO}:T${ULTIMA_FILA_BONO}`),
       rango('Días hábiles', 'A2:J400'),
       rango('Control', 'A1:L5000'),
       rango('Resumen diario', 'A1:Q40000'),
@@ -453,7 +452,7 @@ export async function cerrarElMes(hoy: string, pestanaPedida: string, quien: str
 
   // 1. «Bono» como está, solo valores.
   const bono = await sheets.spreadsheets.values.get({
-    spreadsheetId: RESPALDO_ID, range: rango('Bono', `A1:S${ULTIMA_FILA_BONO}`),
+    spreadsheetId: RESPALDO_ID, range: rango('Bono', `A1:T${ULTIMA_FILA_BONO}`),
     valueRenderOption: 'UNFORMATTED_VALUE', dateTimeRenderOption: 'FORMATTED_STRING',
   });
   const valores = (bono.data.values ?? []).map(f => f.map(v => (v === null || v === undefined ? '' : v)));
@@ -480,12 +479,12 @@ export async function cerrarElMes(hoy: string, pestanaPedida: string, quien: str
   if (copiadas !== personas) throw new Error(`La copia quedó con ${copiadas} personas de ${personas}: no se sacó a nadie de la P.`);
 
   // 4. Sacar de la P a los «No», juntando las que quedan arriba.
-  const ps = await sheets.spreadsheets.values.get({ spreadsheetId: RESPALDO_ID, range: rango('Bono', `P${PRIMERA_FILA_BONO}:S${ULTIMA_FILA_BONO}`) });
+  const ps = await sheets.spreadsheets.values.get({ spreadsheetId: RESPALDO_ID, range: rango('Bono', `P${PRIMERA_FILA_BONO}:T${ULTIMA_FILA_BONO}`) });
   const { quedan, sacar } = filasDeLaP(ps.data.values ?? []);
   if (sacar.length > 0) {
-    const vacias = Array.from({ length: FILAS_DE_PERSONAS - quedan.length }, () => ['', '', '', '']);
+    const vacias = Array.from({ length: FILAS_DE_PERSONAS - quedan.length }, () => ['', '', '', '', '']);
     await sheets.spreadsheets.values.update({
-      spreadsheetId: RESPALDO_ID, range: rango('Bono', `P${PRIMERA_FILA_BONO}:S${ULTIMA_FILA_BONO}`),
+      spreadsheetId: RESPALDO_ID, range: rango('Bono', `P${PRIMERA_FILA_BONO}:T${ULTIMA_FILA_BONO}`),
       valueInputOption: 'RAW', requestBody: { values: [...quedan, ...vacias] },
     });
   }
