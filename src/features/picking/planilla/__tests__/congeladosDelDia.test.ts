@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   carriles, diaDeCongelados, esDeCongelados, filasDeCongelados, filtrarCongelados, resumenPorPersona, sinMovimiento,
+  tipoDeCongelados,
 } from '../congeladosDelDia';
 import type { MovimientoOdoo } from '../desdeOdoo';
 
@@ -161,5 +162,56 @@ describe('el nombre elegido para la tanda (30/12/2026)', () => {
 
   it('sin la función, ninguno se da por elegido', () => {
     expect(filasDeCongelados(CRUDOS, DIA, { persona }).every(f => !f.elegido)).toBe(true);
+  });
+});
+
+describe('el agregado se nombra (30/12/2026)', () => {
+  it('el abastecimiento de siempre no lleva marca, tampoco con Urgencia, Apertura o un paréntesis al final', () => {
+    expect(tipoDeCongelados('Abastecimiento Congelados 65POF 30/12/2026')).toBeNull();
+    expect(tipoDeCongelados('Urgencia Congelados - 20CTC 19/12/2026')).toBeNull();
+    expect(tipoDeCongelados('Abastecimiento Apertura Congelados 62PLD 01/10/2026')).toBeNull();
+    expect(tipoDeCongelados('Abastecimiento Congelados 58TAM 16/12/2026 (MOV RECUPERADO)')).toBeNull();
+  });
+
+  it('los orígenes reales de noviembre y diciembre, con su nombre corto', () => {
+    expect(tipoDeCongelados('Agregado helado Congelados 65POF 30/12/2026')).toBe('Agregado helado');
+    expect(tipoDeCongelados('Agregado Congelados 34SMB 23/12/2026')).toBe('Agregado');
+    expect(tipoDeCongelados('Agregado Congelados Cinnamon 37VIÑ 05/11/2026')).toBe('Agregado Cinnamon');
+    expect(tipoDeCongelados('Agregado Cheaf Congelados 31TLC 07/12/2026')).toBe('Agregado Cheaf');
+    expect(tipoDeCongelados('Agregado de bolsas con congelados 20CTC 03/11/2026')).toBe('Agregado de bolsas');
+    expect(tipoDeCongelados('Abastecimiento Emergencia 58TAM con Congelados 16/12/2026')).toBe('Emergencia');
+  });
+
+  it('un texto largo se corta, y sin nada que decir queda «Agregado»', () => {
+    const largo = tipoDeCongelados('Agregado helados de temporada para la vitrina nueva 65POF 30/12/2026') ?? '';
+    expect(largo.length).toBeLessThanOrEqual(24);
+    expect(largo.endsWith('…')).toBe(true);
+    expect(tipoDeCongelados('FC helados 65POF 30/12/2026')).toBe('FC helados');
+    expect(tipoDeCongelados('Abastecimiento con Congelados 65POF 30/12/2026')).toBe('Agregado');
+  });
+
+  // El 30/12, 56PZA y 65POF tuvieron el abastecimiento y el agregado en la misma tanda, con las mismas horas.
+  const D30 = '2026-12-30';
+  const m30 = (ref: string, origin: string, cod: string, cuenta: string, tanda: string, a: string, v: string, lineas: number) =>
+    mov(ref, cod, cuenta, tanda, a, v, lineas, { origin, dia: D30, asignadoEn: `${D30} ${a}`, validadoEn: `${D30} ${v}` });
+  const DIA30: MovimientoOdoo[] = [
+    m30('99REC/DT/167524', 'Abastecimiento Congelados 56PZA 30/12/2026', '56PZA', MI, 'BATCH/DT/80509', '14:27:57', '14:38:44', 8),
+    m30('99REC/DT/167693', 'Agregado helado Congelados 56PZA 30/12/2026', '56PZA', MI, 'BATCH/DT/80509', '14:27:57', '14:38:44', 9),
+    m30('99REC/DT/167603', 'Abastecimiento Congelados 65POF 30/12/2026', '65POF', MP, 'BATCH/DT/80511', '14:30:53', '14:41:44', 9),
+    m30('99REC/DT/167692', 'Agregado helado Congelados 65POF 30/12/2026', '65POF', MP, 'BATCH/DT/80511', '14:30:53', '14:41:44', 9),
+  ];
+
+  it('las dos filas de la misma tienda se distinguen: una sin marca y la otra «Agregado helado»', () => {
+    const filas = filasDeCongelados(DIA30, D30, { persona });
+    for (const cod of ['56PZA', '65POF']) {
+      const xs = filas.filter(f => f.cod === cod);
+      expect(xs.map(f => f.tipo).sort()).toEqual(['Agregado helado', null]);
+    }
+    expect(filas.find(f => f.ref === '99REC/DT/167692')?.origen).toBe('Agregado helado Congelados 65POF 30/12/2026');
+  });
+
+  it('el buscador encuentra los agregados por su marca', () => {
+    const filas = filasDeCongelados(DIA30, D30, { persona });
+    expect(filtrarCongelados(filas, 'agregado').map(f => f.ref).sort()).toEqual(['99REC/DT/167692', '99REC/DT/167693']);
   });
 });

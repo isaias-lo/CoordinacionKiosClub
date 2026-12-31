@@ -20,8 +20,15 @@
 // 13:57. Sumadas daban 4 h 34; trabajadas fueron 1 h 25. El resumen cuenta la unión de los lapsos, como
 // Estadísticas (ver `minutosDeLaUnion`), y la fila marca «en paralelo» la que se pisó con otra de la misma
 // persona, para que sus minutos no se lean como exclusivos.
+//
+// ── EL AGREGADO SE NOMBRA (30/12/2026) ────────────────────────────────────────────────────────
+//
+// Desde #981 los «Agregado helado Congelados» salen acá. Ese día 56PZA y 65POF tuvieron dos filas cada una, el
+// abastecimiento y el agregado, en la misma tanda y con las mismas horas: no se distinguía cuál era cuál. El
+// coordinador pidió ver el agregado marcado. `tipoDeCongelados` lo nombra desde el origen; el abastecimiento de
+// siempre no lleva marca.
 
-import { esAuditoria } from '@/features/despacho/shared/aperturaOdoo';
+import { categoriaDeOrigin, esAuditoria } from '@/features/despacho/shared/aperturaOdoo';
 import { especialidadDeOrigin } from '@/features/picking/seguimiento/especialidad';
 import { resolveStoreCode } from '@/features/picking/picking-utils';
 import { odooDateToISO } from '@/lib/fechaChile';
@@ -53,6 +60,10 @@ export interface FilaCongelados {
   unidades: number | null;
   /** Hay calendario de ese día y la tienda no estaba. */
   fueraDelCalendario: boolean;
+  /** El origen de Odoo, crudo. */
+  origen: string;
+  /** «Agregado helado», «Emergencia»…: qué fue, si no es el abastecimiento de siempre (`tipoDeCongelados`). */
+  tipo: string | null;
 }
 
 export interface OpcionesCongelados {
@@ -82,6 +93,39 @@ export function esDeCongelados(m: Pick<MovimientoOdoo, 'origin' | 'estado'>): bo
   return especialidadDeOrigin(m.origin) === 'congelados';
 }
 
+/** Lo que sobra de un origen para nombrarlo: la tienda, la fecha, la palabra congelados y los paréntesis. */
+const sinRelleno = (s: string) => s
+  .replace(/(?<![A-Za-zÑñ0-9])\d{2}[A-ZÑ]{2,4}\d?(?![A-Za-zÑñ0-9])/g, ' ')
+  .replace(/\d{1,2}\/\d{1,2}\/\d{2,4}/g, ' ')
+  .replace(/\b(?:con\s+)?congelados?\b/gi, ' ')
+  .replace(/[()]/g, ' ')
+  .replace(/\s+/g, ' ')
+  .trim();
+const MAX_TIPO = 24;
+const acortar = (s: string) => (s.length > MAX_TIPO ? `${s.slice(0, MAX_TIPO - 1).trimEnd()}…` : s);
+
+/**
+ * Qué fue un movimiento de Congelados, para marcarlo en la vista. `null` es el abastecimiento de siempre
+ * («Abastecimiento Congelados 65POF 30/12/2026», también con «Urgencia» o «Apertura»: es la regla de
+ * `categoriaDeOrigin`). Lo demás es lo que `especialidadDeOrigin` suma a Congelados por el texto:
+ *
+ *     «Agregado helado Congelados 65POF 30/12/2026» ............ Agregado helado
+ *     «Agregado Congelados 34SMB 23/12/2026» ................... Agregado
+ *     «Agregado Congelados Cinnamon 37VIÑ 05/11/2026» .......... Agregado Cinnamon
+ *     «Abastecimiento Emergencia 58TAM con Congelados 16/12» ... Emergencia
+ */
+export function tipoDeCongelados(origin: string | null | undefined): string | null {
+  const o = String(origin ?? '');
+  if (/^congelados$/i.test(categoriaDeOrigin(o) ?? '')) return null;
+  const agregado = /^\s*agregados?\b/i.exec(o);
+  if (agregado) {
+    const resto = sinRelleno(o.slice(agregado[0].length));
+    return acortar(resto ? `Agregado ${resto}` : 'Agregado');
+  }
+  const resto = sinRelleno(o.replace(/^\s*abastecimiento\b/i, ''));
+  return acortar(resto ? resto.charAt(0).toUpperCase() + resto.slice(1) : 'Agregado');
+}
+
 /** Los Congelados del día `fecha`, en el orden en que se asignaron. */
 export function filasDeCongelados(
   crudos: readonly MovimientoOdoo[] | null | undefined,
@@ -109,6 +153,8 @@ export function filasDeCongelados(
       registros: m.registros ?? 0,
       unidades: hecho ? (op.unidades?.get(m.ref) ?? null) : null,
       fueraDelCalendario: !!enCal && !enCal.has(cod),
+      origen: m.origin ?? '',
+      tipo: tipoDeCongelados(m.origin),
     });
   }
   // En paralelo: dos lapsos cerrados de la misma persona que se pisan. Que uno empiece justo cuando el otro
@@ -191,11 +237,11 @@ export function sinMovimiento(calendario: readonly string[] | null | undefined, 
 
 const sinTildes = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
-/** Lo que dice el buscador de la Planilla: tienda, persona, cuenta o tanda, sin tildes. */
+/** Lo que dice el buscador de la Planilla: tienda, persona, cuenta, tanda o tipo («agregado»), sin tildes. */
 export function filtrarCongelados(filas: readonly FilaCongelados[], texto: string): FilaCongelados[] {
   const q = sinTildes(texto.trim());
   if (!q) return [...filas];
-  return filas.filter(f => sinTildes(`${f.cod} ${f.persona} ${f.cuenta} ${f.tanda ?? ''}`).includes(q));
+  return filas.filter(f => sinTildes(`${f.cod} ${f.persona} ${f.cuenta} ${f.tanda ?? ''} ${f.tipo ?? ''}`).includes(q));
 }
 
 /**
