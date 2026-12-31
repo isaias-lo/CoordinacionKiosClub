@@ -197,3 +197,13 @@ describe('para la hoja impresa: pedidos, SKU y Auditoría (31/12/2026)', () => {
     expect(tablaBono(BASE).filas.some(f => f.deAuditoria)).toBe(false);
   });
 });
+
+describe('el recuadro de la hoja impresa: Seco, Chocolate o Congelados (31/12/2026)', () => {
+  it('en el bloque «Congelados- Chocolate», el área con más horas; el bloque no cambia', () => {
+    const t = tablaBono(BASE);
+    expect(t.filas.find(f => f.persona === 'Joe Idrovo')).toMatchObject({ bloque: 'Congelados- Chocolate', areaImpresa: 'Congelados' });
+    expect(t.filas.find(f => f.persona === 'Tanya Molina')?.areaImpresa).toBe('Seco');
+    const mixta = tablaBono({ ...BASE, porEspecialidad: { chocolates: [fila('Christian Flores', 800, 5)], congelados: [fila('Christian Flores', 600, 3)] } });
+    expect(mixta.filas[0]).toMatchObject({ bloque: 'Congelados- Chocolate', areaImpresa: 'Chocolate', unidades: 1400 });
+  });
+});

@@ -12,12 +12,16 @@ const MARCAS: MarcaDeJefatura[] = [
   // A plazo: no es indefinido, pero termina el mes. Y es de Auditoría.
   { persona: 'Bruno Díaz', indefinido: 'No', terminaMes: 'Sí', bloque: '', auditoria: 'Sí' },
   { persona: 'Carla Soto', indefinido: 'Sí', terminaMes: 'Sí', bloque: '' },
+  { persona: 'Eva Ruiz', indefinido: 'Sí', terminaMes: 'Sí', bloque: '' },
+  { persona: 'Fabio Lara', indefinido: 'Sí', terminaMes: 'Sí', bloque: '' },
 ];
 const ENTRADA = {
   marcas: MARCAS, dias: [], desde: '2026-12-24', hasta: '2026-12-30', hoy: '2026-12-30',
   porEspecialidad: {
     seco: [fila('Ana Pérez', 4000, 20, 30, 1400), fila('Bruno Díaz', 1600, 16, 14, 800), fila('Dana <Prueba> (Apoyo)', 100, 2)],
-    congelados: [fila('Carla Soto', 3900, 14, 44, 1100)],
+    // Fabio trabajó en las dos: más horas en Chocolate (5 contra 3), así que va entero a Chocolate.
+    chocolates: [fila('Eva Ruiz', 2000, 10, 50, 800), fila('Fabio Lara', 800, 5, 20, 300)],
+    congelados: [fila('Carla Soto', 3900, 14, 44, 1100), fila('Fabio Lara', 600, 3, 10, 200)],
   },
 };
 const hoja = (marcas = MARCAS) => htmlDelBono({
@@ -31,26 +35,38 @@ describe('htmlDelBono: una página carta horizontal (31/12/2026)', () => {
     expect(h).toContain('print-color-adjust:exact');
   });
 
-  it('solo el equipo, con Seco y «Congelados y Chocolate» aparte', () => {
+  it('solo el equipo, en tres recuadros: Seco, Chocolate y Congelados', () => {
     const h = hoja();
     expect(h).toContain('Ana Pérez');
     expect(h).toContain('Carla Soto');
     expect(h).not.toContain('Prueba');
     expect(h).toContain('<h2>Seco <span>2 personas</span></h2>');
-    expect(h).toContain('<h2>Congelados y Chocolate <span>1 persona</span></h2>');
+    expect(h).toContain('<h2>Chocolate <span>2 personas</span></h2>');
+    expect(h).toContain('<h2>Congelados <span>1 persona</span></h2>');
+    expect(h.indexOf('<h2>Seco')).toBeLessThan(h.indexOf('<h2>Chocolate'));
+    expect(h.indexOf('<h2>Chocolate')).toBeLessThan(h.indexOf('<h2>Congelados'));
   });
 
   it('las columnas de la maqueta, con pedidos y SKU, sin puntos, montos ni «Qué mirar»', () => {
     const h = hoja();
-    expect(h).toContain('<th>Pedidos</th><th>SKU</th><th>Unidades</th><th>Aporte</th><th>Horas</th><th>Cumple horas</th><th>Factor horas</th><th>CPH</th>');
+    expect(h).toContain('<th>Pedidos</th><th>SKU</th><th>Unidades</th><th>Aporte</th><th>Horas</th><th>Cumple h</th><th>Factor h</th><th>CPH</th>');
     expect(h).toContain('<td>30</td><td>1.400</td><td class="b">4.000</td>');
     for (const no of ['Puntos', 'Bono propuesto', 'Qué mirar', 'Vs. anterior']) expect(h).not.toContain(no);
     expect(h).not.toMatch(/\$\s?\d/);
   });
 
-  it('en Congelados y Chocolate no van cumple horas ni factor horas', () => {
+  it('en Chocolate y en Congelados no van cumple horas ni factor horas', () => {
     const carla = hoja().split('\n').find(l => l.includes('Carla Soto'))!;
     expect(carla).toContain('<td class="c">–</td><td class="c">–</td>');
+  });
+
+  it('el aporte y el total se calculan dentro de cada recuadro', () => {
+    const h = hoja();
+    const eva = h.split('\n').find(l => l.includes('Eva Ruiz'))!, fabio = h.split('\n').find(l => l.includes('Fabio Lara'))!;
+    expect(eva).toContain('<td>58,8 %</td>');
+    expect(fabio).toContain('<td class="b">1.400</td><td>41,2 %</td><td>8,0</td>');
+    expect(h.split('\n').find(l => l.includes('Carla Soto'))).toContain('<td>100,0 %</td>');
+    expect(h).toContain('<td class="l">Total</td><td>80</td><td>1.300</td><td>3.400</td><td>100 %</td><td>18,0</td>');
   });
 
   it('el total de cada bloque: sumas, 100 % y el CPH del bloque', () => {
