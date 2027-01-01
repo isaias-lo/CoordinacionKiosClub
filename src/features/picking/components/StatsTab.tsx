@@ -28,11 +28,8 @@ interface Props {
 }
 
 /** Lo guardado en este navegador. Sin espacio o sin permiso no es un error de la carga: los números ya están en pantalla. */
-function guardar(c: StatsCache | null) {
-  try {
-    if (c) localStorage.setItem(STATS_CACHE_KEY, JSON.stringify(c));
-    else localStorage.removeItem(STATS_CACHE_KEY);
-  } catch { /* vale hasta recargar */ }
+function guardar(c: StatsCache) {
+  try { localStorage.setItem(STATS_CACHE_KEY, JSON.stringify(c)); } catch { /* vale hasta recargar */ }
 }
 
 /** Las filas que entran de cada área. */
@@ -232,8 +229,9 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
           setCache(c); guardar(c); setPedido({ clase, desde, hasta });
           return;
         }
-        // El período nuevo reemplaza al guardado: se borra el cache y se vuelve a pedir.
-        setCache(null); guardar(null);
+        // De pantalla sale al tiro: no se ven números de un período bajo el botón de otro. Lo guardado en el navegador
+        // queda hasta que llegue lo nuevo: con Odoo caído, tocar un período borraba lo último bueno (31/12/2026).
+        setCache(null);
         void loadStats({ clase, desde, hasta });
       }}
       // «Este mes» guardado ayer llega hasta ayer: las fechas se calculan de nuevo con el día de hoy.
