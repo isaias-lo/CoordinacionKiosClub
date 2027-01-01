@@ -46,6 +46,7 @@ import { anchoBarra } from './tarjetaEstadisticas';
 import { TarjetasEstadisticas } from './TarjetasEstadisticas';
 import VistaBono from './VistaBono';
 import VistaRevision from './VistaRevision';
+import { horasPorPersona } from './flechaBono';
 import { useHojaDelBono } from './useHojaDelBono';
 import { esUnMes, mesDe, mesParaPedir, tablaBono, type DiaDeLaHoja } from './bonoComoLaHoja';
 import { porRevisar, revisionDelPeriodo } from './revisionDelPeriodo';
@@ -142,6 +143,8 @@ interface Props {
   /** Lo mismo del período anterior, para que con un chip la flecha compare la misma especialidad.
    *  `null` en un cache viejo o sin período anterior vigente: sin flecha. Ver `previoDelChip`. */
   porEspecialidadPrevio?: Record<string, PickerStatRow[]> | null;
+  /** Por qué no hay período anterior con qué comparar, corto. Lo dice la flecha del bono. Ver `flechaBono.ts`. */
+  impedimentoPrevio?: string | null;
   /** Si la hoja de olas respondió. `false` = los nombres son los dueños ACTUALES de cada cuenta,
    *  no los del registro, y hay que decirlo. Ausente en los cache viejos: no se avisa. */
   registroOlas?: boolean;
@@ -175,7 +178,7 @@ function useHoy(): Date {
 export function VistaEstadisticas({
   rows: rowsTodas, rowsPrevio, canonicalNames, desde, hasta, onPeriodo, onActualizar, cargando, hayDatos, actualizadoEn, avisos, error, sinOdoo,
   sinMedir, truncado, unidadesDudosas, fueraDeLista, onAbrirConfig, porEspecialidad, porEspecialidadPrevio,
-  registroOlas, pedirPedidos, noValidadas, telefono = false, usoDePacks = null,
+  impedimentoPrevio = null, registroOlas, pedirPedidos, noValidadas, telefono = false, usoDePacks = null,
 }: Props) {
   /** Qué especialidad se está mirando. `todas` junta el trabajo de cada persona en una fila.
    *  Abre en Seco desde el 24/12/2026 (decisión del coordinador sobre la revisión de Estadísticas):
@@ -244,6 +247,7 @@ export function VistaEstadisticas({
     noValidadas: noValidadas ? noValidadas.length : null, packs: resumenPacks, revisados,
   })), [esMes, datosBono.estadoHoja, datosBono.hoja, mes, hoy, tablaDelBono, noValidadas, resumenPacks, revisados]);
   const nRevisar = revision ? porRevisar(revision) : null;
+  const horasAnteriores = useMemo(() => horasPorPersona(porEspecialidadPrevio), [porEspecialidadPrevio]);
   const anterior = useMemo(() => (porEspecialidadPrevio ? periodoAnterior(desde, hasta) : null), [porEspecialidadPrevio, desde, hasta]);
   const verMes = () => { const m = mesParaPedir(hasta, hoy); onPeriodo(m.desde, m.hasta); };
   const enRendimiento = pestana === 'rendimiento';
@@ -566,6 +570,7 @@ export function VistaEstadisticas({
             <VistaBono tabla={tablaDelBono} esMes={esMes} mesTexto={nombreDelMes(mes.desde)} onVerMes={verMes}
               desde={esMes ? mes.desde : desde} hasta={esMes ? mes.hasta : hasta} periodoHoja={datosBono.hoja?.periodoHoja ?? null}
               sinHoja={datosBono.estadoHoja === 'error'} cargandoHoja={esMes && datosBono.estadoHoja === 'cargando'}
+              horasAnteriores={horasAnteriores} impedimento={impedimentoPrevio}
               anterior={anterior} conUnidadesHoja={rowsTodas.some(r => r.unidadesHoja !== undefined)} telefono={telefono} />
           ) : esMes ? (
             <VistaRevision grupos={revision} cargando={datosBono.estadoHoja === 'cargando'} sinHoja={datosBono.estadoHoja === 'error'}
@@ -576,6 +581,7 @@ export function VistaEstadisticas({
           ) : (
             <VistaBono tabla={null} esMes={false} mesTexto={nombreDelMes(mes.desde)} onVerMes={verMes}
               desde={desde} hasta={hasta} periodoHoja={null} sinHoja={false} cargandoHoja={false}
+              horasAnteriores={horasAnteriores} impedimento={impedimentoPrevio}
               anterior={null} conUnidadesHoja telefono={telefono} />
           )}
         </div>

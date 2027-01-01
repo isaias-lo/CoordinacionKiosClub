@@ -40,6 +40,11 @@ describe('avisosDeLaCarga', () => {
   it('lo que llegó no avisa', () => {
     expect(avisosDeLaCarga({ previo: true, nombres: true, anotado: true, conPacks: true })).toEqual([]);
   });
+  it('el período anterior contado de otra forma: sin flechas, y se dice por qué', () => {
+    expect(avisosDeLaCarga({ previo: true, previoComparable: false }).map(x => x.titulo)).toEqual(['Sin flechas contra el período anterior.']);
+    // Si no llegó, ya lo dice el otro aviso.
+    expect(avisosDeLaCarga({ previo: false, previoComparable: false })).toHaveLength(1);
+  });
   it('una carga de antes de estos avisos (sin los datos) no avisa nada', () => {
     expect(avisosDeLaCarga({})).toEqual([]);
   });

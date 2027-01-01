@@ -3,7 +3,7 @@
 import { useState, useMemo, useCallback, useRef } from 'react';
 import type { PedidoDeEstadisticas, PickerStatRow, StatsCache } from '../picking-types';
 import type { TandaNoValidada } from '../seguimiento/noValidadasATiempo';
-import { periodoAnterior, previoVigente } from '../seguimiento/tendencia';
+import { comparables, periodoAnterior, previoVigente } from '../seguimiento/tendencia';
 import { STATS_CACHE_KEY } from '../picking-types';
 import { rangoDe } from '../seguimiento/estadisticas';
 import { isAllowedPicker, buildPickerKeyList } from '../picking-utils';
@@ -130,16 +130,18 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
   // El período anterior se filtra IGUAL. Comparar filas filtradas contra filas sin filtrar
   // metía en el resumen «▲ subieron / ▼ bajaron» a gente que la tabla no muestra. Y solo si es
   // el período que hoy corresponde (`previoVigente`): un cache viejo puede traer el de otra regla.
+  // Y solo si los dos períodos cuentan igual el SKU y las unidades (31/12/2026): ver `comparables`.
+  const previoComparable = !cache?.rowsPrevio || comparables(cache.rows, cache.rowsPrevio);
   const previoFiltrado = useMemo(
-    () => (cache?.rowsPrevio && previoVigente(cache)
+    () => (cache?.rowsPrevio && previoComparable && previoVigente(cache)
       ? repartirPorListaDePickers(cache.rowsPrevio, esDePickers).dentro : null),
-    [cache, esDePickers],
+    [cache, previoComparable, esDePickers],
   );
   // Con un chip puesto, la flecha compara contra la MISMA especialidad del período anterior (ver
   // `previoDelChip`). Sin el filtro de pickers, igual que las filas del chip que se muestran.
   const porEspecialidadPrevio = useMemo(
-    () => (cache?.porEspecialidadPrevio && previoVigente(cache) ? cache.porEspecialidadPrevio : null),
-    [cache],
+    () => (cache?.porEspecialidadPrevio && previoComparable && previoVigente(cache) ? cache.porEspecialidadPrevio : null),
+    [cache, previoComparable],
   );
 
   // Por nombre, como llegaban antes: la vista ordena por su cuenta (SKU por hora, con puestos), y con un orden de
@@ -187,7 +189,8 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
       onActualizar={() => void loadStats()}
       cargando={loading} hayDatos={!!cache} actualizadoEn={cache?.cachedAt ?? null} error={error}
       avisos={avisosDeLaCarga({ previo: cache?.llegoPrevio, nombres: cache?.llegaronNombres,
-                                anotado: cache?.llegoAnotado, conPacks: cache?.llegoConPacks })}
+                                anotado: cache?.llegoAnotado, conPacks: cache?.llegoConPacks, previoComparable })}
+      impedimentoPrevio={porEspecialidadPrevio ? null : previoComparable ? 'sin período anterior' : 'el anterior se contó distinto'}
       sinMedir={cache?.sinMedir ?? 0}
       truncado={cache?.truncado} unidadesDudosas={cache?.unidadesDudosas}
       registroOlas={cache?.registroOlas}

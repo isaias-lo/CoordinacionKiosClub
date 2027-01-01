@@ -56,6 +56,8 @@ export interface LoQueLlego {
   anotado?: boolean;
   /** Las unidades como la hoja, si se pidieron. */
   conPacks?: boolean;
+  /** `false` = llegó el período anterior, pero contado de otra forma (`comparables` en `tendencia.ts`). */
+  previoComparable?: boolean;
 }
 
 export interface AvisoDeCarga { titulo: string; detalle: string }
@@ -78,6 +80,12 @@ export function avisosDeLaCarga(c: LoQueLlego): AvisoDeCarga[] {
   if (c.previo === false) avisos.push({
     titulo: 'No se pudo traer el período anterior.',
     detalle: 'Sin él no hay flechas de subió o bajó. Los números del período sí están completos.',
+  });
+  // 31/12/2026: sin las líneas de Odoo el SKU son líneas y no productos distintos. Si faltaron en uno solo de los dos
+  // períodos, la flecha comparaba dos formas de contar y se leía como que la persona subió o bajó.
+  if (c.previo !== false && c.previoComparable === false) avisos.push({
+    titulo: 'Sin flechas contra el período anterior.',
+    detalle: 'Las líneas de Odoo llegaron en uno solo de los dos períodos, y el SKU no se cuenta igual con ellas que sin ellas. «Actualizar datos» lo vuelve a intentar.',
   });
   return avisos;
 }
