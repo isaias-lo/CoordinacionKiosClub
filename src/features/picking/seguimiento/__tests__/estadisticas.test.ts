@@ -50,8 +50,8 @@ describe('totales: las unidades por hora', () => {
   it('como la hoja: las mismas horas con las unidades de la hoja, para leerlas lado a lado', () => {
     // Con la razón medida en diciembre entre las unidades de Odoo y las de la hoja (3,42: Odoo cuenta cada
     // unidad de un pack cerrado), 65.458 de Odoo son unas 19.140 como la hoja. Las mismas 64,5 h.
-    const t = totales([fila({ units: 65458, unidadesHoja: 19140, totalMinutes: 3870 })]);
-    expect(Math.round(t.cph)).toBe(1015);
+    const t = totales([fila({ units: 65458, unidadesHoja: 19140, cphHoja: 297, totalMinutes: 3870 })]);
+    expect(Math.round(t.cph)).toBe(1014);
     expect(Math.round(t.cphHoja ?? -1)).toBe(297);
   });
 
@@ -64,7 +64,37 @@ describe('totales: las unidades por hora', () => {
     // 65.458 unidades en 64,5 h → 1.014 u/h. Antes del #806 su tiempo era 1,7 veces más y el
     // ritmo salía 425.
     const t = totales([fila({ units: 65458, totalMinutes: 3870 })]);
-    expect(Math.round(t.cph)).toBe(1015);   // 64,5 h exactas dan 1.014; 3.870 min dan 1.015
+    expect(Math.round(t.cph)).toBe(1014);
+  });
+});
+
+describe('totales: los ritmos y promedios van solo sobre lo medido (31/12/2026)', () => {
+  // 10 operaciones y 1.000 unidades, pero solo la mitad tiene hora: 5 operaciones, 500 unidades y 300 SKU en 5 h.
+  const aMedias = fila({ ops: 10, opsMedidas: 5, units: 1000, unidadesHoja: 400, lineCount: 600, totalMinutes: 300,
+    cph: 100, cphHoja: 40, lph: 60, avgMinutesPerOp: 60, avgSecondsPerLine: 60 });
+
+  it('con una sola fila, el total dice lo mismo que la fila', () => {
+    const t = totales([aMedias]);
+    expect(t.cph).toBe(100);      // y no 1.000 ÷ 5 h = 200
+    expect(t.cphHoja).toBe(40);   // y no 400 ÷ 5 h = 80
+    expect(t.minPorPedido).toBe(60);
+    expect(t.segPorSku).toBe(60);
+  });
+
+  it('quien no tiene nada medido suma en los totales y no mueve los promedios', () => {
+    const sinHora = fila({ ops: 90, opsMedidas: 0, units: 9000, unidadesHoja: 900, lineCount: 5000, totalMinutes: 0,
+      cph: 0, cphHoja: 0, lph: 0, avgMinutesPerOp: 0, avgSecondsPerLine: 0 });
+    const t = totales([aMedias, sinHora]);
+    expect([t.ops, t.unidades, t.sku]).toEqual([100, 10000, 5600]);
+    expect([t.cph, t.cphHoja, t.minPorPedido, t.segPorSku]).toEqual([100, 40, 60, 60]);
+  });
+
+  it('los tiempos pesan por lo medido de cada uno', () => {
+    // 5 pedidos en 5 h y 20 pedidos en 5 h: 25 pedidos en 10 h son 24 min, no el promedio de 60 y 15.
+    const rapida = fila({ ops: 20, opsMedidas: 20, totalMinutes: 300, avgMinutesPerOp: 15, lph: 120, avgSecondsPerLine: 30 });
+    const t = totales([aMedias, rapida]);
+    expect(t.minPorPedido).toBe(24);
+    expect(t.segPorSku).toBe(40);   // 90 SKU por hora
   });
 });
 
