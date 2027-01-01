@@ -18,7 +18,10 @@
 // «Lo copiado es lo de Odoo · N de N días calzan» salía en verde mirando solo los días que están en «Control». Un día
 // que nadie copió no está ahí, así que no lo bajaba: con 3 días sin copiar la lista decía que todo estaba bien y el bono
 // del respaldo salía corto. Ahora se cuentan los días hábiles del período, desde el primero hasta ayer —hoy se copia al
-// final del turno—, y los que no tienen fila se dicen uno por uno. Con alguno, no hay verde.
+// final del turno—, y los que no tienen fila se dicen uno por uno. Con alguno sin revisar, no hay verde.
+//
+// Un día hábil sin movimientos no se puede copiar nunca (el respaldo lo rechaza) y los datos que hay aquí no dicen cuáles
+// son, así que se resuelve con «Ya revisado»: con todos revisados vuelve el verde, y dice que faltan esos días.
 //
 // Y si el respaldo no se pudo leer, no se dice nada de él: sin las marcas salían TODOS «sin marcar».
 
@@ -93,15 +96,22 @@ export function diasEnPalabras(fechas: readonly string[]): string {
 }
 
 /**
+ * Antes de este día no se pide copiar nada: el respaldo existe desde el 16/12/2026 y su primer mes es diciembre. De
+ * diciembre sí se dicen los días de antes del 16, porque ese bono se calcula entero.
+ */
+export const RESPALDO_DESDE = '2026-12-01';
+
+/**
  * Los días hábiles del período que no tienen fila en «Control»: nadie los copió al respaldo. De lunes a viernes, sin los
- * feriados de «Días hábiles», desde el primer día del período hasta ayer. Un día especial cuenta: se trabaja.
+ * feriados de «Días hábiles», desde el primer día del período (o `RESPALDO_DESDE`) hasta ayer. Un día especial cuenta: se trabaja.
  */
 export function diasPorCopiar(e: Pick<EntradaRevision, 'desde' | 'hasta' | 'hoy' | 'control' | 'dias'>): string[] {
   const copiados = new Set(e.control.map(c => c.fecha));
   const feriados = new Set(e.dias.filter(d => d.feriado).map(d => d.fecha));
   const out: string[] = [];
   // Al mediodía UTC: sumar 24 h nunca se salta ni repite un día de calendario.
-  for (let t = Date.parse(`${e.desde}T12:00:00Z`); ; t += 86_400_000) {
+  const inicio = e.desde < RESPALDO_DESDE ? RESPALDO_DESDE : e.desde;
+  for (let t = Date.parse(`${inicio}T12:00:00Z`); ; t += 86_400_000) {
     const d = new Date(t);
     if (Number.isNaN(t)) break;
     const iso = d.toISOString().slice(0, 10);
@@ -178,7 +188,7 @@ export function revisionDelPeriodo(e: EntradaRevision): Revision {
       id: 'sin-copiar', firma: '', dias: porCopiar,
       titulo: `Faltan por copiar: ${diasEnPalabras(porCopiar.map(d => d.fecha))}`,
       texto: `${porCopiar.length === 1 ? 'Es un día hábil que no está' : `Son ${porCopiar.length} días hábiles que no están`} en «Control» del respaldo: `
-        + 'el bono de la hoja sale sin ese trabajo.',
+        + 'el bono de la hoja sale sin ese trabajo. Si un día no hubo movimientos no hay qué copiar: dalo por revisado.',
       donde: 'Planilla › ese día › Registrar en olas › «Copiar el día al respaldo».',
     });
   }
@@ -241,11 +251,13 @@ export function revisionDelPeriodo(e: EntradaRevision): Revision {
 
   // ── Bien ──
   const conDatos = e.control.filter(c => c.movOdoo !== null && c.enRespaldo !== null);
-  // Con un día sin copiar no hay verde, aunque se haya dado por revisado: sigue faltando.
-  if (conDatos.length > 0 && descuadre.length === 0 && faltan.length === 0) {
+  // Con un día sin copiar y sin revisar no hay verde. Si se revisaron todos vuelve, y se dice cuáles no están.
+  if (conDatos.length > 0 && descuadre.length === 0 && porCopiar.length === 0) {
+    const resto = faltan.length === 0 ? 'no falta ningún día hábil hasta ayer'
+      : `sin copiar ${faltan.length === 1 ? 'queda' : 'quedan'} solo ${diasEnPalabras(faltan)}, ya revisado${faltan.length === 1 ? '' : 's'}`;
     bien.push({ id: 'copiado', firma: '', titulo: 'Lo copiado es lo de Odoo',
-      texto: conDatos.length === 1 ? 'El día copiado calza movimiento por movimiento, y no falta ningún día hábil hasta ayer.'
-        : `Los ${conDatos.length} días copiados calzan movimiento por movimiento, y no falta ningún día hábil hasta ayer.`,
+      texto: conDatos.length === 1 ? `El día copiado calza movimiento por movimiento, y ${resto}.`
+        : `Los ${conDatos.length} días copiados calzan movimiento por movimiento, y ${resto}.`,
       donde: '«Control» del respaldo.' });
   }
   if (e.noValidadas === 0) {

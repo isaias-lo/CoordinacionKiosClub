@@ -82,10 +82,20 @@ describe('días sin copiar al respaldo (31/12/2026)', () => {
     expect(r.bien.map(i => i.id)).not.toContain('copiado');
   });
 
-  it('dar el día por revisado esconde el aviso, pero no lo pone en verde', () => {
-    const r = revisionDelPeriodo({ ...BASE, control: sin('2026-12-03'), revisados: new Set(['sin-copiar|2026-12-03|0']) });
-    expect(r.tu.map(i => i.id)).not.toContain('sin-copiar');
-    expect(r.bien.map(i => i.id)).not.toContain('copiado');
+  it('un día sin movimientos no se puede copiar nunca: con todos revisados vuelve el verde, y dice cuáles no están', () => {
+    const con = (...revisados: string[]) => revisionDelPeriodo({ ...BASE, control: sin('2026-12-03', '2026-12-04'), revisados: new Set(revisados) });
+    const uno = con('sin-copiar|2026-12-03|0'), todos = con('sin-copiar|2026-12-03|0', 'sin-copiar|2026-12-04|0');
+    expect(uno.tu[0].titulo).toBe('Faltan por copiar: 4 de diciembre');
+    expect(uno.bien.map(i => i.id)).not.toContain('copiado');
+    expect(todos.tu.map(i => i.id)).not.toContain('sin-copiar');
+    expect(todos.bien.find(i => i.id === 'copiado')?.texto).toContain('sin copiar quedan solo 3 y 4 de diciembre, ya revisados.');
+  });
+
+  it('antes de diciembre de 2026 no había respaldo: no se pide copiar nada', () => {
+    const noviembre = { ...BASE, control: [], dias: [], desde: '2026-11-01', hasta: '2026-11-30' };
+    expect(diasPorCopiar(noviembre)).toEqual([]);
+    expect(revisionDelPeriodo(noviembre).tu.map(i => i.id)).not.toContain('sin-copiar');
+    expect(diasPorCopiar({ ...noviembre, hasta: '2026-12-31', hoy: '2026-12-03' })).toEqual(['2026-12-01', '2026-12-02']);
   });
 
   it('cuenta desde el primer día del período hasta ayer, sin fines de semana ni feriados', () => {
