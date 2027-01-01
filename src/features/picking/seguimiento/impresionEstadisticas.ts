@@ -9,7 +9,7 @@ import { escapeHtml } from '@/lib/escapeHtml';
 
 export interface CeldaImpresa {
   valor: string;
-  /** Lo que va debajo, en ámbar: «como la hoja 227», «planilla 94,7». */
+  /** Lo que va debajo, en ámbar: «como la hoja 227», «Tiempo Picking 94,7». */
   notas?: string[];
 }
 

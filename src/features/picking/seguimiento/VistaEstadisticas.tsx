@@ -83,7 +83,7 @@ const COLUMNAS: {
     hint: 'SKU por hora: SKU pickeados por hora de reloj, sobre las operaciones con hora de asignación. Es la métrica con la que se ordena: casi no depende de cuántas unidades traía cada línea.',
     celda: r => (skuPorHora(r) > 0 ? miles(skuPorHora(r)) : '—'),
     total: t => (t.lph > 0 ? miles(t.lph) : '—') },
-  { key: 'avgSecondsPerLine', label: 'T. PROM. / SKU', hint: 'Tiempo promedio entre pistolazos, en minutos:segundos (1:30 es un minuto y medio). Es la misma medida que SKU por hora, al revés.',
+  { key: 'avgSecondsPerLine', label: 'T. PROM. / SKU', hint: 'Minutos con tanda abierta ÷ SKU, en minutos:segundos (1:30 es un minuto y medio). Es la misma medida que SKU por hora, al revés.',
     celda: r => textoSegundos(r.avgSecondsPerLine), total: t => textoSegundos(t.segPorSku) },
   // Unidades de Odoo por hora de reloj. Hasta el 27/12/2026 decía ser la «CPH_Real» del bono, y no lo es: la
   // hoja cuenta cada pack cerrado como 1 (Odoo, unas 3,4 veces más) y suma las tandas en vez de unirlas. Debajo
@@ -99,10 +99,10 @@ const COLUMNAS: {
     celda: r => miles(r.units), total: t => miles(t.unidades) },
   { key: 'porOp', label: 'PROM. / OP.', hint: 'Unidades promedio por operación',
     celda: r => miles(unidadesPorOp(r)), total: t => miles(t.unidadesPorOp) },
-  { key: 'avgMinutesPerOp', label: 'T. PROM. / PEDIDO', hint: 'Tiempo promedio por pedido completo',
+  { key: 'avgMinutesPerOp', label: 'T. PROM. / PEDIDO', hint: 'Minutos con tanda abierta ÷ operaciones con hora',
     celda: r => textoMinutos(r.avgMinutesPerOp), total: t => textoMinutos(t.minPorPedido) },
   { key: 'totalMinutes', label: 'HORAS',
-    hint: 'Horas de RELOJ: cada tanda se cuenta una vez y los lapsos que se pisan se unen. Donde dice «planilla», la hoja del bono cuenta otro número porque los suma en vez de unirlos.',
+    hint: 'Horas de RELOJ: cada tanda se cuenta una vez y los lapsos que se pisan se unen. Donde dice «Tiempo Picking», esa hoja de la jefatura cuenta otro número porque los suma en vez de unirlos.',
     celda: r => textoHoras(r.totalMinutes), total: t => textoHoras(t.minutos) },
 ];
 
@@ -615,7 +615,7 @@ export function VistaEstadisticas({
           <div className="pk-kpi"><span className="l">SKU</span><span className="v">{cifra(t.sku, hayDatos)}</span></div>
           <div className="pk-kpi"><span className="l">Unidades</span><span className="v">{cifra(t.unidades, hayDatos)}</span>
             {t.unidadesHoja !== null && <span className="pk-plan">como la hoja {miles(t.unidadesHoja)}</span>}</div>
-          <div className="pk-kpi"><span className="l">Horas de trabajo</span>
+          <div className="pk-kpi"><span className="l">Horas con tanda abierta</span>
             <span className="v">{textoHoras(t.minutos)} <small>h</small></span></div>
           {/* La métrica de productividad del período, al lado de los volúmenes. */}
           <div className="pk-kpi"><span className="l">Unidades por hora</span>
@@ -737,12 +737,12 @@ export function VistaEstadisticas({
                 del mismo largo; si es de menos de una semana, los mismos días de la semana pasada, y
                 si es un mes desde el día 1, los mismos días del mes anterior. Menos de 5% de
                 diferencia se considera igual.</span></div>
-              {/* Sin esto, el «planilla 238,8» de una fila no se puede interpretar. */}
-              {/* Pedido por el coordinador el 28/12/2026: que diga claro que «planilla» y «como la hoja» siguen la
+              {/* Sin esto, el «Tiempo Picking 238,8» de una fila no se puede interpretar. */}
+              {/* Pedido por el coordinador el 28/12/2026: que diga claro que «Tiempo Picking» y «como la hoja» siguen la
                   regla de la hoja «Tiempo Picking», calculadas desde Odoo, y qué usa el bono nuevo. */}
-              <div><b>PLANILLA</b><span>Cuando aparece debajo de las horas, son las horas con la regla de
+              <div><b>TIEMPO PICKING</b><span>Cuando aparece debajo de las horas, son las horas con la regla de
                 la hoja «Tiempo Picking» de la jefatura: cada tanda una vez y después sumadas, sin unir
-                los ratos que se pisan. Se calculan desde Odoo con esa regla; no se leen de la hoja. Acá
+                los ratos que se pisan. Se calculan desde Odoo con esa regla; no se leen de la hoja. Aquí
                 esos ratos se unen, así que quien arma tandas en paralelo —chocolate y congelados— tiene
                 en la hoja horas que no existen. Del 1 al 16/11 pasó en 6 de 30 cuentas; en las demás los
                 dos números son iguales y no se muestra.</span></div>
@@ -753,7 +753,7 @@ export function VistaEstadisticas({
                 hoja.</span></div>
               <div><b>EL BONO DESDE ENERO</b><span>El bono nuevo (Productividad pickers · Respaldo) usa
                 «Unidades hoja», que son las de «como la hoja», y «Horas reales», que son las horas de
-                esta pantalla. No usa las horas «planilla».</span></div>
+                esta pantalla. No usa las de «Tiempo Picking».</span></div>
             </div>
           )}
           {telefono ? (

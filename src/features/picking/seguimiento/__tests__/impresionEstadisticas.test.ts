@@ -6,7 +6,7 @@ const hoja: HojaImpresa = {
   titulo: 'Seco', periodo: '01/11 → 30/11', generado: '02/12 10:15',
   encabezados: ['SKU / HORA', 'U / HORA', 'HORAS'],
   filas: [
-    { puesto: 1, nombre: 'Persona Uno', detalle: 'Pickers 4 · registro 10', celdas: [{ valor: '60,0' }, { valor: '500', notas: ['como la hoja 150'] }, { valor: '50,0', notas: ['planilla 65,5'] }], vs: '▲ +10,0%' },
+    { puesto: 1, nombre: 'Persona Uno', detalle: 'Pickers 4 · registro 10', celdas: [{ valor: '60,0' }, { valor: '500', notas: ['como la hoja 150'] }, { valor: '50,0', notas: ['Tiempo Picking 65,5'] }], vs: '▲ +10,0%' },
     { puesto: 2, nombre: 'Persona Dos', celdas: [{ valor: '55,0' }, { valor: '450' }, { valor: '80,0' }], vs: '▲ +6,0%' },
     { puesto: null, nombre: 'Persona <de prueba>', celdas: [{ valor: '—' }, { valor: '—' }, { valor: '0,4' }] },
   ],
@@ -25,7 +25,7 @@ describe('htmlParaImprimir', () => {
     expect(html.indexOf('Persona Uno')).toBeLessThan(html.indexOf('Persona Dos'));
     expect(html).toContain('<td class="p">1</td>');
     expect(html).toContain('<span class="nota">como la hoja 150</span>');
-    expect(html).toContain('<span class="nota">planilla 65,5</span>');
+    expect(html).toContain('<span class="nota">Tiempo Picking 65,5</span>');
   });
   it('los sin puesto van abajo, separados, como en la pantalla', () => {
     expect(html.indexOf('Con pocas operaciones, sin puesto')).toBeGreaterThan(html.indexOf('Persona Dos'));

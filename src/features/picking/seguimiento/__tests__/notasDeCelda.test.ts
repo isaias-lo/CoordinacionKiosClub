@@ -9,9 +9,9 @@ const fila = (p: Partial<PickerStatRow> = {}): PickerStatRow => ({
 });
 
 describe('notasDeCelda: lo que va en ámbar debajo de un número', () => {
-  it('bajo las horas, «planilla» cuando la hoja del bono cuenta más de 10 % de más', () => {
+  it('bajo las horas, «Tiempo Picking» cuando la hoja del bono cuenta más de 10 % de más', () => {
     const n = notasDeCelda('totalMinutes', fila({ totalMinutesSumados: 5682, tandasSolapadas: 12 }));
-    expect(n.map(x => x.texto)).toEqual(['planilla 94,7']);
+    expect(n.map(x => x.texto)).toEqual(['Tiempo Picking 94,7']);
     expect(n[0].titulo).toContain('94,7');
   });
 

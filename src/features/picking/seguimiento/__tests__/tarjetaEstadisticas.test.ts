@@ -40,11 +40,11 @@ describe('datosDeTarjeta: lo que dice la tarjeta de una persona en el teléfono'
     expect(d.horas).toBe('73,8');
   });
 
-  it('lleva en ámbar lo mismo que la tabla: como la hoja bajo U/h y planilla bajo las horas', () => {
+  it('lleva en ámbar lo mismo que la tabla: como la hoja bajo U/h y Tiempo Picking bajo las horas', () => {
     const r = fila();
     const d = datosDeTarjeta(r, true, 71.9);
     expect(d.notasUh.map(n => n.texto)).toEqual(['como la hoja 227']);
-    expect(d.notasHoras.map(n => n.texto)).toEqual(['planilla 94,7']);
+    expect(d.notasHoras.map(n => n.texto)).toEqual(['Tiempo Picking 94,7']);
     expect(d.notasUh).toEqual(notasDeCelda('cph', r));
     expect(d.notasHoras).toEqual(notasDeCelda('totalMinutes', r));
   });

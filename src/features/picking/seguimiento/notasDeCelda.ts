@@ -23,12 +23,15 @@ export interface NotaDeCelda {
  *
  * Las unidades como la hoja van al lado de las de Odoo, siempre que vengan: no son un desacuerdo, son otra forma de
  * contar (cada pack cerrado vale 1). Ver `unidadesComoLaHoja.ts`. Y bajo U/h, las mismas horas con esas unidades.
+ *
+ * Bajo las horas decía «planilla» (hasta el 31/12/2026), y en Picking la Planilla es otra cosa: la pestaña donde se anota
+ * quién hizo cada tienda. Es la hoja «Tiempo Picking» de la jefatura y se llama así.
  */
 export function notasDeCelda(key: Exclude<Orden, 'name'>, r: PickerStatRow): NotaDeCelda[] {
   const notas: NotaDeCelda[] = [];
   if (key === 'totalMinutes') {
     const d = desacuerdoConLaPlanilla(r);
-    if (d) notas.push({ texto: `planilla ${textoHoras(d.minutos)}`, titulo: explicacionDesacuerdo(d) });
+    if (d) notas.push({ texto: `Tiempo Picking ${textoHoras(d.minutos)}`, titulo: explicacionDesacuerdo(d) });
   }
   if (key === 'units' && typeof r.unidadesHoja === 'number') {
     notas.push({ texto: `como la hoja ${miles(r.unidadesHoja)}`, titulo: 'Contadas como la hoja del bono: cada pack cerrado vale 1' });
