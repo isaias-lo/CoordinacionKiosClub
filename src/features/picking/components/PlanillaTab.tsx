@@ -823,17 +823,23 @@ export function PlanillaTab({ cods: codsHoy, aperturas }: PlanillaTabProps) {
   // que muestra Estadísticas. Desde el 28/12/2026 se manda solo la fecha: el día lo calcula el
   // servidor, con el registro de olas fresco y las unidades como la hoja, igual que el cierre
   // nocturno. Ver `api/respaldo-productividad/route.ts`.
-  const respaldar = useCallback(async (dia: string) => {
+  const respaldar = useCallback(async function respaldar(dia: string, pisarCorregidas = false): Promise<void> {
     setRespaldo({ estado: 'copiando' });
     try {
       const rr = await fetch('/api/respaldo-productividad', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fecha: dia }),
+        body: JSON.stringify({ fecha: dia, pisarCorregidas }),
       });
-      const j = await rr.json().catch(() => null) as { ok?: boolean; error?: string; url?: string;
+      const j = await rr.json().catch(() => null) as { ok?: boolean; error?: string; motivo?: string; url?: string;
+        planilla?: { error?: string };
         escritas?: Partial<Record<PestanaRespaldo, EscritasPorPestana>> } | null;
+      // Hay filas corregidas a mano en la hoja: no se copió nada y decide quien está mirando.
+      if (j?.motivo === 'corregido-a-mano') {
+        setRespaldo({ estado: 'corregido', error: j.error ?? '', copiarIgual: () => void respaldar(dia, true) });
+        return;
+      }
       if (!rr.ok || !j?.ok || !j.escritas) throw new Error(j?.error ?? 'No se pudo escribir el respaldo.');
-      setRespaldo({ estado: 'listo', escritas: j.escritas, url: j.url ?? null });
+      setRespaldo({ estado: 'listo', escritas: j.escritas, url: j.url ?? null, sinCompletar: j.planilla?.error ?? null });
     } catch (e) {
       setRespaldo({ estado: 'error', error: e instanceof Error ? e.message : 'No se pudo escribir el respaldo.' });
     }
@@ -3011,7 +3017,10 @@ const NUM_EXTRA = { fontFamily: 'ui-monospace, monospace', fontVariantNumeric: '
 /** Cómo va la copia del día a «Productividad pickers · Respaldo». */
 type EstadoRespaldo =
   | { estado: 'copiando' }
-  | { estado: 'listo'; escritas: Partial<Record<PestanaRespaldo, EscritasPorPestana>>; url: string | null }
+  | { estado: 'listo'; escritas: Partial<Record<PestanaRespaldo, EscritasPorPestana>>; url: string | null;
+      /** El día se copió, pero «Bono» y «Días hábiles» no se pudieron poner al día: por qué. */
+      sinCompletar: string | null }
+  | { estado: 'corregido'; error: string; copiarIgual: () => void }
   | { estado: 'error'; error: string };
 
 /** La línea del respaldo en el cuadro de olas: copiando, listo (con cuánto se escribió) o el error. */
@@ -3034,6 +3043,14 @@ function AvisoRespaldo({ respaldo, onRespaldar }: { respaldo: EstadoRespaldo | n
       </div>
     );
   }
+  if (respaldo.estado === 'corregido') {
+    return (
+      <div style={{ ...CAJA_RESPALDO, background: '#FFFBEB', border: '1px solid #FDE68A', color: '#78350F' }}>
+        <span style={{ flex: 1, minWidth: 0 }}><strong>No se copió al respaldo.</strong> {respaldo.error}</span>
+        <button type="button" onClick={respaldo.copiarIgual} style={BTN_SEC}>Copiar igual y borrar lo corregido</button>
+      </div>
+    );
+  }
   const reemplazadas = filasReemplazadas(respaldo.escritas);
   const faltan = columnasFaltantes(respaldo.escritas);
   return (
@@ -3046,6 +3063,12 @@ function AvisoRespaldo({ respaldo, onRespaldar }: { respaldo: EstadoRespaldo | n
         <div style={{ marginTop: 3, color: '#92400E' }}>
           La planilla no tiene {faltan.length === 1 ? 'la columna' : 'las columnas'}{' '}
           {faltan.map(c => `«${c}»`).join(', ')}: eso no se copió.
+        </div>
+      )}
+      {respaldo.sinCompletar && (
+        <div style={{ marginTop: 3, color: '#92400E' }}>
+          Los movimientos quedaron, pero las pestañas del bono no se pudieron poner al día: {respaldo.sinCompletar}.
+          Vuelve a copiar el día más tarde.
         </div>
       )}
       {respaldo.url && (

@@ -333,7 +333,7 @@ export const LEEME: ReadonlyArray<readonly [string, string, string]> = [
   ['Congelados- Chocolate', 'Se paga por unidades × $2, sin factores: la meta de horas no le cambia nada.', 'Hoja de Mario, su propio bloque.'],
   ['Personas del bono', 'A la derecha de «Bono», en P, la app agrega sola a cada persona nueva; la jefatura marca en Q (indefinido) y R (termina el mes) «Sí» o «No» de la lista: solo cuenta «Sí» con tilde. En S, el bloque solo si hace falta; sin bloque escrito, va al de más horas. Si a alguien se le vence el contrato no se borra: se marca «No» en «Termina mes». En T, «Sí» a quien es del equipo de Auditoría: solo lo pinta de gris en la hoja impresa.', 'La jefatura, como en la hoja de Mario.'],
   ['Control', 'Un día por fila: lo copiado, cuánto de lo atribuido es seguro y lo dudoso. «Revisar» si hubo movimientos puestos al dueño de la cuenta, una cuenta con dos personas o alguien sin fila en la hoja del bono.', 'La app, cada vez que copia.'],
-  ['Cierre nocturno', 'Cada noche, cerca de las 23:15, la app vuelve a copiar hoy y los dos días anteriores: lo que se valida tarde entra igual.', 'La app.'],
+  ['Cierre del día', 'Lo hace una persona al terminar el turno: «Registrar en olas», en la Planilla, también copia el día acá. Lo que se valida después no entra solo: hay que copiar el día otra vez. Un día con filas corregidas a mano avisa antes de reemplazarlas.', 'Quien cierra el turno.'],
 ];
 
 export function contenidoLeeme(): Contenido {

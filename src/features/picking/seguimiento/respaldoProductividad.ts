@@ -395,6 +395,47 @@ export interface DatosDelDia {
 }
 
 /**
+ * Lo que Estadísticas no pudo leer al calcular el día, en palabras. Vacío = el día está completo.
+ *
+ * La pantalla, si falla una de estas lecturas, igual muestra el día y avisa: es preferible a nada. Una copia no
+ * puede: reemplaza la anterior, queda fija y el bono sale de ahí. Hasta el 31/12/2026 el aviso se perdía en el camino
+ * y un día con la hoja de olas sin responder se copiaba entero al dueño de cada cuenta y decía «✓ Copiado».
+ */
+export function lecturasQueFallaron(j: Readonly<Record<string, unknown>>): string[] {
+  return [
+    ...(j.registroOlas === false ? ['el registro de olas'] : []),
+    ...(j.anotado === false ? ['lo anotado en Picking y en la Planilla'] : []),
+    ...(j.nombres === false ? ['la lista de nombres'] : []),
+    ...(j.duenos === false ? ['de quién es cada cuenta'] : []),
+    ...(j.conPacks === false ? ['las unidades como la hoja'] : []),
+    ...(j.unidadesDudosas === true ? ['las unidades de Odoo'] : []),
+    ...(j.horasDeTanda === false ? ['la hora en que se creó cada tanda'] : []),
+    ...(j.truncado === true ? ['todos los movimientos'] : []),
+  ];
+}
+
+/**
+ * Las filas de esos días que alguien corrigió a mano en la hoja: las que dicen «corrección» o «corregido» en «Cómo se
+ * atribuyó». La app nunca escribe esas palabras, y volver a copiar el día las borraría. `columnaFecha` y `columnaAtribucion` son las
+ * columnas enteras, con su encabezado.
+ */
+export function corregidasAMano(
+  columnaFecha: readonly unknown[], columnaAtribucion: readonly unknown[], dias: readonly string[],
+): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const dia of dias) {
+    let n = 0;
+    for (const t of filasDeLaFecha(columnaFecha, dia)) {
+      for (let i = t.desde; i < t.hasta; i++) {
+        if (claveDeEncabezado(String(columnaAtribucion[i] ?? '')).match(/correcci|corregi/)) n++;
+      }
+    }
+    if (n > 0) out.set(dia, n);
+  }
+  return out;
+}
+
+/**
  * Lo que respondió Estadísticas (`picking_stats_range` con `detalle`), como los datos de un día para el
  * respaldo. Sin pedidos no es un error: es un día sin movimientos, y decide quien llama (el cierre lo salta;
  * el botón no copia nada, para no borrar lo que ya estaba).
@@ -406,6 +447,8 @@ export function leerDatosDelDia(ok: boolean, status: number, respuesta: unknown)
   if (!ok || !j || j.error) {
     return { error: typeof j?.error === 'string' && j.error ? j.error : `Estadísticas respondió ${status}` };
   }
+  const faltas = lecturasQueFallaron(j as Record<string, unknown>);
+  if (faltas.length > 0) return { error: `no se pudo leer ${faltas.join(' ni ')}` };
   return {
     pedidos: Array.isArray(j.pedidos) ? j.pedidos as DatosDelDia['pedidos'] : [],
     porEspecialidad: (j.porEspecialidad && typeof j.porEspecialidad === 'object'
