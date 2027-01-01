@@ -148,11 +148,19 @@ describe('filasEsqueleto: la forma del bloque', () => {
 });
 
 describe('filasEsqueleto: chocolates y congelados', () => {
-  it('una fila de chocolates por PERSONA distinta, no por tienda', () => {
+  it('una fila de chocolates por persona y cuenta, no por tienda', () => {
     const f = filasEsqueleto(['57CAS', '28TEM', '60PBL'], [
       mov({ cod: '57CAS', picker: 'Diego Farr' }),
       mov({ cod: '28TEM', picker: 'Valentina Conejera' }),
       mov({ cod: '60PBL', picker: 'Diego Farr' }),
+    ], MARTES);
+    expect(f.filter(x => x.seccion === 'CHOCOLATES')).toHaveLength(2);
+  });
+
+  it('una persona con dos cuentas en chocolates lleva dos filas: el bono cruza por cuenta', () => {
+    const f = filasEsqueleto(['57CAS', '28TEM'], [
+      mov({ cod: '57CAS', picker: 'Ana Prueba', cuenta: 'Pickers 11' }),
+      mov({ cod: '28TEM', picker: 'Ana Prueba', cuenta: 'Pickers 13' }),
     ], MARTES);
     expect(f.filter(x => x.seccion === 'CHOCOLATES')).toHaveLength(2);
   });

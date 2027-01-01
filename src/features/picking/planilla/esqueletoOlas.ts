@@ -56,7 +56,7 @@
 // mirar de qué color es el día de arriba y poner el otro.
 
 import type { MovimientoPlanilla } from './armarPlanilla';
-import { parejasDeCelda } from './parejasCelda';
+import { parejasDeCelda, parejasDeChocolates } from './parejasCelda';
 
 /** Los dos colores que la hoja alterna, leídos de ella el 06/11/2026. */
 export const CIAN = '#00FFFF';
@@ -118,7 +118,7 @@ export const FALABELLA_GRAFIAS_VIEJAS: readonly string[] = ['Fala full', 'falabe
 /** Todas las grafías de Falabella que hay que reconocer: la que se escribe y las dos viejas. */
 const ES_FALABELLA: ReadonlySet<string> = new Set([FALABELLA_EN_HOJA, ...FALABELLA_GRAFIAS_VIEJAS]);
 
-/** Las tres secciones que llevan una fila por tienda. Chocolates va aparte, por persona. */
+/** Las tres secciones que llevan una fila por tienda. Chocolates va aparte, por par persona-cuenta. */
 const POR_TIENDA = ['Comida', 'Aseo', 'Hogar'] as const;
 
 /** Cuántas filas de CONGELADOS se dejan en blanco al final de cada día.
@@ -219,7 +219,7 @@ export function filaFalabella(fechaISO: string): string | null {
  *
  * `cods` son las tiendas del día **en el orden del calendario**, que es el mismo que la planilla
  * muestra. `movimientos` dice cuántas filas lleva cada sección: una por cada par persona-cuenta
- * que la hizo (ver `parejasCelda.ts`), y en chocolates una por persona del día entero.
+ * que la hizo (ver `parejasCelda.ts`), y en chocolates una por cada par del día entero.
  *
  * Cada sección de cada tienda lleva **al menos una fila**, tenga carga o no: una tienda del día
  * sin fila no se puede llenar después sin insertar en el medio, y en la hoja las tiendas sin carga
@@ -245,16 +245,9 @@ export function filasEsqueleto(
     }
   }
 
-  // Chocolates: una fila por persona distinta del día. Si nadie hizo, igual va una, para que la
-  // fila exista y se pueda completar a mano.
-  const personas = new Set<string>();
-  for (const m of movimientos) {
-    if (m.seccion !== 'Chocolates') continue;
-    if (m.estado !== 'done' && m.estado !== 'assigned') continue;
-    const p = (m.picker ?? '').trim();
-    if (p) personas.add(p);
-  }
-  const cuantosChoc = Math.max(1, personas.size);
+  // Chocolates: una fila por cada par persona-cuenta del día (ver `parejasDeChocolates`). Si nadie hizo, igual va
+  // una, para que la fila exista y se pueda completar a mano.
+  const cuantosChoc = Math.max(1, parejasDeChocolates(movimientos).length);
   for (let i = 0; i < cuantosChoc; i++) {
     filas.push({ tienda: '', seccion: SECCION_EN_HOJA.Chocolates });
   }

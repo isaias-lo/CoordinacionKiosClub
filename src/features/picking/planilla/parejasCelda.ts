@@ -8,8 +8,8 @@
 // hicieron `Pickers 7` (Marcelo Vergara) y `Adquisiciones` (Sebasthian Cortez); la hoja quedó con
 // una sola fila de COMIDA y con un solo nombre.
 //
-// Desde el 21/11/2026 la sección lleva **una fila por cada par persona-cuenta** que la hizo, igual
-// que chocolates ya lleva una por persona. Lo aprobó el coordinador el 20/11/2026 sobre un mockup
+// Desde el 21/11/2026 la sección lleva **una fila por cada par persona-cuenta** que la hizo; chocolates,
+// que llevaba una por persona, también (31/12/2026). Lo aprobó el coordinador el 20/11/2026 sobre un mockup
 // con ese caso. Medido sobre noviembre antes de decidir:
 //
 //     celdas tienda × sección .......... 1.103
@@ -91,12 +91,26 @@ export function parejasDeCelda(
   movimientos: readonly MovimientoPlanilla[], cod: string, seccion: SeccionPlanilla,
 ): Pareja[] {
   const objetivo = normalizar(cod);
-  const deLaCelda = movimientos.filter(m =>
-    m.seccion === seccion && normalizar(m.cod) === objetivo && esTrabajo(m));
+  return juntarParejas(movimientos.filter(m =>
+    m.seccion === seccion && normalizar(m.cod) === objetivo && esTrabajo(m)));
+}
 
+/**
+ * Los pares persona-cuenta que hicieron chocolates en el día entero, con la misma regla de una celda.
+ *
+ * Chocolates no tiene filas por tienda. Hasta el 31/12/2026 iba una fila por PERSONA con la primera cuenta que
+ * apareciera, y lo hecho con la segunda quedaba sin registrar: el 22/12/2026 una persona usó dos cuentas y 23
+ * movimientos de la segunda no tuvieron fila en la hoja. El bono cruza por fecha + cuenta, así que cada cuenta
+ * lleva la suya.
+ */
+export function parejasDeChocolates(movimientos: readonly MovimientoPlanilla[]): Pareja[] {
+  return juntarParejas(movimientos.filter(m => m.seccion === 'Chocolates' && esTrabajo(m)));
+}
+
+function juntarParejas(suyos: readonly MovimientoPlanilla[]): Pareja[] {
   const porPar = new Map<string, Pareja>();
   const sinCuenta: MovimientoPlanilla[] = [];
-  for (const m of deLaCelda) {
+  for (const m of suyos) {
     const cuenta = (m.cuenta ?? '').trim();
     if (!cuenta) { sinCuenta.push(m); continue; }
     const persona = m.picker.trim();

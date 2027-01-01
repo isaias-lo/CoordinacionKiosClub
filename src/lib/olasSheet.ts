@@ -273,6 +273,27 @@ export async function leerColaHoja(): Promise<ColaHoja> {
   return { ultimaFila, moldeFila, colorAnterior: color };
 }
 
+/** El mismo error, o «sin permiso» si Sheets respondió 403. */
+function conPermiso(e: unknown): unknown {
+  const codigo = (e as { code?: number; status?: number })?.code ?? (e as { status?: number })?.status;
+  return codigo === 403 ? new SinPermisoDeEscritura(correoDeServicio()) : e;
+}
+
+/** Filas que se agregan de una vez cuando el bloque ya no cabe: cerca de un mes de días. */
+const FILAS_DE_RESERVA = 3000;
+
+/**
+ * Cuántas filas hay que agregarle a la hoja para que quepa un bloque que termina en `hasta`.
+ *
+ * La hoja no crece sola: escribir más abajo de su última fila es un error de Sheets, y ese día no se podría
+ * registrar. El 31/12/2026 tenía 43.953 filas y los días iban por la 40.568, a unas 117 por día: se acababa a
+ * principios de febrero de 2027. Si Sheets no dice cuántas tiene, no se agrega nada y se escribe como siempre.
+ */
+export function filasQueFaltan(filasDeLaHoja: number | null | undefined, hasta: number): number {
+  if (!filasDeLaHoja || hasta <= filasDeLaHoja) return 0;
+  return hasta - filasDeLaHoja + FILAS_DE_RESERVA;
+}
+
 /** Una fila del bloque a crear, ya con su contenido de A, B y C. */
 export interface FilaACrear { tienda: string; seccion: string }
 
@@ -330,10 +351,11 @@ export async function crearBloqueDia(
   const serial = serialDeFecha(fecha);
 
   const meta = await gs.spreadsheets.get({
-    spreadsheetId: OLAS_ID, fields: 'sheets.properties(sheetId,title)' });
+    spreadsheetId: OLAS_ID, fields: 'sheets.properties(sheetId,title,gridProperties(rowCount))' });
   const hoja = meta.data.sheets?.find(s => s.properties?.title === HOJA);
   const sheetId = hoja?.properties?.sheetId;
   if (sheetId == null) throw new Error(`No encontré la hoja ${HOJA}`);
+  const filasPorAgregar = filasQueFaltan(hoja?.properties?.gridProperties?.rowCount, hasta);
 
   const rango = (r0: number, r1: number, c0: number, c1: number) =>
     ({ sheetId, startRowIndex: r0, endRowIndex: r1, startColumnIndex: c0, endColumnIndex: c1 });
@@ -346,6 +368,14 @@ export async function crearBloqueDia(
     blue: parseInt(hex.slice(5, 7), 16) / 255,
   });
 
+  if (filasPorAgregar > 0) {
+    await gs.spreadsheets.batchUpdate({
+      spreadsheetId: OLAS_ID,
+      requestBody: { requests: [{ appendDimension: { sheetId, dimension: 'ROWS', length: filasPorAgregar } }] },
+    }).catch((e: unknown) => { throw conPermiso(e); });
+  }
+
+  // Ya con filas suficientes: leer un rango que pasa del final de la hoja también es un error de Sheets.
   // Qué combinaciones toca el bloque. Pedir la hoja CON un rango acota la respuesta a las que lo
   // cruzan: sin el rango vendrían las ~14.000 de la rejilla entera.
   const conMerges = await gs.spreadsheets.get({
