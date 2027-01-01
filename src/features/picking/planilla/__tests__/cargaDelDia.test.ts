@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
-  avisoDeNombres, conLoQueLlego, correccionesDe, crearTurnos, fallaronLasPersonas, filasDe, loDeEseDia,
-  motivoDeOdoo, porQueNoRegistrar, type CargaDelDia, type LoQueLlego,
+  avisoDeNombres, conLoQueLlego, correccionesDe, crearTurnos, estadoDeDiaPasado, fallaronLasPersonas, filasDe, loDeEseDia,
+  motivoDeOdoo, personasPorLlegar, porQueFaltanTiendas, porQueNoRegistrar, type CargaDelDia, type LoQueLlego,
 } from '../cargaDelDia';
+import { diaTrasCambiarHoy } from '../elegirDia';
 import type { MovimientoOdoo } from '../desdeOdoo';
 import type { FilaGuardada } from '../conCorrecciones';
 import type { FilaNombreDePicking } from '../nombreDePicking';
@@ -15,6 +16,9 @@ const LAS_1843 = new Date('2026-12-31T21:43:00Z');
 const mov = (ref: string) => ({ ref }) as unknown as MovimientoOdoo;
 const nombre = (label: string): FilaNombreDePicking => ({ state_key: 'x', picker_label: label });
 const correccion = (picker: string) => ({ id: 1, picker }) as FilaGuardada;
+
+/** Con esto se puede registrar; cada caso cambia lo que le falta. */
+const TODO = { hayDia: true, tiendas: 'lista', faltanPersonas: false, fallidas: [] } as const;
 
 const llego = (x: Partial<LoQueLlego> = {}): LoQueLlego => ({
   movimientos: [mov('A')], errorOdoo: null, auditorias: [mov('AUD')], guardados: [correccion('Corregida')],
@@ -29,6 +33,16 @@ describe('loDeEseDia: lo de otro día no se muestra', () => {
   it('lo del mismo día sí: el refresco de cada 3 minutos no deja la pantalla en blanco', () => {
     const c = buena();
     expect(loDeEseDia(c, AYER)).toBe(c);
+  });
+});
+
+describe('«¿Quién lo hizo?» abierto a medianoche', () => {
+  const cuadro = { fecha: '2026-12-28', cod: '59EGN' };
+  it('mirando un día pasado sigue abierto: ese día no cambió', () => {
+    expect(loDeEseDia(cuadro, diaTrasCambiarHoy('2026-12-28', AYER, HOY))).toBe(cuadro);
+  });
+  it('mirando hoy se cierra: sus tandas son de la hoja que se deja de mirar', () => {
+    expect(loDeEseDia({ ...cuadro, fecha: AYER }, diaTrasCambiarHoy(AYER, AYER, HOY))).toBeNull();
   });
 });
 
@@ -127,6 +141,47 @@ describe('fallaronLasPersonas', () => {
   });
 });
 
+describe('la lista de tiendas de un día pasado', () => {
+  const del30 = { fecha: '2026-12-30', carga: '30PHU,59EGN', cods: ['59EGN', '30PHU'] };
+  it('la del 30 no sirve para el 29: ni se registra ni se baja', () => {
+    expect(estadoDeDiaPasado(del30, '2026-12-30', '30PHU,59EGN')).toBe('lista');
+    expect(estadoDeDiaPasado(del30, '2026-12-29', '30PHU,59EGN')).toBe('cargando');
+    expect(loDeEseDia(del30, '2026-12-29')).toBeNull();
+    expect(porQueNoRegistrar({ ...TODO, tiendas: estadoDeDiaPasado(del30, '2026-12-29', ''), fecha: '2026-12-29' }))
+      .toBe('Todavía no llega la lista de tiendas de este día.');
+  });
+  it('armada antes de que llegara Odoo, le faltan las de adelanto', () => {
+    expect(estadoDeDiaPasado({ ...del30, carga: '' }, '2026-12-30', '30PHU,59EGN')).toBe('cargando');
+  });
+  it('la foto del día no depende de las que trabajaron', () => {
+    expect(estadoDeDiaPasado({ ...del30, carga: null }, '2026-12-30', '30PHU,59EGN')).toBe('lista');
+  });
+  it('sin lista todavía, cargando', () => {
+    expect(estadoDeDiaPasado(null, '2026-12-30', '')).toBe('cargando');
+  });
+});
+
+describe('porQueFaltanTiendas', () => {
+  it('una falla del calendario dice por qué y qué hacer; no es lo mismo que esperar', () => {
+    expect(porQueFaltanTiendas('lista')).toBeNull();
+    expect(porQueFaltanTiendas('error')).toMatch(/No se pudo leer el calendario.*«Actualizar»/);
+    expect(porQueNoRegistrar({ ...TODO, tiendas: 'error', fecha: HOY })).toBe(porQueFaltanTiendas('error'));
+  });
+});
+
+describe('personasPorLlegar', () => {
+  it('la primera carga en curso: todavía no', () => {
+    expect(personasPorLlegar({ estado: 'cargando', error: null, cargadaEn: null })).toBe(true);
+    expect(porQueNoRegistrar({ ...TODO, faltanPersonas: true, fecha: HOY })).toMatch(/Todavía no llega.*«Pickers y apoyos»/);
+  });
+  it('ya llegó una vez, no existe esa tabla, falló, o fuera de Picking: no', () => {
+    expect(personasPorLlegar({ estado: 'cargando', error: null, cargadaEn: 1 })).toBe(false);
+    expect(personasPorLlegar({ estado: 'faltaSql', error: null, cargadaEn: null })).toBe(false);
+    expect(personasPorLlegar({ estado: 'error', error: 'x', cargadaEn: null })).toBe(false);
+    expect(personasPorLlegar(null)).toBe(false);
+  });
+});
+
 describe('avisoDeNombres y porQueNoRegistrar', () => {
   it('el texto cuando faltan los de Picking', () => {
     expect(avisoDeNombres(['picking'])).toBe(
@@ -138,14 +193,14 @@ describe('avisoDeNombres y porQueNoRegistrar', () => {
       + 'lo que ves puede ser el nombre de la cuenta o su dueño. Toca «Actualizar» antes de registrar.');
   });
   it('con todo cargado se puede registrar', () => {
-    expect(porQueNoRegistrar({ hayDia: true, fallidas: [], fecha: AYER, diaDelCuadro: AYER })).toBeNull();
+    expect(porQueNoRegistrar({ ...TODO, hayDia: true, fallidas: [], fecha: AYER, diaDelCuadro: AYER })).toBeNull();
     expect(avisoDeNombres([])).toBeNull();
   });
   it('sin nombres o sin el día, no', () => {
-    expect(porQueNoRegistrar({ hayDia: true, fallidas: ['correcciones'], fecha: AYER })).toMatch(/Actualizar/);
-    expect(porQueNoRegistrar({ hayDia: false, fallidas: [], fecha: AYER })).toMatch(/Todavía no llega/);
+    expect(porQueNoRegistrar({ ...TODO, hayDia: true, fallidas: ['correcciones'], fecha: AYER })).toMatch(/Actualizar/);
+    expect(porQueNoRegistrar({ ...TODO, hayDia: false, fallidas: [], fecha: AYER })).toMatch(/Todavía no llega/);
   });
   it('con la vista previa de ayer abierta al pasar la medianoche, tampoco', () => {
-    expect(porQueNoRegistrar({ hayDia: true, fallidas: [], fecha: HOY, diaDelCuadro: AYER })).toMatch(/Cambió el día/);
+    expect(porQueNoRegistrar({ ...TODO, hayDia: true, fallidas: [], fecha: HOY, diaDelCuadro: AYER })).toMatch(/Cambió el día/);
   });
 });

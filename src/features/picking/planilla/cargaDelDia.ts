@@ -51,9 +51,39 @@ export interface LoQueLlego {
   llegaronDuenos: boolean;
 }
 
-/** Lo cargado, solo si es de ese día. */
-export function loDeEseDia(carga: CargaDelDia | null, fecha: string): CargaDelDia | null {
+/** Lo que lleva su fecha —lo cargado, la lista de tiendas, un cuadro abierto—, solo si es de ese día. */
+export function loDeEseDia<T extends { fecha: string }>(carga: T | null, fecha: string): T | null {
   return carga?.fecha === fecha ? carga : null;
+}
+
+// ── La lista de tiendas del día ───────────────────────────────────────────────────────────────
+//
+// Es la que decide qué movimientos entran a la hoja. Al pasar de un día pasado a otro quedaba la del anterior, sin
+// decir de cuál era, y «Registrar en olas» mandaba la fecha del 29 con las tiendas del 30 (31/12/2026).
+
+/** `error` = se pidió y no llegó: la que se ve puede no ser la del día. */
+export type EstadoTiendas = 'cargando' | 'lista' | 'error';
+
+/** Las tiendas de un día pasado. */
+export interface TiendasDeUnDia {
+  fecha: string;
+  /** Las tiendas con carga con que se armó, o `null` si salió de la foto del día, que no depende de ellas. */
+  carga: string | null;
+  cods: string[];
+}
+
+/** ¿Ya está la lista de ese día pasado? Una armada antes de que llegara Odoo no tiene las tiendas de adelanto. */
+export function estadoDeDiaPasado(lista: TiendasDeUnDia | null, fecha: string, carga: string): EstadoTiendas {
+  const suya = loDeEseDia(lista, fecha);
+  return suya && (suya.carga === null || suya.carga === carga) ? 'lista' : 'cargando';
+}
+
+/** Por qué todavía no hay hoja que registrar, bajar ni imprimir, o `null` si está la lista de tiendas. */
+export function porQueFaltanTiendas(estado: EstadoTiendas): string | null {
+  if (estado === 'lista') return null;
+  if (estado === 'cargando') return 'Todavía no llega la lista de tiendas de este día.';
+  return 'No se pudo leer el calendario: las tiendas que ves pueden no ser las de hoy. '
+    + 'Toca «Actualizar» antes de registrar, bajar o imprimir.';
 }
 
 /** Lo que queda después de una carga: lo nuevo y, donde falló, lo último bueno de ESE día y de ninguno más. */
@@ -140,6 +170,17 @@ export function fallaronLasPersonas(lista: { estado: string; error: string | nul
   return !!lista && !!lista.error && lista.estado !== 'listo' && lista.estado !== 'faltaSql';
 }
 
+/**
+ * ¿Todavía no llega «Pickers y apoyos» por primera vez? Sin ella, un nombre sale como se escribió en la tarjeta o
+ * con el dueño de siempre de la cuenta, y así quedaría en olas. Una falla la dice `fallaronLasPersonas`.
+ */
+export function personasPorLlegar(lista: { estado: string; error: string | null; cargadaEn: number | null } | null): boolean {
+  return !!lista && lista.cargadaEn === null && lista.estado !== 'faltaSql' && !fallaronLasPersonas(lista);
+}
+
+export const ESPERANDO_PERSONAS = 'Todavía no llega la lista de «Pickers y apoyos»: los nombres pueden cambiar. '
+  + 'Espera a que llegue para registrar.';
+
 const QUE_FALTO: Record<LecturaDeNombres, string> = {
   picking: 'los nombres anotados en Picking',
   correcciones: 'los nombres corregidos en la Planilla',
@@ -163,6 +204,9 @@ export function avisoDeNombres(fallidas: readonly LecturaDeNombres[]): string | 
  */
 export function porQueNoRegistrar(x: {
   hayDia: boolean;
+  tiendas: EstadoTiendas;
+  /** «Pickers y apoyos» no ha llegado nunca. Ver `personasPorLlegar`. */
+  faltanPersonas: boolean;
   fallidas: readonly LecturaDeNombres[];
   /** El día de la vista previa abierta y el que está en pantalla. Confirmar manda lo de la pantalla. */
   diaDelCuadro?: string | null;
@@ -172,5 +216,5 @@ export function porQueNoRegistrar(x: {
     return 'Cambió el día mientras este cuadro estaba abierto. Ciérralo y vuelve a revisar antes de registrar.';
   }
   if (!x.hayDia) return 'Todavía no llega el día de Odoo.';
-  return avisoDeNombres(x.fallidas);
+  return porQueFaltanTiendas(x.tiendas) ?? avisoDeNombres(x.fallidas) ?? (x.faltanPersonas ? ESPERANDO_PERSONAS : null);
 }

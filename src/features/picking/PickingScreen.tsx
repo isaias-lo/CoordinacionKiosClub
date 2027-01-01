@@ -18,9 +18,11 @@ import { Bell, AlertTriangle } from 'lucide-react';
 import { EnCampana } from '@/components/campana/EnCampana';
 import { cerrarCampana } from '@/components/campana/avisosCampana';
 
-import { refreshCalendario, subscribeToCalendarChanges } from '@/features/despacho/utils/useCalendario';
+import { esCalendarioDelCodigo, refreshCalendario, subscribeToCalendarChanges } from '@/features/despacho/utils/useCalendario';
 import { fetchCalendarioCongelados, subscribeToCalendarioCongelados, type CalRecord } from '@/lib/calendarioCongeladosSync';
 import { fetchCalendarioSupa } from '@/lib/calendarioSync';
+import { tiendasDelCalendario } from './tiendasDelCalendario';
+import type { EstadoTiendas } from './planilla/cargaDelDia';
 import { LabelConfig, DEFAULT_LABEL_CONFIG, BarcodeCard } from '@/features/despacho/shared/BarcodeCard';
 import { aperturaDelPallet, type AperturaEtiqueta } from '@/features/despacho/shared/aperturaEnEtiqueta';
 import { urgenciaDelPallet, type UrgenciaEtiqueta } from '@/features/despacho/shared/urgenciaEnEtiqueta';
@@ -313,6 +315,10 @@ export function PickingScreen() {
   // lista de tiendas (ver `recargarDiaRef`), y la Planilla toma de acá su «hoy» en vez de mirar el reloj por su
   // cuenta: con dos relojes, por unos segundos tendría la fecha nueva con las tiendas de ayer, y se podría registrar.
   const [diaDeTiendas, setDiaDeTiendas] = useState(() => todayISO());
+  // Si ya llegó el calendario de Seco de ese día, y de qué día son los adelantos: sin los dos, a la Planilla le
+  // faltan tiendas y no se puede registrar. Ver `EstadoTiendas`.
+  const [estadoCalendario, setEstadoCalendario] = useState<EstadoTiendas>('cargando');
+  const [diaDeAdelantos, setDiaDeAdelantos] = useState<string | null>(null);
   const selectedCodsRef = useRef(selectedCods);
   selectedCodsRef.current = selectedCods;
   // El reloj del cambio de día se arma una sola vez: si dependiera de showToast, cada render que
@@ -1364,34 +1370,31 @@ export function PickingScreen() {
   // Las dos plantillas semanales que llegaron, para sacar la lista del día nuevo al pasar la medianoche.
   const calSemanaRef = useRef<Record<string, { rm: string[]; costa: string[]; fal: string[] }> | null>(null);
   const calSemanaCongRef = useRef<CalRecord | null>(null);
-  const applyCalendar = useCallback((cal: Record<string, { rm: string[]; costa: string[]; fal: string[] }>) => {
+  const applyCalendar = useCallback((recibido: Record<string, { rm: string[]; costa: string[]; fal: string[] }>) => {
+    // Una relectura que no llegó trae el calendario fijo del código: no pisa al bueno que ya estaba.
+    const cal = esCalendarioDelCodigo(recibido) ? calSemanaRef.current ?? recibido : recibido;
     calSemanaRef.current = cal;
-    const DAY_CODES = ['DO', 'LU', 'MA', 'MI', 'JU', 'VI', 'SA'];
-    const today = DAY_CODES[new Date().getDay()];
-    const day = cal[today];
-    if (!day) return;
-    setCalStores([
-      ...day.fal.map(cod   => ({ cod, name: nameFor(cod), sources: ['regiones'] as ('rm' | 'regiones')[] })),
-      ...day.costa.map(cod => ({ cod, name: nameFor(cod), sources: ['rm']       as ('rm' | 'regiones')[] })),
-      ...day.rm.map(cod    => ({ cod, name: nameFor(cod), sources: ['rm']       as ('rm' | 'regiones')[] })),
-    ]);
+    setEstadoCalendario(esCalendarioDelCodigo(cal) ? 'error' : 'lista');
+    // `diaSeleccionRef` es el día de la pantalla: cambia junto con `diaDeTiendas` (ver `recargarDiaRef`).
+    const tiendas = tiendasDelCalendario(cal, diaSeleccionRef.current);
+    if (tiendas) setCalStores(tiendas.map(t => ({ ...t, name: nameFor(t.cod) })));
   }, [nameFor]);
+
+  // Relee el calendario directo de la base. Si no llega, queda la plantilla que había; si no había, se dice.
+  const releerCalendario = useCallback(async () => {
+    const cal = await fetchCalendarioSupa().catch(() => null);
+    if (cal) applyCalendar(cal);
+    else setEstadoCalendario(e => (e === 'lista' ? e : 'error'));
+  }, [applyCalendar]);
 
   // [P6] Tiendas del CALENDARIO DE CONGELADOS de hoy. El tab Congelados no puede alimentarse del
   // calendario seco: una tienda con congelados hoy que no esté en el seco no aparecería en el panel
-  // y su picking quedaría invisible. Se usa DAY_CODES (incluye DOMINGO, que el calendario de
+  // y su picking quedaría invisible. `tiendasDelCalendario` incluye el DOMINGO (que el calendario de
   // congelados sí contempla) — no `getDia`, que pliega el domingo al lunes.
   const [calStoresCong, setCalStoresCong] = useState<TodayStore[]>([]);
   const applyCalendarCong = useCallback((cal: CalRecord) => {
     calSemanaCongRef.current = cal;
-    const DAY_CODES = ['DO', 'LU', 'MA', 'MI', 'JU', 'VI', 'SA'];
-    const day = cal[DAY_CODES[new Date().getDay()]];
-    if (!day) { setCalStoresCong([]); return; }
-    setCalStoresCong([
-      ...(day.fal   ?? []).map(cod => ({ cod, name: nameFor(cod), sources: ['regiones'] as ('rm' | 'regiones')[] })),
-      ...(day.costa ?? []).map(cod => ({ cod, name: nameFor(cod), sources: ['rm']       as ('rm' | 'regiones')[] })),
-      ...(day.rm    ?? []).map(cod => ({ cod, name: nameFor(cod), sources: ['rm']       as ('rm' | 'regiones')[] })),
-    ]);
+    setCalStoresCong((tiendasDelCalendario(cal, diaSeleccionRef.current) ?? []).map(t => ({ ...t, name: nameFor(t.cod) })));
   }, [nameFor]);
 
   useEffect(() => {
@@ -1401,7 +1404,12 @@ export function PickingScreen() {
 
   // ── Tiendas de adelanto (extra del día, fuera del calendario de abastecimiento) ──────
   const loadAdelantos = useCallback(async () => {
-    setAdelantos(await getTiendasAdelantoHoy());
+    const dia = diaSeleccionRef.current;
+    const lista = await getTiendasAdelantoHoy(dia);
+    // Pasó la medianoche mientras venía: son los de ayer.
+    if (dia !== diaSeleccionRef.current) return;
+    setAdelantos(lista);
+    setDiaDeAdelantos(dia);
   }, []);
   useEffect(() => { void loadAdelantos(); }, [loadAdelantos]);
   useRealtimeRefresh('tiendas_adelanto', loadAdelantos, true, 30000, 1000);
@@ -1468,7 +1476,7 @@ export function PickingScreen() {
     // refreshCalendario busts both in-memory and localStorage cache → always gets live Sheets data
     refreshCalendario()
       .then(cal => { applyCalendar(cal); setStoresLoading(false); })
-      .catch(() => setStoresLoading(false));
+      .catch(() => { setEstadoCalendario(e => (e === 'lista' ? e : 'error')); setStoresLoading(false); });
     // Re-apply when admin updates calendar from another tab
     return subscribeToCalendarChanges(applyCalendar);
   }, [applyCalendar]);
@@ -1521,9 +1529,10 @@ export function PickingScreen() {
     setCalStores([]);
     setCalStoresCong([]);
     setAdelantos([]);
+    setEstadoCalendario('cargando');
     if (calSemanaRef.current) applyCalendar(calSemanaRef.current);
     if (calSemanaCongRef.current) applyCalendarCong(calSemanaCongRef.current);
-    void fetchCalendarioSupa().then(cal => { if (cal) applyCalendar(cal); }).catch(() => { /* queda la plantilla que había */ });
+    void releerCalendario();
     void loadAdelantos();
     setPickerDisplayNames({});
     setNombresDeTanda({});
@@ -2675,7 +2684,9 @@ export function PickingScreen() {
             // `flex flex-col` va SIEMPRE, no solo en escritorio, porque la hoja tiene su propia
             // cabecera y pie fijos y necesita la cadena de altos también en el teléfono.
             <div className="flex-1 overflow-hidden min-h-0 flex flex-col">
-              <PlanillaTab hoy={diaDeTiendas} cods={codsPlanilla} aperturas={aperturasPorCod} />
+              <PlanillaTab hoy={diaDeTiendas} cods={codsPlanilla} aperturas={aperturasPorCod}
+                estadoTiendas={estadoCalendario === 'lista' && diaDeAdelantos !== diaDeTiendas ? 'cargando' : estadoCalendario}
+                onPedirTiendas={releerCalendario} />
             </div>
           )}
 

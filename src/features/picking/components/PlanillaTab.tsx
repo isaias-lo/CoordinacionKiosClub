@@ -31,8 +31,9 @@ import { agruparConsultasPorDia } from '@/features/despacho/shared/consultasPorD
 import { armarPlanilla, SECCIONES, porAsignacion, type CeldaPlanilla, type MovimientoPlanilla, type Planilla, type SeccionPlanilla } from '../planilla/armarPlanilla';
 import { avanceAsignacion, type AvanceAsignacion } from '../planilla/avanceAsignacion';
 import { conCorrecciones } from '../planilla/conCorrecciones';
-import { avisoDeNombres, conLoQueLlego, correccionesDe, crearTurnos, fallaronLasPersonas, filasDe, loDeEseDia,
-         motivoDeOdoo, porQueNoRegistrar, type CargaDelDia, type LecturaDeNombres, type Respuesta } from '../planilla/cargaDelDia';
+import { avisoDeNombres, conLoQueLlego, correccionesDe, crearTurnos, ESPERANDO_PERSONAS, estadoDeDiaPasado, fallaronLasPersonas,
+         filasDe, loDeEseDia, motivoDeOdoo, personasPorLlegar, porQueFaltanTiendas, porQueNoRegistrar, type CargaDelDia,
+         type EstadoTiendas, type LecturaDeNombres, type Respuesta, type TiendasDeUnDia } from '../planilla/cargaDelDia';
 import { extrasDesdeOdoo, extrasConCorrecciones, DESTINOS_NO_TIENDA,
          type ExtraPlanilla, type ExtrasDelDia } from '../planilla/extrasPlanilla';
 import { movimientosDesdeOdoo, type MovimientoOdoo } from '../planilla/desdeOdoo';
@@ -89,6 +90,10 @@ export interface PlanillaTabProps {
   cods: string[];
   /** `cod → día de sus movimientos en Odoo`, solo para las tiendas de apertura. */
   aperturas: ReadonlyMap<string, string>;
+  /** Si `cods` ya es la lista de `hoy`. Sin ella no se registra, baja ni imprime. */
+  estadoTiendas: EstadoTiendas;
+  /** Volver a pedir el calendario de hoy, si no llegó. */
+  onPedirTiendas: () => void;
 }
 
 type Vista = 'planilla' | 'detalle' | 'congelados';
@@ -110,7 +115,7 @@ const SIN_GUARDADOS: CargaDelDia['guardados'] = [];
 const SIN_NOMBRES: FilaNombreDePicking[] = [];
 const SIN_FALLAS: LecturaDeNombres[] = [];
 
-export function PlanillaTab({ hoy, cods: codsHoy, aperturas }: PlanillaTabProps) {
+export function PlanillaTab({ hoy, cods: codsHoy, aperturas, estadoTiendas: estadoTiendasHoy, onPedirTiendas }: PlanillaTabProps) {
   // El día que se está mirando. Arranca SIEMPRE en hoy: abrir en otro día sería el peor
   // resultado posible, porque la pantalla se parece demasiado a la de hoy. Se mueve solo con
   // una acción explícita: el aviso de días sin registrar y, desde el 15/12/2026, el selector de
@@ -120,14 +125,14 @@ export function PlanillaTab({ hoy, cods: codsHoy, aperturas }: PlanillaTabProps)
   /** Los días con trabajo que la hoja de olas no tiene, o tiene a medio llenar. */
   const [pendientes, setPendientes] = useState<DiaPendiente[]>([]);
   /** Las tiendas del día que se mira. Para hoy llegan de la pantalla; para un día pasado se
-   *  arman del calendario de ese día de la semana. Ver `codsDelDia`. */
-  const [codsOtroDia, setCodsOtroDia] = useState<string[] | null>(null);
+   *  arman del calendario de ese día de la semana, y llevan su fecha. Ver `codsDelDia` y `TiendasDeUnDia`. */
+  const [codsOtroDia, setCodsOtroDia] = useState<TiendasDeUnDia | null>(null);
   // Memoizado, y no es decoración: el `?? []` crea un arreglo NUEVO en cada render, y con eso
   // `consultas` y `fechas` también cambian aunque digan lo mismo. El efecto que carga el día
   // depende de esa clave y se dispararía en bucle contra Odoo — el mismo problema que ya está
   // documentado unas líneas más abajo, en `claveFechas`.
   const VACIO = useMemo<string[]>(() => [], []);
-  const cods = esHoy ? codsHoy : (codsOtroDia ?? VACIO);
+  const cods = esHoy ? codsHoy : (loDeEseDia(codsOtroDia, fecha)?.cods ?? VACIO);
   const [vista, setVista]     = useState<Vista>('planilla');
   // «Horas» (27/12/2026): la línea de horas bajo cada nombre sale solo si se pide; sin ella, lo que está en
   // curso dice su tiempo en la misma línea. Se guarda en cada equipo. Ver `planilla/celdaCompacta.ts`.
@@ -173,6 +178,10 @@ export function PlanillaTab({ hoy, cods: codsHoy, aperturas }: PlanillaTabProps)
   const fallaronPersonas = fallaronLasPersonas(personasCtx);
   const reintentarPersonasRef = useRef<() => void>(() => {});
   reintentarPersonasRef.current = () => { if (fallaronPersonas) void personasCtx?.recargar(); };
+  const faltanPersonas = personasPorLlegar(personasCtx);
+  // Lo mismo con el calendario de hoy, que también lo pide la pantalla de Picking.
+  const pedirTiendasRef = useRef<() => void>(() => {});
+  pedirTiendasRef.current = () => { if (estadoTiendasHoy === 'error') onPedirTiendas(); };
   // Los nombres que no llegaron: se avisa arriba de la hoja y no se puede registrar en olas hasta que lleguen.
   const fallasDelDia = delDiaVisto?.fallidas ?? SIN_FALLAS;
   const nombresFallidos = useMemo<LecturaDeNombres[]>(
@@ -181,12 +190,13 @@ export function PlanillaTab({ hoy, cods: codsHoy, aperturas }: PlanillaTabProps)
   const [eligiendo, setEligiendo] = useState<PedidoQuien | null>(null);
   // Pasó la medianoche con la pestaña abierta (31/12/2026). Se ajusta ANTES de dibujar y no en un efecto:
   // con un efecto habría una pasada con el día nuevo y la fecha de ayer, y esa pasada le pedía ayer a Odoo.
-  // El cuadro «¿Quién lo hizo?» se cierra: sus tandas salen de la hoja que se deja de mirar.
+  // El cuadro «¿Quién lo hizo?» se cierra solo si el día que se mira cambia: sus tandas salen de esa hoja.
   const [hoyVisto, setHoyVisto] = useState(hoy);
   if (hoyVisto !== hoy) {
     setHoyVisto(hoy);
-    setFecha(f => diaTrasCambiarHoy(f, hoyVisto, hoy));
-    setEligiendo(null);
+    const nueva = diaTrasCambiarHoy(fecha, hoyVisto, hoy);
+    setFecha(nueva);
+    setEligiendo(e => loDeEseDia(e, nueva));
   }
   // «¿Quién auditó?»: las correcciones del auditor hechas en la Planilla y el cuadro abierto.
   const [correccionesAud, setCorreccionesAud] = useState<CorreccionAuditor[]>([]);
@@ -280,6 +290,7 @@ export function PlanillaTab({ hoy, cods: codsHoy, aperturas }: PlanillaTabProps)
     if (!claveFechas) return;
     void cargarCorreccionesAud();
     reintentarPersonasRef.current();
+    pedirTiendasRef.current();
     const fechas = claveFechas.split(',');
     // Solo la última carga pedida toca la pantalla (31/12/2026): acá había un `const vivo = true`, que no
     // descartaba nada, y una respuesta lenta de ayer pisaba lo de hoy. Ver `planilla/cargaDelDia.ts`.
@@ -430,11 +441,14 @@ export function PlanillaTab({ hoy, cods: codsHoy, aperturas }: PlanillaTabProps)
     if (!fotoListaDelDia) return;
     let vivo = true;
     const carga = claveCarga ? claveCarga.split(',') : [];
-    refreshCalendario()
-      .then(cal => { if (vivo) setCodsOtroDia(listaDeDiaPasado(fotoSeco, cal as never, fecha, carga)); })
-      .catch(() => { if (vivo) setCodsOtroDia(listaDeDiaPasado(fotoSeco, null, fecha, carga)); });
+    const poner = (cal: unknown) => {
+      if (!vivo) return;
+      setCodsOtroDia({ fecha, carga: fotoSeco ? null : claveCarga, cods: listaDeDiaPasado(fotoSeco, cal as never, fecha, carga) });
+    };
+    refreshCalendario().then(poner).catch(() => poner(null));
     return () => { vivo = false; };
   }, [esHoy, fecha, claveCarga, fotoListaDelDia, fotoSeco]);
+  const estadoTiendas = esHoy ? estadoTiendasHoy : estadoDeDiaPasado(codsOtroDia, fecha, claveCarga);
 
   const tiendas = useMemo(
     () => cods.map(cod => {
@@ -1001,16 +1015,24 @@ export function PlanillaTab({ hoy, cods: codsHoy, aperturas }: PlanillaTabProps)
   // Desde el 31/12/2026, sin datos de ese día la barra TAMBIÉN queda: como al cambiar de día ya no se
   // muestra lo del anterior, sin ella las flechas desaparecían a cada paso, y un día que no llegaba
   // dejaba la pantalla sin forma de volver a otro. «Trayendo el día…» o el error van donde va la hoja.
-  const trayendo = (
-    <div style={{ padding: 20, display: 'flex', gap: 8, alignItems: 'center', color: '#475569' }}>
-      <Loader2 size={16} /> Trayendo el día…
+  const trayendo = (que: string) => (
+    <div role="status" style={{ padding: 20, display: 'flex', gap: 8, alignItems: 'center', color: '#475569' }}>
+      <Loader2 size={16} /> Trayendo {que}…
     </div>
   );
   // El primer dibujo no sabe todavía si es un teléfono: sin esto la barra del computador parpadeaba.
-  if (!montado) return trayendo;
+  if (!montado) return trayendo('el día');
   const sinDia = !crudos;
   const avisoNombres = sinDia ? null : avisoDeNombres(nombresFallidos);
-  const noRegistrar = porQueNoRegistrar({ hayDia: !sinDia, fallidas: nombresFallidos, fecha });
+  const paraRegistrar = { hayDia: !sinDia, tiendas: estadoTiendas, faltanPersonas, fallidas: nombresFallidos, fecha };
+  const noRegistrar = porQueNoRegistrar(paraRegistrar);
+  // La lista de tiendas es de la Planilla y el Detalle; Congelados sale directo de Odoo.
+  const faltanTiendas = sinDia || verCongelados ? null : porQueFaltanTiendas(estadoTiendas);
+  /** Por qué no hay hoja que bajar ni imprimir, o `null`. */
+  const sinHoja = sinDia ? 'Todavía no llega el día de Odoo.' : faltanTiendas;
+  /** Sin la lista no se dibuja la hoja: saldría vacía, con todo en «Tiendas que hoy no despachan». */
+  const esperandoTiendas = !!faltanTiendas && estadoTiendas === 'cargando';
+  const sinTabla = sinDia || esperandoTiendas;
   const reintentar = (texto: string) => (
     <button type="button" onClick={() => void cargar()} disabled={cargando}
             style={{ ...BTN_SEC, minHeight: telefono ? 44 : 36, flexShrink: 0, borderColor: '#FCA5A5',
@@ -1182,8 +1204,8 @@ export function PlanillaTab({ hoy, cods: codsHoy, aperturas }: PlanillaTabProps)
             <Clock size={15} /> Horas
           </button>
         )}
-        <button type="button" onClick={bajar} disabled={sinDia}
-                style={{ ...BTN_SEC, opacity: sinDia ? 0.6 : 1 }}><Download size={15} /> Bajar archivo</button>
+        <button type="button" onClick={bajar} disabled={!!sinHoja} title={sinHoja ?? undefined}
+                style={{ ...BTN_SEC, opacity: sinHoja ? 0.6 : 1 }}><Download size={15} /> Bajar archivo</button>
         {/* Registrar es la acción que CAMBIA algo afuera, así que va separada de las que solo
             miran o imprimen, y nunca escribe de una: abre el cuadro con lo que haría. En la vista
             Congelados no aparece: registra el día de Seco. */}
@@ -1210,15 +1232,15 @@ export function PlanillaTab({ hoy, cods: codsHoy, aperturas }: PlanillaTabProps)
             dos hojas: lo único que se agrega al botón es la flecha chica. */}
         {/* Congelados no se imprime (decisión del 30/12/2026): se baja el archivo. */}
         <div ref={cajaImprimir} style={{ position: 'relative', ...(verCongelados ? { display: 'none' } : null) }}>
-          <button type="button" disabled={sinDia} style={{ ...BTN_PRI, opacity: sinDia ? 0.6 : 1 }}
+          <button type="button" disabled={!!sinHoja} style={{ ...BTN_PRI, opacity: sinHoja ? 0.6 : 1 }}
                   onClick={() => (vista === 'planilla' ? abrirMenuImprimir() : imprimir())}
                   aria-haspopup={vista === 'planilla' ? 'menu' : undefined}
                   aria-expanded={vista === 'planilla' ? menuImprimir : undefined}
-                  title={vista === 'planilla' ? 'Elegir qué hoja imprimir: Seco o Chocolates' : 'Imprimir el detalle del día'}>
+                  title={sinHoja ?? (vista === 'planilla' ? 'Elegir qué hoja imprimir: Seco o Chocolates' : 'Imprimir el detalle del día')}>
             <Printer size={15} /> Imprimir
             {vista === 'planilla' && <ChevronDown size={14} aria-hidden="true" style={{ marginLeft: -3 }} />}
           </button>
-          {menuImprimir && vista === 'planilla' && (
+          {menuImprimir && vista === 'planilla' && !sinHoja && (
             <div role="menu" aria-label="Qué hoja imprimir"
                  style={{ ...MENU_IMPRIMIR, ...(ladoMenu === 'right' ? { right: 0 } : { left: 0 }) }}>
               <button type="button" role="menuitem" onClick={() => imprimir('seco')} style={OPCION_IMPRIMIR}>
@@ -1324,9 +1346,9 @@ export function PlanillaTab({ hoy, cods: codsHoy, aperturas }: PlanillaTabProps)
                          onVolver={volverAAvisar} telefono={telefono} />
       )}
       {/* El avance, los estados y las zonas son de la Planilla de Seco: en Congelados no dicen nada. */}
-      {!sinDia && !verCongelados && <BarraAvance a={avance} onReporte={() => setVerReporte(true)} />}
-      {!sinDia && !verCongelados && <BarraEstados porEstado={porEstado} estados={estados} onAlternar={alternarEstado} auditorias={deAuditorias} />}
-      {telefono && !sinDia && !verCongelados && (
+      {!sinTabla && !verCongelados && <BarraAvance a={avance} onReporte={() => setVerReporte(true)} />}
+      {!sinTabla && !verCongelados && <BarraEstados porEstado={porEstado} estados={estados} onAlternar={alternarEstado} auditorias={deAuditorias} />}
+      {telefono && !sinTabla && !verCongelados && (
         // Las zonas, en el teléfono, en una sola fila que se desliza de lado: a lo ancho no entran las seis.
         <div style={{ flexShrink: 0, display: 'flex', gap: 7, overflowX: 'auto', padding: '9px 16px 2px',
                       scrollbarWidth: 'none' }}>
@@ -1338,7 +1360,7 @@ export function PlanillaTab({ hoy, cods: codsHoy, aperturas }: PlanillaTabProps)
       {/* Mientras hay filtro, lo que se ve NO es el día: eso tiene que estar dicho en pantalla
           y no deducirse de que faltan filas. Dice cuántas de cuántas, y suelta el filtro de un
           clic. */}
-      {filtrando && !sinDia && !verCongelados && (
+      {filtrando && !sinTabla && !verCongelados && (
         <div role="status" style={{ flexShrink: 0, margin: '9px 16px 0', padding: '7px 12px',
                                     display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap',
                                     background: '#EFF6FF', border: '1px solid #BFDBFE',
@@ -1375,6 +1397,15 @@ export function PlanillaTab({ hoy, cods: codsHoy, aperturas }: PlanillaTabProps)
         </div>
       )}
 
+      {/* El calendario de hoy no llegó (31/12/2026): se dice acá, y «Actualizar» lo vuelve a pedir. */}
+      {faltanTiendas && estadoTiendas === 'error' && (
+        <div role="alert" style={AVISO_ROJO}>
+          <strong style={{ flex: '1 1 260px', minWidth: 0 }}>{faltanTiendas}</strong>
+          {reintentar('Actualizar')}
+        </div>
+      )}
+      {faltanPersonas && !sinTabla && !verCongelados && <div role="status" style={AVISO_ESPERA}>{ESPERANDO_PERSONAS}</div>}
+
       {/* La tabla scrollea adentro para que su cabecera pueda quedar fija. `minHeight` es el piso
           que impide que se comprima a cero cuando la ventana es corta: ese fue el bug del 04/11.
           En el teléfono no hay tabla que scrollee adentro: la caja crece con las tarjetas (`1 0 auto`)
@@ -1391,7 +1422,9 @@ export function PlanillaTab({ hoy, cods: codsHoy, aperturas }: PlanillaTabProps)
                 {reintentar('Reintentar')}
               </div>
             )
-            : trayendo
+            : trayendo('el día')
+          : esperandoTiendas
+          ? trayendo('las tiendas del día')
           : verCongelados
           ? (
             <div style={{ flex: 1, minWidth: 0, overflowY: telefono ? 'visible' : 'auto', paddingBottom: 12 }}>
@@ -1436,7 +1469,7 @@ export function PlanillaTab({ hoy, cods: codsHoy, aperturas }: PlanillaTabProps)
             : <TablaDetalle movimientos={delDia} onCorregir={abrirCorreccion} />}
       </div>
 
-      {!sinDia && vista === 'planilla' && (
+      {!sinTabla && vista === 'planilla' && (
         // Cómo se lee el reloj de cada celda. Fila 5 del mockup, aprobada el 02/12/2026. El 11/12 el
         // coordinador no entendió que las horas eran un EJEMPLO: ahora lo dice.
         <div style={{ flexShrink: 0, margin: '9px 16px 0', display: 'flex', gap: 18, flexWrap: 'wrap',
@@ -1457,7 +1490,7 @@ export function PlanillaTab({ hoy, cods: codsHoy, aperturas }: PlanillaTabProps)
           </>)}
         </div>
       )}
-      {!sinDia && (
+      {!sinTabla && (
       <div style={{ flexShrink: 0, margin: '9px 16px 12px',
                     fontSize: 12.5, color: '#78350F', background: '#FFFBEB',
                     border: '1px solid #FDE68A', borderRadius: 10, padding: '10px 14px' }}>
@@ -1487,7 +1520,7 @@ export function PlanillaTab({ hoy, cods: codsHoy, aperturas }: PlanillaTabProps)
       {montado && registro && createPortal(
         <CuadroOlas
           r={registro} fecha={registro.fecha ?? fecha} trabajando={consultandoOlas}
-          bloqueo={porQueNoRegistrar({ hayDia: !sinDia, fallidas: nombresFallidos, diaDelCuadro: registro.fecha, fecha })}
+          bloqueo={porQueNoRegistrar({ ...paraRegistrar, diaDelCuadro: registro.fecha })}
           onCerrar={() => { setRegistro(null); setRespaldo(null); }}
           onConfirmar={() => void llamarOlas(true)}
           onCrear={() => void llamarOlas(true, true)}
@@ -1541,7 +1574,7 @@ export function PlanillaTab({ hoy, cods: codsHoy, aperturas }: PlanillaTabProps)
           cargando={cargando} onActualizar={() => void cargar()} actualizado={actualizado} error={!!error}
           vista={vista} onImprimir={imprimir} tiendasConChocolates={tiendasConChocolates}
           onBajar={bajar}
-          onOlas={() => void llamarOlas(false)} consultandoOlas={consultandoOlas} noRegistrar={noRegistrar} sinDia={sinDia}
+          onOlas={() => void llamarOlas(false)} consultandoOlas={consultandoOlas} noRegistrar={noRegistrar} sinHoja={!!sinHoja}
           onAuditoria={abrirAuditoria} consultandoAud={consultandoAud}
           onCerrar={() => setMasAbierto(false)}
         />,
@@ -1563,6 +1596,7 @@ const AVISO_ROJO = {
   borderRadius: 10, fontSize: 12.5, color: '#991B1B', lineHeight: 1.5,
   display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap',
 } as const;
+const AVISO_ESPERA = { ...AVISO_ROJO, background: '#F8FAFC', border: '1px solid #E2E8F0', color: '#475569' } as const;
 const BTN_SEC = { ...BTN_BASE, background: '#fff', color: '#334155', border: '1.5px solid #CBD5E1' };
 // El selector de día (sección 9 del mockup): flechas angostas y la fecha resaltada en azul cuando no
 // es hoy, igual que el buscador cuando tiene texto.
@@ -2283,7 +2317,7 @@ function PastillasZona({ zonas, porZona, total, onTodas, onAlternar }: {
  * detalle de un movimiento.
  */
 function HojaMasPlanilla({ fecha, hoy, esHoy, onFecha, cargando, onActualizar, actualizado, error, vista, onImprimir,
-                           tiendasConChocolates, onBajar, onOlas, consultandoOlas, noRegistrar, sinDia,
+                           tiendasConChocolates, onBajar, onOlas, consultandoOlas, noRegistrar, sinHoja,
                            onAuditoria, consultandoAud, onCerrar }: {
   fecha: string;
   hoy: string;
@@ -2301,8 +2335,8 @@ function HojaMasPlanilla({ fecha, hoy, esHoy, onFecha, cargando, onActualizar, a
   consultandoOlas: boolean;
   /** Por qué no se puede registrar en olas ahora, o `null`. */
   noRegistrar: string | null;
-  /** El día todavía no llega: no hay hoja que imprimir ni bajar. */
-  sinDia: boolean;
+  /** El día o su lista de tiendas todavía no llegan: no hay hoja que imprimir ni bajar. */
+  sinHoja: boolean;
   onAuditoria: () => void;
   consultandoAud: boolean;
   onCerrar: () => void;
@@ -2349,24 +2383,24 @@ function HojaMasPlanilla({ fecha, hoy, esHoy, onFecha, cargando, onActualizar, a
         </button>
         {vista === 'congelados' ? null : vista === 'planilla' ? (
           <>
-            <button type="button" onClick={yCerrar(() => onImprimir('seco'))} disabled={sinDia}
-                    style={{ ...boton, opacity: sinDia ? 0.6 : 1 }}>
+            <button type="button" onClick={yCerrar(() => onImprimir('seco'))} disabled={sinHoja}
+                    style={{ ...boton, opacity: sinHoja ? 0.6 : 1 }}>
               <Printer size={16} /> Imprimir Comida, Aseo y Hogar
             </button>
-            <button type="button" onClick={yCerrar(() => onImprimir('chocolates'))} disabled={tiendasConChocolates === 0}
-                    style={{ ...boton, ...(tiendasConChocolates === 0 ? OPCION_APAGADA : null) }}>
+            <button type="button" onClick={yCerrar(() => onImprimir('chocolates'))} disabled={sinHoja || tiendasConChocolates === 0}
+                    style={{ ...boton, ...(sinHoja || tiendasConChocolates === 0 ? OPCION_APAGADA : null) }}>
               <Printer size={16} /> Imprimir Chocolates
-              {tiendasConChocolates === 0 && <span style={{ ...aparte, color: '#64748B' }}>sin chocolates hoy</span>}
+              {!sinHoja && tiendasConChocolates === 0 && <span style={{ ...aparte, color: '#64748B' }}>sin chocolates hoy</span>}
             </button>
           </>
         ) : (
-          <button type="button" onClick={yCerrar(() => onImprimir())} disabled={sinDia}
-                  style={{ ...boton, opacity: sinDia ? 0.6 : 1 }}>
+          <button type="button" onClick={yCerrar(() => onImprimir())} disabled={sinHoja}
+                  style={{ ...boton, opacity: sinHoja ? 0.6 : 1 }}>
             <Printer size={16} /> Imprimir el detalle
           </button>
         )}
-        <button type="button" onClick={yCerrar(onBajar)} disabled={sinDia}
-                style={{ ...boton, opacity: sinDia ? 0.6 : 1 }}><Download size={16} /> Bajar archivo</button>
+        <button type="button" onClick={yCerrar(onBajar)} disabled={sinHoja}
+                style={{ ...boton, opacity: sinHoja ? 0.6 : 1 }}><Download size={16} /> Bajar archivo</button>
         {vista !== 'congelados' && (<>
         <button type="button" onClick={yCerrar(onOlas)} disabled={consultandoOlas || !!noRegistrar}
                 style={{ ...boton, borderColor: '#A7F3D0', background: '#ECFDF5', color: '#065F46', opacity: consultandoOlas || noRegistrar ? 0.6 : 1 }}>
