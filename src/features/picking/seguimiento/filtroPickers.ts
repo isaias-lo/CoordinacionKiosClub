@@ -69,6 +69,8 @@ export function cuentasDe(fila: FilaDePicker): string[] {
   return fila.cuentas && fila.cuentas.length > 0 ? fila.cuentas : [fila.name];
 }
 
+const NADIE: ReadonlySet<string> = new Set();
+
 /**
  * Separa las filas de pickers de las que no lo son.
  *
@@ -77,12 +79,16 @@ export function cuentasDe(fila: FilaDePicker): string[] {
  *
  * Una fila entra si **alguna** de sus cuentas está en la lista: dos pistolas de la misma persona
  * son la misma persona, y pedir que estén las dos la dejaría fuera por un trámite de Config.
+ *
+ * `admitidas` es para el período ANTERIOR: quienes ya entraron en el que se mira entran también en ese (31/12/2026). Quien
+ * el mes pasado usó solo una cuenta fuera de la lista no estaba en el anterior y salía «nuevo».
  */
 export function repartirPorListaDePickers<T extends FilaDePicker>(
   filas: readonly T[],
   esDePickers: (cuenta: string) => boolean,
+  admitidas: ReadonlySet<string> = NADIE,
 ): Reparto<T> {
-  return repartir(filas, f => cuentasDe(f).some(esDePickers));
+  return repartir(filas, f => admitidas.has(f.name) || cuentasDe(f).some(esDePickers));
 }
 
 /**
@@ -100,8 +106,9 @@ export function repartirPorAreas<T extends FilaDePicker>(
   porArea: Readonly<Record<string, readonly T[]>>,
   filasDeTodas: readonly FilaDePicker[],
   esDePickers: (cuenta: string) => boolean,
+  admitidas: ReadonlySet<string> = NADIE,
 ): Record<string, Reparto<T>> {
-  const personas = new Set(repartirPorListaDePickers(filasDeTodas, esDePickers).dentro.map(f => f.name));
+  const personas = new Set(repartirPorListaDePickers(filasDeTodas, esDePickers, admitidas).dentro.map(f => f.name));
   return Object.fromEntries(Object.entries(porArea).map(([area, filas]) =>
     [area, repartir(filas, f => personas.has(f.name) || cuentasDe(f).some(esDePickers))]));
 }

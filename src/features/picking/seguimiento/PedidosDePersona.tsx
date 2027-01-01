@@ -5,8 +5,10 @@
 // esto solo las dibuja.
 
 import { useEffect, useState } from 'react';
-import type { PedidoDeEstadisticas } from '../picking-types';
-import { pedidosDe, resumenPedidos, seccionDelPedido, tandaDelPedido, textoComoSeSupo, textoSuma } from './desgloseDePedidos';
+import type { PedidoDeEstadisticas, PickerStatRow } from '../picking-types';
+import {
+  notaDeSuma, pedidosDe, resumenPedidos, seccionDelPedido, tandaDelPedido, textoComoSeSupo, textoSuma, type DetalleDePedidos,
+} from './desgloseDePedidos';
 import { NOMBRE_ESPECIALIDAD, type Especialidad } from './especialidad';
 import { errorEnPalabras, type ErrorEnPalabras } from './cargaDeEstadisticas';
 
@@ -21,17 +23,19 @@ const APOYO: React.CSSProperties = {
   background: '#FFFFFF', color: '#334155', border: '1px solid #94A3B8', marginLeft: 6, verticalAlign: 'middle',
 };
 
-interface Estado { cargando: boolean; error: ErrorEnPalabras | null; pedidos: PedidoDeEstadisticas[] }
+interface Estado { cargando: boolean; error: ErrorEnPalabras | null; pedidos: PedidoDeEstadisticas[]; conPacks?: boolean }
 
-export function PedidosDePersona({ persona, apoyo, area = 'todas', periodo, pedir, onCerrar }: {
+export function PedidosDePersona({ persona, apoyo, area = 'todas', fila, periodo, pedir, onCerrar }: {
   persona: string;
   apoyo?: boolean;
   /** El chip puesto: se ven los pedidos de esa área, que son los que suma la fila. */
   area?: Especialidad | 'todas';
+  /** Su fila en la tabla que se está mirando, para decir si la suma no calza. Ver `notaDeSuma`. */
+  fila?: PickerStatRow;
   /** «01/12 → 04/12», para el título. */
   periodo: string;
   /** Trae los pedidos del período con a quién se contó cada uno. Guardado por período en StatsTab. */
-  pedir: () => Promise<PedidoDeEstadisticas[]>;
+  pedir: () => Promise<DetalleDePedidos>;
   onCerrar: () => void;
 }) {
   const [estado, setEstado] = useState<Estado>({ cargando: true, error: null, pedidos: [] });
@@ -39,7 +43,7 @@ export function PedidosDePersona({ persona, apoyo, area = 'todas', periodo, pedi
   useEffect(() => {
     let vivo = true;
     pedir()
-      .then(ps => { if (vivo) setEstado({ cargando: false, error: null, pedidos: pedidosDe(persona, ps, area) }); })
+      .then(d => { if (vivo) setEstado({ cargando: false, error: null, pedidos: pedidosDe(persona, d.pedidos, area), conPacks: d.conPacks }); })
       .catch(e => {
         if (vivo) setEstado({ cargando: false, pedidos: [],
           error: errorEnPalabras(e instanceof Error ? e.message : 'No se pudo traer el detalle de los pedidos.') });
@@ -55,6 +59,7 @@ export function PedidosDePersona({ persona, apoyo, area = 'todas', periodo, pedi
   }, [onCerrar]);
 
   const r = resumenPedidos(estado.pedidos);
+  const nota = estado.cargando || estado.error ? null : notaDeSuma(r, fila, estado.conPacks);
 
   return (
     <div role="dialog" aria-modal="true" aria-label={`Pedidos de ${persona}`}
@@ -79,6 +84,7 @@ export function PedidosDePersona({ persona, apoyo, area = 'todas', periodo, pedi
             {!estado.cargando && !estado.error && (
               <div style={{ fontSize: 13.5, fontWeight: 700, color: '#334155' }}>{textoSuma(r)}</div>
             )}
+            {nota && <div role="status" style={{ fontSize: 12.5, color: '#92400E' }}>{nota}</div>}
           </div>
           <button type="button" onClick={onCerrar}
                   style={{ marginLeft: 'auto', minHeight: 44, padding: '0 12px', font: 'inherit', fontSize: 13,

@@ -50,7 +50,7 @@ export interface Totales {
   unidades: number;
   /** Minutos promedio por pedido, sobre las operaciones con hora. */
   minPorPedido: number;
-  /** Segundos promedio por SKU, sobre los SKU con hora: el inverso de `lph`. */
+  /** Segundos promedio por SKU, sobre los SKU con hora. Ver `segundosPorSkuDelPeriodo`. */
   segPorSku: number;
   /** Unidades promedio por operación. */
   unidadesPorOp: number;
@@ -99,7 +99,7 @@ export function totales(rows: PickerStatRow[]): Totales {
   return {
     ops, sku, unidades,
     minPorPedido: opsConHora ? reales / opsConHora : 0,
-    segPorSku: lph > 0 ? 3600 / lph : 0,
+    segPorSku: segundosPorSkuDelPeriodo(rows),
     unidadesPorOp: ops ? unidades / ops : 0,
     minutos: reales,
     cph: pesadoPorHoras(rows, r => r.cph),
@@ -107,6 +107,28 @@ export function totales(rows: PickerStatRow[]): Totales {
     lph,
     unidadesHoja,
   };
+}
+
+/**
+ * Segundos por SKU del período: los segundos de reloj sobre los SKU medidos (31/12/2026). Salía de dar vuelta el SKU por
+ * hora, que en la fila viene redondeado a entero: con 8 por hora son hasta 30 segundos de más o de menos por SKU.
+ */
+function segundosPorSkuDelPeriodo(rows: readonly PickerStatRow[]): number {
+  let segundos = 0, sku = 0;
+  for (const r of rows) {
+    if (!(r.totalMinutes > 0)) continue;
+    segundos += r.totalMinutes * 60;
+    const porSku = segundosPorSku(r);
+    if (porSku > 0) sku += (r.totalMinutes * 60) / porSku;
+  }
+  return sku > 0 ? segundos / sku : 0;
+}
+
+/** Los de una fila, con el menor redondeo que se pueda: el inverso de `lph` mientras calce con los segundos enteros que
+ *  trae la fila —es más fino en quien va rápido—, y si no, esos segundos. */
+function segundosPorSku(r: PickerStatRow): number {
+  const s = r.avgSecondsPerLine, deLph = r.lph ? 3600 / r.lph : 0;
+  return Math.abs(deLph - s) < 0.5 ? deLph : s;
 }
 
 /** Un ritmo por hora del período: el de cada fila, pesado por sus horas de reloj. Sin horas, cero. */

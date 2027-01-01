@@ -146,6 +146,16 @@ describe('repartirPorAreas: los chips muestran a la misma gente que «Todas» (3
     expect(areas.reduce((s, a) => s + a.opsFuera, 0)).toBe(t.opsFuera);
   });
 
+  it('quien entró en el período que se mira entra también en el anterior: si no, salía «nuevo»', () => {
+    // El mes pasado usó solo la pistola que no está en la lista; en este, una que sí.
+    const previo = [fila('Persona B', ['Pistola nueva'], 40), fila('Bodega', ['Otra área'], 7)];
+    const admitidas = new Set(repartirPorListaDePickers(todas, esDePickers).dentro.map(f => f.name));
+    expect(repartirPorListaDePickers(previo, esDePickers, admitidas).dentro.map(f => f.name)).toEqual(['Persona B']);
+    const areas = repartirPorAreas({ seco: previo }, previo, esDePickers, admitidas);
+    expect(areas.seco.dentro.map(f => f.name)).toEqual(['Persona B']);
+    expect(areas.seco.cuentasFuera).toEqual(['Otra área']);
+  });
+
   it('un área sin nadie queda vacía, no ausente', () => {
     expect(r.chocolates.dentro).toEqual([]);
   });

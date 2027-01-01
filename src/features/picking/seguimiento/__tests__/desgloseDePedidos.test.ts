@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  pedidosDe, resumenPedidos, seccionDelPedido, tandaDelPedido, textoComoSeSupo, textoDelPeriodo, textoSuma,
+  notaDeSuma, pedidosDe, resumenPedidos, seccionDelPedido, tandaDelPedido, textoComoSeSupo, textoDelPeriodo, textoSuma,
 } from '../desgloseDePedidos';
 import type { PedidoDeEstadisticas } from '../../picking-types';
 
@@ -42,6 +42,24 @@ describe('el desglose suma lo mismo que la fila (31/12/2026)', () => {
   it('la suma, con el peso de los repartidos', () => {
     expect(textoSuma(resumenPedidos(ps))).toBe('Suma: 2,5 pedidos · 60 SKU');
     expect(textoSuma({ pedidos: 1, sku: 1340 })).toBe('Suma: 1 pedido · 1.340 SKU');
+  });
+});
+
+describe('notaDeSuma: por qué el desglose no suma lo de la fila (31/12/2026)', () => {
+  const fila = { ops: 12, lineCount: 1340, unidadesHoja: 900 };
+  it('si calzan, o si solo los corre el redondeo, no dice nada', () => {
+    expect(notaDeSuma({ pedidos: 12, sku: 1340 }, fila, true)).toBeNull();
+    expect(notaDeSuma({ pedidos: 12.1, sku: 1341 }, fila, true)).toBeNull();
+    expect(notaDeSuma({ pedidos: 12, sku: 1340 }, undefined, true)).toBeNull();
+  });
+  it('si entró trabajo después de la tabla, lo dice con los números de la fila', () => {
+    expect(notaDeSuma({ pedidos: 13, sku: 1400 }, fila, true))
+      .toBe('La fila dice 12 pedidos · 1.340 SKU: entró trabajo o cambió un nombre después de cargar la tabla. Pulsa «Actualizar datos».');
+  });
+  it('si las líneas de Odoo llegaron en uno solo, no se comparan: no es que falte trabajo', () => {
+    expect(notaDeSuma({ pedidos: 12, sku: 1500 }, fila, false)).toContain('no se puede comparar');
+    expect(notaDeSuma({ pedidos: 12, sku: 1340 }, { ops: 12, lineCount: 1500 }, true)).toContain('no se puede comparar');
+    expect(notaDeSuma({ pedidos: 12, sku: 1500 }, { ops: 12, lineCount: 1500 }, false)).toBeNull();
   });
 });
 

@@ -21,10 +21,10 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import type { PedidoDeEstadisticas, PickerStatRow } from '../picking-types';
+import type { PickerStatRow } from '../picking-types';
 import { PedidosDePersona } from './PedidosDePersona';
 import { VistaAuditoria } from './VistaAuditoria';
-import { textoDelPeriodo } from './desgloseDePedidos';
+import { textoDelPeriodo, type DetalleDePedidos } from './desgloseDePedidos';
 import {
   rangoDe, totales, unidadesPorOp, miles, textoMinutos, textoSegundos, textoRango, rangoEnPalabras, cifra, type Periodo,
   diaLocal, mismoDia, skuPorHora, textoHoras, type Totales,
@@ -166,7 +166,7 @@ interface Props {
   registroOlas?: boolean;
   /** Trae los pedidos del período con a quién se contó cada uno: el desglose que se abre tocando un
    *  nombre. Sin esto el nombre no se puede tocar. Ver `PedidosDePersona`. */
-  pedirPedidos?: () => Promise<PedidoDeEstadisticas[]>;
+  pedirPedidos?: () => Promise<DetalleDePedidos>;
   /** Las tandas abiertas más de 7 h del período (#935). Sin esto —un cache viejo— no hay lista. */
   noValidadas?: TandaNoValidada[];
   /** En el teléfono: tarjetas en vez de la tabla, y corre la página entera (28/12/2026). */
@@ -867,7 +867,8 @@ export function VistaEstadisticas({
       </div>
       )}
       {montado && viendo && pedirPedidos && createPortal(
-        <PedidosDePersona persona={viendo.nombre} apoyo={viendo.apoyo} area={delChip ? esp : 'todas'} periodo={textoDelPeriodo(desde, hasta)}
+        <PedidosDePersona persona={viendo.nombre} apoyo={viendo.apoyo} area={delChip ? esp : 'todas'}
+                          fila={rows.find(r => nombre(r) === viendo.nombre)} periodo={textoDelPeriodo(desde, hasta)}
                           pedir={pedirPedidos} onCerrar={() => setViendo(null)} />,
         document.body)}
     </main>

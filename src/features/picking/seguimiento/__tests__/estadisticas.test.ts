@@ -96,6 +96,14 @@ describe('totales: los ritmos y promedios van solo sobre lo medido (31/12/2026)'
     expect(t.minPorPedido).toBe(24);
     expect(t.segPorSku).toBe(40);   // 90 SKU por hora
   });
+
+  it('el tiempo por SKU no arrastra el redondeo de los SKU por hora', () => {
+    // 75 SKU en 10 h: 480 s por SKU y 7,5 por hora, que la fila trae como 8. Al revés daba 450.
+    const lenta = fila({ totalMinutes: 600, lph: 8, avgSecondsPerLine: 480 });
+    expect(totales([lenta]).segPorSku).toBe(480);
+    // Y a quien va rápido no se lo mide con los segundos enteros: 200 por hora son 18 s justos; 210, 17,1 y no 17.
+    expect(totales([fila({ totalMinutes: 600, lph: 210, avgSecondsPerLine: 17 })]).segPorSku).toBeCloseTo(3600 / 210, 6);
+  });
 });
 
 describe('unidadesPorOp', () => {

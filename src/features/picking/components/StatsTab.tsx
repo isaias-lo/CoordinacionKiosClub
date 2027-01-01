@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useMemo, useCallback, useRef } from 'react';
-import type { PedidoDeEstadisticas, PickerStatRow, StatsCache } from '../picking-types';
+import type { PickerStatRow, StatsCache } from '../picking-types';
 import type { TandaNoValidada } from '../seguimiento/noValidadasATiempo';
 import { comparables, periodoAnterior, previoVigente } from '../seguimiento/tendencia';
 import { STATS_CACHE_KEY } from '../picking-types';
@@ -9,6 +9,7 @@ import { rangoDe } from '../seguimiento/estadisticas';
 import {
   copiaDelPeriodo, crearTurnos, periodoGuardado, periodoParaActualizar, type ClasePeriodo, type PeriodoPedido,
 } from '../seguimiento/periodoGuardado';
+import type { DetalleDePedidos } from '../seguimiento/desgloseDePedidos';
 import { isAllowedPicker, buildPickerKeyList } from '../picking-utils';
 import { avisoOdoo, motivoOdoo } from '../avisoOdoo';
 import { VistaEstadisticas } from '../seguimiento/VistaEstadisticas';
@@ -32,7 +33,6 @@ function guardar(c: StatsCache) {
   try { localStorage.setItem(STATS_CACHE_KEY, JSON.stringify(c)); } catch { /* vale hasta recargar */ }
 }
 
-/** Las filas que entran de cada área. */
 /** Lo último que se guardó, o `null`. */
 function leerGuardado(): StatsCache | null {
   try {
@@ -42,6 +42,7 @@ function leerGuardado(): StatsCache | null {
   } catch { return null; }
 }
 
+/** Las filas que entran de cada área. */
 const soloDentro = <T,>(areas: Record<string, Reparto<T>>): Record<string, T[]> =>
   Object.fromEntries(Object.entries(areas).map(([area, r]) => [area, r.dentro]));
 
@@ -51,7 +52,7 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
   const [cache, setCache] = useState<StatsCache | null>(cacheInicial);
   /** Los pedidos del período, para el desglose por persona: se piden recién al abrirlo y se guardan
    *  por período. Ver `pedirPedidos`. */
-  const pedidosRef = useRef<{ clave: string; promesa: Promise<PedidoDeEstadisticas[]> } | null>(null);
+  const pedidosRef = useRef<{ clave: string; promesa: Promise<DetalleDePedidos> } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error,   setError]   = useState<string | null>(null);
 
@@ -158,15 +159,17 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
     [cache, esDePickers],
   );
 
-  // El período anterior se filtra IGUAL. Comparar filas filtradas contra filas sin filtrar
+  const admitidas = useMemo(() => new Set(reparto.dentro.map(f => f.name)), [reparto]);
+
+  // El período anterior se filtra IGUAL, y con quienes ya entraron en este (`admitidas`). Comparar filas filtradas contra filas sin filtrar
   // metía en el resumen «▲ subieron / ▼ bajaron» a gente que la tabla no muestra. Y solo si es
   // el período que hoy corresponde (`previoVigente`): un cache viejo puede traer el de otra regla.
   // Y solo si los dos períodos cuentan igual el SKU y las unidades (31/12/2026): ver `comparables`.
   const previoComparable = !cache?.rowsPrevio || comparables(cache.rows, cache.rowsPrevio);
   const previoFiltrado = useMemo(
     () => (cache?.rowsPrevio && previoComparable && previoVigente(cache)
-      ? repartirPorListaDePickers(cache.rowsPrevio, esDePickers).dentro : null),
-    [cache, previoComparable, esDePickers],
+      ? repartirPorListaDePickers(cache.rowsPrevio, esDePickers, admitidas).dentro : null),
+    [cache, previoComparable, esDePickers, admitidas],
   );
   // Sin filtrar, para el bono: se calcula con TODOS los de Odoo, como la hoja de la jefatura.
   const porEspecialidadPrevio = useMemo(
@@ -182,8 +185,9 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
     [cache, esDePickers],
   );
   const areasPrevio = useMemo(
-    () => (porEspecialidadPrevio ? soloDentro(repartirPorAreas(porEspecialidadPrevio, cache?.rowsPrevio ?? [], esDePickers)) : null),
-    [porEspecialidadPrevio, cache, esDePickers],
+    () => (porEspecialidadPrevio
+      ? soloDentro(repartirPorAreas(porEspecialidadPrevio, cache?.rowsPrevio ?? [], esDePickers, admitidas)) : null),
+    [porEspecialidadPrevio, cache, esDePickers, admitidas],
   );
   const areasVistas = useMemo(() => (areas ? soloDentro(areas) : undefined), [areas]);
 
@@ -197,7 +201,7 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
   // El desglose por persona: los pedidos del período con a quién se contó cada uno. Se pide recién
   // al abrirlo —un mes son miles de pedidos y no hacen falta para mirar la tabla— y se guarda por
   // período, así abrir a otra persona no lo vuelve a pedir. Un error no se guarda: se reintenta.
-  const pedirPedidos = useCallback((): Promise<PedidoDeEstadisticas[]> => {
+  const pedirPedidos = useCallback((): Promise<DetalleDePedidos> => {
     const clave = `${dateFrom}|${dateTo}`;
     if (pedidosRef.current?.clave === clave) return pedidosRef.current.promesa;
     const promesa = fetch('/api/odoo', {
@@ -208,9 +212,9 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
       body: JSON.stringify({ action: 'picking_stats_range', dateFrom, dateTo, detalle: true, conPacks: true }),
       signal: AbortSignal.timeout(90_000),
     }).then(async r => {
-      const d = await r.json().catch(() => ({})) as { pedidos?: PedidoDeEstadisticas[]; error?: string };
+      const d = await r.json().catch(() => ({})) as Partial<DetalleDePedidos> & { error?: string };
       if (!r.ok || d.error) throw new Error(d.error ?? `No se pudo traer el detalle (error ${r.status})`);
-      return d.pedidos ?? [];
+      return { pedidos: d.pedidos ?? [], conPacks: d.conPacks };
     });
     promesa.catch(() => { if (pedidosRef.current?.clave === clave) pedidosRef.current = null; });
     pedidosRef.current = { clave, promesa };
