@@ -9,6 +9,7 @@ import React, { Fragment, useEffect, useState } from 'react';
 import type { ResumenAuditoria } from './resumenAuditoria';
 import { miles } from './estadisticas';
 import { fmtHoraChile, odooDateToISO } from '@/lib/fechaChile';
+import { errorEnPalabras } from './cargaDeEstadisticas';
 
 const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 
@@ -57,6 +58,7 @@ export function VistaAuditoria({ desde, hasta }: { desde: string; hasta: string 
   }, [desde, hasta, vuelta]);
 
   const r = estado.resumen;
+  const falla = estado.error ? errorEnPalabras(estado.error) : null;
   const maxLh = Math.max(1, ...(r?.personas.map(p => p.lineasPorHora ?? 0) ?? [1]));
 
   return (
@@ -64,7 +66,7 @@ export function VistaAuditoria({ desde, hasta }: { desde: string; hasta: string 
       {estado.cargando && <div className="pk-sub" role="status">Cargando las auditorías de Odoo…</div>}
       {estado.error && (
         <div className="pk-alert warn" role="alert">
-          <span>{estado.error}</span>
+          <span><b>{falla?.titulo}</b> {falla?.detalle}<small className="pk-tecnico">{falla?.tecnico}</small></span>
           <button type="button" className="pk-btn" onClick={() => setVuelta(v => v + 1)}>Reintentar</button>
         </div>
       )}

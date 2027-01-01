@@ -198,8 +198,8 @@
 .pk-main.pk-seguimiento.telefono{overflow-y:auto}
 .pk-main.pk-seguimiento.telefono .pk-head{padding:12px 14px}
 .pk-main.pk-seguimiento.telefono .pk-content{flex:none;overflow:visible;padding:12px 14px 24px}
-/* Lo que se toca con el dedo, de 44 px como mínimo (31/12/2026): períodos, áreas, pestañas, botones y nombres. */
-.pk-main.pk-seguimiento.telefono :is(.pk-seg button,.pk-esp button,.pk-tab,.pk-btn,.pk-rdia,.pk-nombre-pedidos,.pk-tabla td button){min-height:44px}
+/* Lo que se toca con el dedo, de 44 px como mínimo (31/12/2026): períodos, fechas, áreas, pestañas, botones y nombres. */
+.pk-main.pk-seguimiento.telefono :is(.pk-seg button,.pk-esp button,.pk-tab,.pk-btn,.pk-rdia,.pk-field,.pk-nombre-pedidos,.pk-tabla td button){min-height:44px}
 .pk-main.pk-seguimiento.telefono .pk-tabla td button{align-items:center}
 .pk-main.pk-seguimiento.telefono :is(.pk-seg,.pk-esp) button{padding-left:13px;padding-right:13px}
 .pk-main.pk-seguimiento.telefono :is(.pk-rdet,.pk-bfuera)>summary{padding-top:12px;padding-bottom:12px}
