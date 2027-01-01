@@ -43,15 +43,3 @@ export async function fetchActivity(date: string): Promise<ActivityData> {
 
   return armarDia({ prints, eventos, pallets, nombres });
 }
-
-/** Cuántas impresiones tiene un día, sin bajar ninguna fila. `null` = la base no contestó. */
-export async function contarImpresiones(date: string): Promise<number | null> {
-  try {
-    const { count, error } = await supabase.from('picking_prints')
-      .select('state_key', { count: 'exact', head: true }).eq('date', date);
-    return error ? null : count;
-  } catch {
-    return null;
-  }
-}
-

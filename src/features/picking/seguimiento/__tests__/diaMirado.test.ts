@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  armarDia, estadoDeHoy, vistaDelDia, esAnteriorALaHistoria, DIA_VACIO,
+  anotarLectura, armarDia, estadoDeHoy, reintentando, vistaDelDia, esAnteriorALaHistoria, DIA_VACIO,
+  type LecturaDeHoy, type LecturasDeHoy,
 } from '../diaMirado';
 import type { ActivityData } from '../cargarDia';
 import type { PrintRecord } from '../../picking-types';
@@ -30,23 +31,46 @@ describe('vistaDelDia', () => {
 });
 
 describe('estadoDeHoy', () => {
-  const hoy = '2026-12-31';
+  const AYER = '2026-12-31';
+  const HOY = '2027-01-01';
+  const TODAS = ['impresiones', 'eventos', 'pallets', 'nombres'] as const;
+  const con = (dia: string, ok: Partial<Record<LecturaDeHoy, boolean>>) =>
+    Object.entries(ok).reduce((l, [c, x]) => anotarLectura(l, c as LecturaDeHoy, dia, x), {} as LecturasDeHoy);
+  const llegaronDe = (dia: string) => con(dia, { impresiones: true, eventos: true, pallets: true, nombres: true });
+
   it('sin respuesta todavía está cargando, no en cero', () => {
-    expect(estadoDeHoy(null, hoy, 0)).toBe('cargando');
+    expect(estadoDeHoy({}, TODAS, HOY)).toBe('cargando');
+    expect(estadoDeHoy(con(HOY, { impresiones: true }), TODAS, HOY)).toBe('cargando');
   });
-  it('solo un 0 de la base es «Sin impresiones hoy»', () => {
-    expect(estadoDeHoy({ dia: hoy, total: 0 }, hoy, 0)).toBe('listo');
+  it('con todo leído, un día vacío sí es «Sin actividad»', () => {
+    expect(estadoDeHoy(llegaronDe(HOY), TODAS, HOY)).toBe('listo');
   });
-  it('si la base no contesta, o dice que hay y no llegó ninguna, es un error', () => {
-    expect(estadoDeHoy({ dia: hoy, total: null }, hoy, 0)).toBe('error');
-    expect(estadoDeHoy({ dia: hoy, total: 12 }, hoy, 0)).toBe('error');
+  it('si falla una, es un error y no un cero', () => {
+    for (const mala of TODAS) {
+      expect(estadoDeHoy(con(HOY, { impresiones: true, eventos: true, pallets: true, nombres: true, [mala]: false }), TODAS, HOY)).toBe('error');
+    }
   });
-  it('con filas a la vista se muestran', () => {
-    expect(estadoDeHoy(null, hoy, 3)).toBe('listo');
-    expect(estadoDeHoy({ dia: hoy, total: null }, hoy, 3)).toBe('listo');
+  it('cada pantalla mira solo las lecturas que usa: el Historial no muestra altas ni bajas', () => {
+    const l = con(HOY, { impresiones: true, eventos: false, pallets: true, nombres: true });
+    expect(estadoDeHoy(l, ['impresiones', 'pallets', 'nombres'], HOY)).toBe('listo');
   });
-  it('la respuesta de ayer no vale para hoy', () => {
-    expect(estadoDeHoy({ dia: '2026-12-30', total: 0 }, hoy, 0)).toBe('cargando');
+  it('a medianoche lo de ayer no pasa por lo de hoy, aunque la recarga falle', () => {
+    const l = llegaronDe(AYER);
+    expect(estadoDeHoy(l, TODAS, HOY)).toBe('cargando');
+    expect(estadoDeHoy(anotarLectura(l, 'impresiones', HOY, false), TODAS, HOY)).toBe('error');
+  });
+  it('una relectura que falla deja lo último bueno del mismo día', () => {
+    const l = llegaronDe(HOY);
+    expect(anotarLectura(l, 'pallets', HOY, false)).toBe(l);
+  });
+  it('una respuesta tardía de ayer no pisa la de hoy', () => {
+    const l = llegaronDe(HOY);
+    expect(anotarLectura(l, 'pallets', AYER, true)).toBe(l);
+  });
+  it('al reintentar vuelve a cargar y después llega', () => {
+    const l = reintentando(con(HOY, { impresiones: true, eventos: false, pallets: true, nombres: true }));
+    expect(estadoDeHoy(l, TODAS, HOY)).toBe('cargando');
+    expect(estadoDeHoy(anotarLectura(l, 'eventos', HOY, true), TODAS, HOY)).toBe('listo');
   });
 });
 

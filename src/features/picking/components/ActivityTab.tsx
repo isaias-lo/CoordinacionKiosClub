@@ -11,6 +11,7 @@ import {
 } from '../activity-filters';
 import { fmtHoraChile } from '@/lib/fechaChile';
 import { shiftDate, type ActivityData } from '../seguimiento/cargarDia';
+import { DIA_VACIO, estadoDeHoy, type LecturaDeHoy, type LecturasDeHoy } from '../seguimiento/diaMirado';
 import { useDiaMirado } from '../seguimiento/useDiaMirado';
 import { AvisoDelDia } from '../seguimiento/AvisoDelDia';
 import { VistaActividad } from '../seguimiento/VistaActividad';
@@ -420,22 +421,30 @@ function StoreBadge({ cod, onClick }: { cod: string; onClick?: (cod: string) => 
 // Además maneja el estado de los filtros (cuenta / tipo / tienda).
 
 const SIN_SUPERVISORES: Record<string, SupervisorPresence> = {};
+/** Las lecturas de hoy de las que sale Actividad: todas. */
+const LECTURAS: readonly LecturaDeHoy[] = ['impresiones', 'eventos', 'pallets', 'nombres'];
 
 interface ActivityTabProps {
   /** Datos en vivo de hoy (los que ya carga PickingScreen). */
   live:  ActivityData & { supervisors: Record<string, SupervisorPresence> };
-  /** Fecha de hoy (YYYY-MM-DD, espacio UTC como el resto de Picking). */
+  /** De qué día es cada lectura de `live` y si llegó: ver `diaMirado.ts`. */
+  lecturas: LecturasDeHoy;
+  /** Vuelve a pedir lo de hoy que falló. */
+  onReintentar: () => void;
+  /** El día de Chile de hoy (YYYY-MM-DD). */
   today: string;
   /** Escritorio: la tabla del rediseño (VistaActividad). Teléfono: las tarjetas por supervisor. */
   escritorio?: boolean;
   nombreTienda?: (cod: string) => string;
 }
 
-export function ActivityTab({ live, today, escritorio = false, nombreTienda = c => c }: ActivityTabProps) {
+export function ActivityTab({ live, lecturas, onReintentar, today, escritorio = false, nombreTienda = c => c }: ActivityTabProps) {
   const [selectedDate, setSelectedDate] = useState(today);
   const isToday = selectedDate === today;
   const histo = useDiaMirado(selectedDate, !isToday);
-  const estado = isToday ? 'listo' : histo.estado;
+  const estado = isToday ? estadoDeHoy(lecturas, LECTURAS, today) : histo.estado;
+  const listo = estado === 'listo';
+  const reintentar = isToday ? onReintentar : histo.reintentar;
 
   // Filtros
   const [userFilters,  setUserFilters]  = useState<Set<string>>(() => new Set());
@@ -452,10 +461,13 @@ export function ActivityTab({ live, today, escritorio = false, nombreTienda = c 
 
   // Un solo objeto con los datos del día que se mira, para que los cálculos de abajo no se rehagan
   // en cada render (antes cada lista salía de un condicional suelto).
-  const datosVista = useMemo(() => isToday
+  const datosVista = useMemo(() => isToday && !listo
+    // Hasta que llega lo de hoy no se muestra nada: pasada la medianoche, estas filas pueden ser las de ayer.
+    ? { ...DIA_VACIO, supervisors: live.supervisors }
+    : isToday
     ? { printRecords: live.printRecords, nameChanges: live.nameChanges, palletSlots: live.palletSlots, eventos: live.eventos, supervisors: live.supervisors }
     : { ...histo.datos, supervisors: SIN_SUPERVISORES },
-  [isToday, live.printRecords, live.nameChanges, live.palletSlots, live.eventos, live.supervisors, histo.datos]);
+  [isToday, listo, live.printRecords, live.nameChanges, live.palletSlots, live.eventos, live.supervisors, histo.datos]);
   const { printRecords, nameChanges, palletSlots, eventos, supervisors } = datosVista;
 
   const resumen = useMemo(() => ({
@@ -493,7 +505,7 @@ export function ActivityTab({ live, today, escritorio = false, nombreTienda = c 
   }, [printRecords, eventos]);
 
   /** Sin datos todavía no hay un cero que mostrar. */
-  const cifra = (n: number) => (estado === 'listo' ? n : '—');
+  const cifra = (n: number) => (listo ? n : '—');
 
   const ayer = useMemo(() => shiftDate(today, -1), [today]);
 
@@ -514,7 +526,7 @@ export function ActivityTab({ live, today, escritorio = false, nombreTienda = c 
   if (escritorio) {
     return (
       <VistaActividad datos={datosVista}
-        dia={selectedDate} hoy={today} onDia={setSelectedDate} estado={estado} onReintentar={histo.reintentar} nombreTienda={nombreTienda} />
+        dia={selectedDate} hoy={today} onDia={setSelectedDate} estado={estado} onReintentar={reintentar} nombreTienda={nombreTienda} />
     );
   }
 
@@ -594,7 +606,7 @@ export function ActivityTab({ live, today, escritorio = false, nombreTienda = c 
       {/* ── Listado ── */}
       <div className="flex-1 overflow-y-auto min-h-0">
         {estado !== 'listo' ? (
-          <div className="p-4"><AvisoDelDia estado={estado} onReintentar={histo.reintentar} cargando="Cargando actividad…" /></div>
+          <div className="p-4"><AvisoDelDia estado={estado} onReintentar={reintentar} cargando="Cargando actividad…" /></div>
         ) : (
           <SupervisorActivityPanel
             printRecords={printRecords}

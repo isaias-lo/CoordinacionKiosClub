@@ -35,20 +35,40 @@ export function vistaDelDia(respuesta: RespuestaDelDia | null, dia: string): { e
   return { estado: 'listo', datos: respuesta.datos };
 }
 
-/** Cuántas impresiones dijo la base que hay hoy (`null` = no contestó). */
-export interface RespuestaDeHoy { dia: string; total: number | null }
+// ── HOY ───────────────────────────────────────────────────────────────────────────────────────
+//
+// Las filas de hoy las carga PickingScreen en cuatro lecturas y llegan vacías mientras tanto: un arreglo vacío no
+// dice si no hubo nada, si todavía no contesta la base o si falló. Por eso cada lectura anota de qué DÍA es y si
+// llegó (31/12/2026). Con el día, pasada la medianoche las filas de ayer tampoco se muestran como de hoy.
 
-/**
- * El estado de HOY. Las filas de hoy las carga PickingScreen y llegan vacías mientras tanto: un
- * arreglo vacío no dice si no hay impresiones o si todavía no contestan. Por eso se le pregunta a la
- * base cuántas hay, y solo un 0 suyo es «Sin impresiones hoy» (31/12/2026: el Historial decía
- * «0» y «Sin impresiones hoy» mientras cargaba).
- */
-export function estadoDeHoy(respuesta: RespuestaDeHoy | null, hoy: string, filas: number): EstadoDia {
-  if (filas > 0) return 'listo';
-  if (!respuesta || respuesta.dia !== hoy) return 'cargando';
-  // Dice que hay y no llegó ninguna: la carga de las filas falló.
-  return respuesta.total === 0 ? 'listo' : 'error';
+export type LecturaDeHoy = 'impresiones' | 'eventos' | 'pallets' | 'nombres';
+export type LecturasDeHoy = Readonly<Partial<Record<LecturaDeHoy, { dia: string; ok: boolean }>>>;
+
+export function llego(l: LecturasDeHoy, cual: LecturaDeHoy, dia: string): boolean {
+  return l[cual]?.dia === dia && l[cual].ok;
+}
+
+export function fallo(l: LecturasDeHoy, cual: LecturaDeHoy, dia: string): boolean {
+  return l[cual]?.dia === dia && !l[cual].ok;
+}
+
+/** Anota cómo terminó una lectura. Si ese día ya había llegado, una relectura que falla no lo borra: sigue lo último
+ *  bueno. Devuelve el MISMO objeto si no cambia nada, para no redibujar en cada vuelta. */
+export function anotarLectura(l: LecturasDeHoy, cual: LecturaDeHoy, dia: string, ok: boolean): LecturasDeHoy {
+  const antes = l[cual];
+  if (antes && (antes.dia > dia || (antes.dia === dia && (antes.ok || !ok)))) return l;
+  return { ...l, [cual]: { dia, ok } };
+}
+
+/** Al reintentar, lo que falló vuelve a estar cargando. */
+export function reintentando(l: LecturasDeHoy): LecturasDeHoy {
+  return Object.fromEntries(Object.entries(l).filter(([, x]) => x.ok));
+}
+
+/** El estado de HOY con las lecturas que usa una pantalla. Igual que en un día anterior, si falla UNA falla el día. */
+export function estadoDeHoy(l: LecturasDeHoy, cuales: readonly LecturaDeHoy[], hoy: string): EstadoDia {
+  if (cuales.some(c => fallo(l, c, hoy))) return 'error';
+  return cuales.every(c => llego(l, c, hoy)) ? 'listo' : 'cargando';
 }
 
 interface Respuesta { data: unknown[] | null; error: { message?: string } | null }

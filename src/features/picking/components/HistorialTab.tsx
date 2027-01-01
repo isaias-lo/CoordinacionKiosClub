@@ -7,8 +7,7 @@ import { TipoBadge } from './TipoBadge';
 import { fmtHoraChile } from '@/lib/fechaChile';
 import { escapeHtml } from '@/lib/escapeHtml';
 import { todayISO } from '../picking-utils';
-import { contarImpresiones } from '../seguimiento/cargarDia';
-import { estadoDeHoy, type RespuestaDeHoy } from '../seguimiento/diaMirado';
+import { DIA_VACIO, estadoDeHoy, type LecturaDeHoy, type LecturasDeHoy } from '../seguimiento/diaMirado';
 import { useDiaMirado } from '../seguimiento/useDiaMirado';
 import { AvisoDelDia } from '../seguimiento/AvisoDelDia';
 import { resumenHistorial, slotsPorClave, textoConteo, textoTipos, unidadesImpresas } from '../seguimiento/historial';
@@ -38,13 +37,18 @@ function CatPills({ cats }: { cats: string[] }) {
 }
 
 
+/** Las lecturas de hoy de las que sale el Historial. */
+const LECTURAS: readonly LecturaDeHoy[] = ['impresiones', 'pallets', 'nombres'];
+
 interface Props {
   allGroups:   PickerGroup[];
   nameChanges: PickerNameChange[];
   records:     PrintRecord[];
   palletSlots: PalletSlot[];
-  /** Vuelve a pedir las impresiones de hoy. Se espera a que termine antes de decir «Actualizado». */
-  onRefresh:   () => void | Promise<void>;
+  /** De qué día es cada lectura de hoy y si llegó: ver `diaMirado.ts`. */
+  lecturas:    LecturasDeHoy;
+  /** Vuelve a pedir las impresiones de hoy y lo que haya fallado. `false` = algo no llegó. */
+  onRefresh:   () => Promise<boolean>;
   /** Escritorio: el rediseño (VistaHistorial), con días anteriores. Teléfono: la vista de hoy. */
   escritorio?: boolean;
   nombreTienda?: (cod: string) => string;
@@ -52,7 +56,7 @@ interface Props {
 }
 
 export function HistorialTab({
-  allGroups, nameChanges: nameChangesHoy, records: recordsHoy, palletSlots: palletSlotsHoy, onRefresh,
+  allGroups, nameChanges: nameChangesHoy, records: recordsHoy, palletSlots: palletSlotsHoy, lecturas, onRefresh,
   escritorio = false, nombreTienda = c => c, onAbrir,
 }: Props) {
   // Día que se mira. Hoy usa los datos en vivo; otro día se lee de la base (solo en escritorio).
@@ -62,38 +66,39 @@ export function HistorialTab({
   const dia = escritorio ? diaElegido : hoy;
   const esHoy = dia === hoy;
   const otroDia = useDiaMirado(dia, !esHoy);
+  const estado = esHoy ? estadoDeHoy(lecturas, LECTURAS, hoy) : otroDia.estado;
+  const listo = estado === 'listo';
   const { records, nameChanges, palletSlots } = useMemo(() => esHoy
-    ? { records: recordsHoy, nameChanges: nameChangesHoy, palletSlots: palletSlotsHoy }
+    // Hasta que llega lo de hoy no se muestra nada: pasada la medianoche, estas filas pueden ser las de ayer.
+    ? listo ? { records: recordsHoy, nameChanges: nameChangesHoy, palletSlots: palletSlotsHoy }
+            : { records: DIA_VACIO.printRecords, nameChanges: DIA_VACIO.nameChanges, palletSlots: DIA_VACIO.palletSlots }
     : { records: otroDia.datos.printRecords, nameChanges: otroDia.datos.nameChanges, palletSlots: otroDia.datos.palletSlots },
-  [esHoy, recordsHoy, nameChangesHoy, palletSlotsHoy, otroDia.datos]);
+  [esHoy, listo, recordsHoy, nameChangesHoy, palletSlotsHoy, otroDia.datos]);
 
   const [loading,  setLoading]  = useState(false);
   const [loadedAt, setLoadedAt] = useState<Date | null>(null);
-  const [respuestaHoy, setRespuestaHoy] = useState<RespuestaDeHoy | null>(null);
+  const [noLlego, setNoLlego] = useState(false);
   const pedidoRef = useRef(0);
 
   // La hora de «Actualizado» se pone cuando la base contestó, no al apretar el botón: antes salía
-  // al instante, aunque las filas no llegaran nunca (31/12/2026). `onRefresh` no avisa si falló;
-  // por eso se cuenta aparte, sin bajar filas.
+  // al instante, aunque las filas no llegaran nunca (31/12/2026).
   const load = useCallback(async () => {
     const pedido = ++pedidoRef.current;
     setLoading(true);
-    const [, total] = await Promise.all([onRefresh(), contarImpresiones(hoy)]);
+    const ok = await onRefresh();
     if (pedido !== pedidoRef.current) return;
-    setRespuestaHoy({ dia: hoy, total });
-    if (total !== null) setLoadedAt(new Date());
+    setNoLlego(!ok);
+    if (ok) setLoadedAt(new Date());
     setLoading(false);
-  }, [onRefresh, hoy]);
+  }, [onRefresh]);
   useEffect(() => {
     if (!esHoy) return;
     void load();
     // Al salir, lo que quede en camino ya no cuenta.
     return () => { pedidoRef.current += 1; };
-  }, [esHoy, load]);
-  const noSeActualizo = !loading && respuestaHoy?.total === null;
+  }, [esHoy, hoy, load]);
+  const noSeActualizo = !loading && noLlego;
 
-  const estado = !esHoy ? otroDia.estado : loading && recordsHoy.length === 0 ? 'cargando' : estadoDeHoy(respuestaHoy, hoy, recordsHoy.length);
-  const listo = estado === 'listo';
   const reintentar = esHoy ? () => void load() : otroDia.reintentar;
 
   // Categorías por state_key desde los grupos de Odoo
@@ -193,7 +198,7 @@ footer{margin-top:10px;font-size:10px;color:#999;text-align:right}
         <div className="flex items-center justify-between flex-wrap gap-3">
           <div>
             <div className="text-[15px] font-semibold" style={{ color: '#1E293B' }}>Historial del día</div>
-            {loadedAt && (
+            {loadedAt && listo && (
               <div className="text-[12px] mt-0.5" style={{ color: '#94A3B8' }}>
                 Actualizado: {loadedAt.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })}
               </div>
