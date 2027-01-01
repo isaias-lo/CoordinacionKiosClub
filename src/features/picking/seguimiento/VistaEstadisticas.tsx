@@ -117,7 +117,8 @@ interface Props {
   clase: ClasePeriodo;
   /** Cambia el período y vuelve a pedir los datos a Odoo. */
   onPeriodo: (desde: string, hasta: string, clase: ClasePeriodo) => void;
-  onActualizar: () => void;
+  /** `enBono`: se tocó en el bono o en «Revisión», donde un mes que ya terminó se completa. Ver `periodoParaActualizar`. */
+  onActualizar: (enBono: boolean) => void;
   cargando: boolean;
   hayDatos: boolean;
   /** Cuándo se cargó lo que se ve (ISO). Va arriba, en ámbar si está atrasado: ver `cargaDeEstadisticas.ts`. */
@@ -210,7 +211,6 @@ export function VistaEstadisticas({
   useEffect(() => { setMontado(true); }, []);
   const ahora = useHoy();
   const actualizado = estadoDeActualizado(actualizadoEn, ahora, desde, hasta);
-  const periodoViejo = avisoDePeriodoViejo({ clase, desde, hasta }, actualizadoEn, ahora);
   const falla = error ? errorEnPalabras(error) : null;
   /** El tope de «Elegir»: un día que todavía no pasa no tiene nada que medir. */
   const hoy = diaLocal(ahora);
@@ -281,6 +281,7 @@ export function VistaEstadisticas({
     onPeriodo(m.desde, m.hasta, m.desde === actual.desde && m.hasta === actual.hasta ? 'mes' : 'elegido');
   };
   const enRendimiento = pestana === 'rendimiento';
+  const periodoViejo = avisoDePeriodoViejo({ clase, desde, hasta }, actualizadoEn, ahora, !enRendimiento);
 
   // Con un chip puesto, las filas son las de ESA especialidad. Si el servidor todavía no las
   // manda —un cache viejo, por ejemplo—, se cae a «todas» en vez de mostrar una tabla vacía.
@@ -440,7 +441,7 @@ export function VistaEstadisticas({
       if (!win) return;
       win.document.write(htmlDelBono({
         tabla: tablaDelBono, mes: nombreDelMes(mes.desde), desde: mes.desde, hasta: mes.hasta, datosHasta: hasta,
-        generado: fechaHoraCorta(new Date().toISOString()), datosAl: fechaHoraCorta(actualizadoEn),
+        generado: fechaHoraCorta(new Date().toISOString()), cargadoEn: actualizadoEn,
       }));
       win.document.close();
       return;
@@ -515,7 +516,7 @@ export function VistaEstadisticas({
               {pestana === 'bono' ? 'Imprimir hoja de Etiquetado' : 'Imprimir lo que se ve'}
             </button>
           )}
-          <button type="button" className="pk-btn pri" onClick={() => { onActualizar(); datosBono.recargar(); }} disabled={cargando || sinConexion}
+          <button type="button" className="pk-btn pri" onClick={() => { onActualizar(!enRendimiento); datosBono.recargar(); }} disabled={cargando || sinConexion}
             title={sinConexion ? 'Las estadísticas salen de Odoo, que ahora no está disponible' : undefined}>
             {cargando ? 'Cargando…' : hayDatos ? 'Actualizar datos' : 'Cargar datos'}
           </button>

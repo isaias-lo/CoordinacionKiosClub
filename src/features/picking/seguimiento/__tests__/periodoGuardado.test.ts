@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { avisoDePeriodoViejo, botonEncendido, crearTurnos, periodoGuardado, periodoVigente, sigueVigente } from '../periodoGuardado';
+import {
+  avisoDePeriodoViejo, botonEncendido, copiaDelPeriodo, crearTurnos, periodoGuardado, periodoParaActualizar, periodoVigente, sigueVigente,
+} from '../periodoGuardado';
 import { cifra, rangoEnPalabras } from '../estadisticas';
 
 // El caso real: «Este mes» cargado el miércoles 30/12/2026 y la pantalla abierta de nuevo el 31.
@@ -34,6 +36,39 @@ describe('«Actualizar datos» vuelve a calcular las fechas', () => {
     const p = { clase: 'elegido', desde: '2026-11-01', hasta: '2026-11-30' } as const;
     expect(periodoVigente(p, EL_31)).toEqual(p);
     expect(sigueVigente(p, EL_31)).toBe(true);
+  });
+});
+
+describe('el día 1, «Actualizar datos» en el bono completa el mes que terminó (31/12/2026)', () => {
+  const EL_1 = new Date(2027, 0, 1, 9, 0);
+  const diciembre = { clase: 'mes', desde: '2026-12-01', hasta: '2026-12-31' } as const;
+  const completo = { clase: 'elegido', desde: '2026-12-01', hasta: '2026-12-31' };
+
+  it('pide diciembre entero, también si se había cargado el 30; en Rendimiento, «Este mes» es enero', () => {
+    expect(periodoParaActualizar(diciembre, EL_1, true)).toEqual(completo);
+    expect(periodoParaActualizar(periodoGuardado(guardado)!, EL_1, true)).toEqual(completo);
+    expect(periodoParaActualizar(diciembre, EL_1, false)).toEqual({ clase: 'mes', desde: '2027-01-01', hasta: '2027-01-01' });
+  });
+  it('con el mes en curso llega hasta hoy, y lo que no es un mes no cambia', () => {
+    expect(periodoParaActualizar(periodoGuardado(guardado)!, EL_31, true)).toEqual(diciembre);
+    expect(periodoParaActualizar({ clase: 'hoy', desde: '2026-12-31', hasta: '2026-12-31' }, EL_1, true).desde).toBe('2027-01-01');
+  });
+  it('el aviso promete lo mismo que va a pedir', () => {
+    const cargado = EL_31.toISOString();
+    expect(avisoDePeriodoViejo(diciembre, cargado, EL_1, true)).toEqual({
+      titulo: 'El mes que se ve se cargó antes de que terminara.',
+      detalle: 'Se cargó el 31/12. «Actualizar datos» lo trae entero: del 1 al 31 de diciembre de 2026.',
+    });
+    expect(avisoDePeriodoViejo(diciembre, cargado, EL_1)?.detalle).toContain('trae lo del 1 de enero');
+  });
+});
+
+describe('copiaDelPeriodo: con Odoo caído vuelve lo guardado de esas mismas fechas (31/12/2026)', () => {
+  it('solo si las fechas son las pedidas, y con el nombre con que se pidieron', () => {
+    const c = { ...guardado, periodo: 'mes' as const, filas: 3 };
+    expect(copiaDelPeriodo(c, { clase: 'elegido', desde: '2026-12-01', hasta: '2026-12-30' })).toEqual({ ...c, periodo: 'elegido' });
+    expect(copiaDelPeriodo(c, { clase: 'mes', desde: '2026-12-01', hasta: '2026-12-31' })).toBeNull();
+    expect(copiaDelPeriodo(null, { clase: 'mes', desde: '2026-12-01', hasta: '2026-12-31' })).toBeNull();
   });
 });
 

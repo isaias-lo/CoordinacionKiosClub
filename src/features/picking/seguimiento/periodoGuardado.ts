@@ -11,7 +11,8 @@
 // aviso de que es de otro día y ningún botón de período encendido.
 
 import { fechaChileDe } from '@/lib/fechaChile';
-import { periodoDe, rangoDe, rangoEnPalabras, type Periodo } from './estadisticas';
+import { mesDe } from './bonoComoLaHoja';
+import { diaLocal, periodoDe, rangoDe, rangoEnPalabras, type Periodo } from './estadisticas';
 
 /** `elegido` = fechas puestas a mano: no se mueven con los días. */
 export type ClasePeriodo = Exclude<Periodo, 'elegir'> | 'elegido';
@@ -42,6 +43,29 @@ export function periodoVigente(p: PeriodoPedido, ahora: Date): PeriodoPedido {
   return p.clase === 'elegido' ? p : { clase: p.clase, ...rangoDe(p.clase, ahora) };
 }
 
+/**
+ * Lo que pide «Actualizar datos». En el bono y en «Revisión», un «Este mes» que ya terminó sigue siendo ESE mes, ahora
+ * entero: el día 1 es cuando hay que completarlo, y pedir «Este mes» traía un solo día y pisaba lo guardado (31/12/2026).
+ */
+export function periodoParaActualizar(p: PeriodoPedido, ahora: Date, enBono: boolean): PeriodoPedido {
+  return enBono && mesTerminado(p, ahora) ? { clase: 'elegido', ...mesDe(p.hasta) } : periodoVigente(p, ahora);
+}
+
+/** Un «Este mes» de un mes que ya pasó. */
+function mesTerminado(p: PeriodoPedido, ahora: Date): boolean {
+  return p.clase === 'mes' && mesDe(p.hasta).hasta < diaLocal(ahora);
+}
+
+/**
+ * Lo guardado en el navegador, si es de las fechas que se pidieron: es lo que se vuelve a mostrar cuando Odoo falla y en
+ * pantalla no quedó nada (31/12/2026). `null` si es de otras fechas: irían bajo un botón que no es el suyo.
+ */
+export function copiaDelPeriodo<C extends { periodo?: ClasePeriodo; desde?: string; hasta?: string; cachedAt: string }>(
+  c: C | null, p: PeriodoPedido,
+): C | null {
+  return c && c.desde === p.desde && c.hasta === p.hasta ? { ...c, periodo: p.clase } : null;
+}
+
 /** Si las fechas siguen siendo las de ese período hoy. */
 export function sigueVigente(p: PeriodoPedido, ahora: Date): boolean {
   const v = periodoVigente(p, ahora);
@@ -54,13 +78,18 @@ export function botonEncendido(p: PeriodoPedido, ahora: Date): Periodo | null {
   return sigueVigente(p, ahora) ? p.clase : null;
 }
 
-/** El aviso de que lo que se ve es de un período que ya se movió. `null` si no. */
+/** El aviso de que lo que se ve es de un período que ya se movió. `null` si no. `enBono`: ver `periodoParaActualizar`. */
 export function avisoDePeriodoViejo(
-  p: PeriodoPedido, cargadoEn: string | null | undefined, ahora: Date,
+  p: PeriodoPedido, cargadoEn: string | null | undefined, ahora: Date, enBono = false,
 ): { titulo: string; detalle: string } | null {
   if (!cargadoEn || sigueVigente(p, ahora)) return null;
-  const v = periodoVigente(p, ahora);
+  const v = periodoParaActualizar(p, ahora, enBono);
   const dia = fechaChileDe(cargadoEn);
+  if (enBono && mesTerminado(p, ahora)) return {
+    titulo: 'El mes que se ve se cargó antes de que terminara.',
+    detalle: `Se cargó el ${dia.slice(8, 10)}/${dia.slice(5, 7)}. «Actualizar datos» lo trae entero: `
+      + `${enMedio(rangoEnPalabras(v.desde, v.hasta, ahora))}.`,
+  };
   return {
     titulo: `Lo que se ve no es «${NOMBRE_PERIODO[p.clase]}» de hoy.`,
     detalle: `Se cargó el ${dia.slice(8, 10)}/${dia.slice(5, 7)} y es ${enMedio(rangoEnPalabras(p.desde, p.hasta, ahora))}. `

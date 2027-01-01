@@ -21,8 +21,10 @@
 //   · Se lee en blanco y negro: los fondos se fuerzan al imprimir y la fila gris también tiene el texto en cursiva.
 
 import { escapeHtml } from '@/lib/escapeHtml';
+import { fechaChileDe } from '@/lib/fechaChile';
 import { partirPorEquipo, type FilaBono, type TablaBono } from './bonoComoLaHoja';
 import { miles } from './estadisticas';
+import { fechaHoraCorta } from './listaNoValidadas';
 
 export interface HojaDelBono {
   tabla: TablaBono;
@@ -37,8 +39,8 @@ export interface HojaDelBono {
   datosHasta: string;
   /** «30/12 18:40». */
   generado: string;
-  /** Cuándo se pidieron los datos a Odoo, como `generado`. Se puede imprimir hoy lo que se cargó ayer. */
-  datosAl: string;
+  /** Cuándo se pidieron los datos a Odoo (ISO). Se puede imprimir hoy lo que se cargó ayer. */
+  cargadoEn: string;
 }
 
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -54,9 +56,17 @@ export function periodoLargo(desde: string, hasta: string): string {
   return `Del ${d1} de ${MESES[m1 - 1]}${a1 !== a2 ? ` de ${a1}` : ''} al ${d2} de ${MESES[m2 - 1]} de ${a2}`;
 }
 
-/** El período del encabezado: con el mes sin terminar, hasta donde llegan los datos, y lo dice. */
-export function periodoImpreso(desde: string, hasta: string, datosHasta: string): string {
-  return datosHasta < hasta ? `${periodoLargo(desde, datosHasta)} (mes en curso)` : periodoLargo(desde, hasta);
+/**
+ * El período del encabezado. Con el mes sin terminar, hasta donde llegan los datos, y lo dice. Cargado el ÚLTIMO día
+ * también: a las 10:00 del 31 decía «Del 1 al 31» a secas y se leía como el mes cerrado (31/12/2026).
+ */
+export function periodoImpreso(desde: string, hasta: string, datosHasta: string, cargadoEn: string): string {
+  const dia = fechaChileDe(cargadoEn);
+  const notas = [
+    datosHasta < hasta ? 'mes en curso' : '',
+    dia && dia <= hasta ? `datos hasta el ${fechaHoraCorta(cargadoEn)}` : '',
+  ].filter(Boolean).join(', ');
+  return `${periodoLargo(desde, datosHasta < hasta ? datosHasta : hasta)}${notas ? ` (${notas})` : ''}`;
 }
 
 function bloque(titulo: string, xs: FilaBono[], conHoras: boolean): string {
@@ -85,7 +95,7 @@ export function htmlDelBono(h: HojaDelBono): string {
   const { equipo } = partirPorEquipo(t);
   const de = (a: FilaBono['areaImpresa']) => equipo.filter(f => f.areaImpresa === a);
   const conGris = equipo.some(f => f.deAuditoria);
-  const periodo = periodoImpreso(h.desde, h.hasta, h.datosHasta);
+  const periodo = periodoImpreso(h.desde, h.hasta, h.datosHasta, h.cargadoEn);
   return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Productividad de Picking · ${escapeHtml(h.mes)}</title>
 <style>
 @page{size:Letter landscape;margin:7mm 11mm}*{box-sizing:border-box;margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -105,7 +115,7 @@ table{width:100%;border-collapse:collapse;table-layout:fixed}td,th{border:.5pt s
 ${bloque('Seco', de('Seco'), true)}
 ${bloque('Chocolate', de('Chocolate'), false)}
 ${bloque('Congelados', de('Congelados'), false)}
-<div class="f"><div><b>Pedidos:</b> movimientos de tienda preparados. <b>SKU:</b> cada producto una vez por pedido. <b>Cumple h y Factor h:</b> horas contra la meta, solo en Seco. <b>Unidades:</b> cada pack cerrado cuenta como 1. <b>CPH:</b> unidades por hora de trabajo.${conGris ? ' En gris, equipo de Auditoría.' : ''} Ordenado de mayor a menor en unidades.${t.conEquipo ? '' : ' Nadie está marcado todavía como del equipo: salen todos.'}</div><div style="white-space:nowrap">Generado el ${escapeHtml(h.generado)}<br>Datos de Odoo al ${escapeHtml(h.datosAl)}</div></div>
+<div class="f"><div><b>Pedidos:</b> movimientos de tienda preparados. <b>SKU:</b> cada producto una vez por pedido. <b>Cumple h y Factor h:</b> horas contra la meta, solo en Seco. <b>Unidades:</b> cada pack cerrado cuenta como 1. <b>CPH:</b> unidades por hora de trabajo.${conGris ? ' En gris, equipo de Auditoría.' : ''} Ordenado de mayor a menor en unidades.${t.conEquipo ? '' : ' Nadie está marcado todavía como del equipo: salen todos.'}</div><div style="white-space:nowrap">Generado el ${escapeHtml(h.generado)}<br>Datos de Odoo al ${escapeHtml(fechaHoraCorta(h.cargadoEn))}</div></div>
 <button class="imprimir" onclick="window.print()">Imprimir</button>
 </body></html>`;
 }

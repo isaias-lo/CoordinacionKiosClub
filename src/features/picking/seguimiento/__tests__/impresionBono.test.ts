@@ -24,9 +24,10 @@ const ENTRADA = {
     congelados: [fila('Carla Soto', 3900, 14, 44, 1100), fila('Fabio Lara', 600, 3, 10, 200)],
   },
 };
-const hoja = (marcas = MARCAS, datosHasta = '2026-12-30') => htmlDelBono({
+// 30/12/2026 17:55 en Chile.
+const hoja = (marcas = MARCAS, datosHasta = '2026-12-30', cargadoEn = '2026-12-30T20:55:00.000Z') => htmlDelBono({
   tabla: tablaBono({ ...ENTRADA, marcas }), mes: 'diciembre 2026', desde: '2026-12-24', hasta: '2026-12-30', datosHasta,
-  generado: '30/12 18:40', datosAl: '30/12 17:55',
+  generado: '30/12 18:40', cargadoEn,
 });
 
 describe('htmlDelBono: una página carta horizontal (31/12/2026)', () => {
@@ -92,12 +93,22 @@ describe('htmlDelBono: una página carta horizontal (31/12/2026)', () => {
   });
 
   it('a mitad de mes dice hasta dónde llegan los datos, y cuándo se pidieron (31/12/2026)', () => {
-    expect(periodoImpreso('2026-12-01', '2026-12-31', '2026-12-15')).toBe('Del 1 al 15 de diciembre de 2026 (mes en curso)');
-    expect(periodoImpreso('2026-12-01', '2026-12-31', '2026-12-31')).toBe('Del 1 al 31 de diciembre de 2026');
-    expect(periodoImpreso('2027-01-01', '2027-01-31', '2027-01-01')).toBe('1 de enero de 2027 (mes en curso)');
-    expect(hoja(MARCAS, '2026-12-28')).toContain('Del 24 al 28 de diciembre de 2026 (mes en curso)');
+    expect(periodoImpreso('2026-12-01', '2026-12-31', '2026-12-15', '2026-12-15T13:00:00Z'))
+      .toBe('Del 1 al 15 de diciembre de 2026 (mes en curso, datos hasta el 15/12 10:00)');
+    expect(periodoImpreso('2027-01-01', '2027-01-31', '2027-01-01', '2027-01-01T13:00:00Z'))
+      .toBe('1 de enero de 2027 (mes en curso, datos hasta el 01/01 10:00)');
+    expect(hoja(MARCAS, '2026-12-28')).toContain('Del 24 al 28 de diciembre de 2026 (mes en curso, ');
     expect(hoja()).not.toContain('mes en curso');
     expect(hoja()).toContain('Generado el 30/12 18:40<br>Datos de Odoo al 30/12 17:55');
+  });
+
+  it('cargado el último día del mes no pasa por el mes cerrado; desde el día siguiente, sí (31/12/2026)', () => {
+    const el = (cargadoEn: string) => periodoImpreso('2026-12-01', '2026-12-31', '2026-12-31', cargadoEn);
+    expect(el('2026-12-31T13:00:00Z')).toBe('Del 1 al 31 de diciembre de 2026 (datos hasta el 31/12 10:00)');
+    // 23:30 del 31 en Chile: en UTC ya es enero.
+    expect(el('2027-01-01T02:30:00Z')).toBe('Del 1 al 31 de diciembre de 2026 (datos hasta el 31/12 23:30)');
+    expect(el('2027-01-01T12:00:00Z')).toBe('Del 1 al 31 de diciembre de 2026');
+    expect(hoja()).toContain('Del 24 al 30 de diciembre de 2026 (datos hasta el 30/12 17:55)');
   });
 
   it('el período en palabras', () => {
