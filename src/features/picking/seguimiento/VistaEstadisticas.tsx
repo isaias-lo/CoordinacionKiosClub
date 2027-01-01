@@ -26,7 +26,7 @@ import { PedidosDePersona } from './PedidosDePersona';
 import { VistaAuditoria } from './VistaAuditoria';
 import { textoDelPeriodo } from './desgloseDePedidos';
 import {
-  rangoDe, periodoDe, totales, unidadesPorOp, miles, textoMinutos, textoSegundos, textoRango, type Periodo,
+  rangoDe, totales, unidadesPorOp, miles, textoMinutos, textoSegundos, textoRango, rangoEnPalabras, cifra, type Periodo,
   diaLocal, mismoDia, skuPorHora, textoHoras, type Totales,
 } from './estadisticas';
 import { compararPeriodos, previoDelChip, resumen, textoDelta, type Direccion, type Tendencia } from './tendencia';
@@ -37,7 +37,8 @@ import type { RendimientoPicker } from './rendimiento';
 import { chipsDeAtribucion, ordenarConPuestos, parteAscendente, textoOperaciones, type Orden } from './puestosTabla';
 import { filasNoValidadas, textoNoches } from './listaNoValidadas';
 import type { TandaNoValidada } from './noValidadasATiempo';
-import { estadoDeActualizado, type AvisoDeCarga } from './cargaDeEstadisticas';
+import { errorEnPalabras, estadoDeActualizado, type AvisoDeCarga } from './cargaDeEstadisticas';
+import { avisoDePeriodoViejo, botonEncendido, type ClasePeriodo } from './periodoGuardado';
 import { calidadDeLosDatos } from './calidadDeLosDatos';
 import { htmlParaImprimir, type FilaImpresa } from './impresionEstadisticas';
 import { htmlDelBono } from './impresionBono';
@@ -111,8 +112,10 @@ interface Props {
   canonicalNames: Record<string, string>;
   desde: string;
   hasta: string;
+  /** Qué período son esas fechas: «Este mes» de ayer ya no es «Este mes». Ver `periodoGuardado.ts`. */
+  clase: ClasePeriodo;
   /** Cambia el período y vuelve a pedir los datos a Odoo. */
-  onPeriodo: (desde: string, hasta: string) => void;
+  onPeriodo: (desde: string, hasta: string, clase: ClasePeriodo) => void;
   onActualizar: () => void;
   cargando: boolean;
   hayDatos: boolean;
@@ -120,6 +123,7 @@ interface Props {
   actualizadoEn?: string | null;
   /** Lo que no llegó en la carga (nombres, lo anotado, unidades como la hoja, período anterior). */
   avisos?: readonly AvisoDeCarga[];
+  /** El texto crudo; en pantalla va en palabras, con este en chico. Ver `errorEnPalabras`. */
   error: string | null;
   /** Aviso cuando Odoo no está; null si está. */
   sinOdoo: { titulo: string; detalle: string } | null;
@@ -186,7 +190,7 @@ function useHoy(): Date {
 }
 
 export function VistaEstadisticas({
-  rows: rowsTodas, rowsPrevio, canonicalNames, desde, hasta, onPeriodo, onActualizar, cargando, hayDatos, actualizadoEn, avisos, error, sinOdoo,
+  rows: rowsTodas, rowsPrevio, canonicalNames, desde, hasta, clase, onPeriodo, onActualizar, cargando, hayDatos, actualizadoEn, avisos, error, sinOdoo,
   sinMedir, truncado, unidadesDudosas, fueraDeLista: fueraDeTodas, onAbrirConfig, porEspecialidad, porEspecialidadPrevio,
   fueraPorArea, rowsDeOdoo, sinResponsable = 0, bonoPorEspecialidad, bonoPorEspecialidadPrevio,
   impedimentoPrevio = null, registroOlas, pedirPedidos, noValidadas, telefono = false, usoDePacks = null,
@@ -204,10 +208,12 @@ export function VistaEstadisticas({
   const [montado, setMontado] = useState(false);
   useEffect(() => { setMontado(true); }, []);
   const ahora = useHoy();
-  const actualizado = estadoDeActualizado(actualizadoEn, ahora, hasta);
+  const actualizado = estadoDeActualizado(actualizadoEn, ahora, desde, hasta);
+  const periodoViejo = avisoDePeriodoViejo({ clase, desde, hasta }, actualizadoEn, ahora);
+  const falla = error ? errorEnPalabras(error) : null;
   /** El tope de «Elegir»: un día que todavía no pasa no tiene nada que medir. */
   const hoy = diaLocal(ahora);
-  const periodo = periodoDe(desde, hasta, ahora);
+  const periodo = botonEncendido({ clase, desde, hasta }, ahora);
   const [eligiendo, setEligiendo] = useState(false);
   const [d1, setD1] = useState(desde);
   const [d2, setD2] = useState(hasta);
@@ -260,7 +266,10 @@ export function VistaEstadisticas({
   const nRevisar = revision ? porRevisar(revision) : null;
   const horasAnteriores = useMemo(() => horasPorPersona(bonoPorEspecialidadPrevio), [bonoPorEspecialidadPrevio]);
   const anterior = useMemo(() => (bonoPorEspecialidadPrevio ? periodoAnterior(desde, hasta) : null), [bonoPorEspecialidadPrevio, desde, hasta]);
-  const verMes = () => { const m = mesParaPedir(hasta, hoy); onPeriodo(m.desde, m.hasta); };
+  const verMes = () => {
+    const m = mesParaPedir(hasta, hoy), actual = rangoDe('mes', ahora);
+    onPeriodo(m.desde, m.hasta, m.desde === actual.desde && m.hasta === actual.hasta ? 'mes' : 'elegido');
+  };
   const enRendimiento = pestana === 'rendimiento';
 
   // Con un chip puesto, las filas son las de ESA especialidad. Si el servidor todavía no las
@@ -325,8 +334,9 @@ export function VistaEstadisticas({
   );
   const elegirPeriodo = (p: Exclude<Periodo, 'elegir'>) => {
     setEligiendo(false);
-    const r = rangoDe(p, ahora);
-    if (r.desde !== desde || r.hasta !== hasta) onPeriodo(r.desde, r.hasta);
+    // Siempre, también con las mismas fechas: si la carga anterior falló, tocar «Este mes» no hacía nada.
+    const r = rangoDe(p, new Date());
+    if (!hayDatos || p !== clase || r.desde !== desde || r.hasta !== hasta) onPeriodo(r.desde, r.hasta, p);
   };
   const sinConexion = !!sinOdoo;
 
@@ -480,13 +490,11 @@ export function VistaEstadisticas({
               {verAyuda ? 'Ocultar la ayuda' : telefono ? '¿Qué es cada número?' : '¿Qué es cada columna?'}
             </button>
           )}
-          {/* De cuándo son los números, al lado del botón que los trae: en ámbar si son de otro día y el
-              período seguía abierto al cargarlos. Ver `cargaDeEstadisticas.ts`. */}
-          {actualizado && (
-            <span className={`pk-actualizado${actualizado.viejo ? ' viejo' : ''}`} title={actualizado.ayuda}>
-              {actualizado.texto}
-            </span>
-          )}
+          {/* De qué fechas son los números y hasta cuándo, al lado del botón que los trae: en ámbar si son de otro día
+              y el período seguía abierto al cargarlos. Ver `cargaDeEstadisticas.ts`. */}
+          <span className={`pk-actualizado${actualizado?.viejo ? ' viejo' : ''}`} title={actualizado?.ayuda}>
+            {actualizado?.texto ?? rangoEnPalabras(desde, hasta, ahora)}
+          </span>
           <button type="button" className="pk-btn" onClick={imprimir} disabled={pestana === 'bono' ? !tablaDelBono : rows.length === 0}
             title={pestana === 'bono' ? 'Imprime el bono del mes, solo con el equipo: quien tiene «Sí» en Indefinido o en Termina mes'
               : 'Imprime la tabla que se está mirando, con la especialidad, el período y el orden puestos'}>
@@ -497,6 +505,30 @@ export function VistaEstadisticas({
             {cargando ? 'Cargando…' : hayDatos ? 'Actualizar datos' : 'Cargar datos'}
           </button>
         </div>
+        {/* Lo que vale para las tres pestañas va ARRIBA de ellas (31/12/2026). Estaba dentro de «Rendimiento»: en la del
+            bono y en «Revisión», una carga que falló se veía como datos que faltaban. */}
+        {sinOdoo && (
+          <div className="pk-alert warn" role="status"><span><b>{sinOdoo.titulo}</b> {sinOdoo.detalle}</span></div>
+        )}
+        {falla && (
+          <div className="pk-alert" role="alert"><span>
+            <b>{falla.titulo}</b> {falla.detalle}
+            {hayDatos && ' Lo que se ve es lo de la carga anterior.'}
+            <small className="pk-tecnico">{falla.tecnico}</small>
+          </span></div>
+        )}
+        {periodoViejo && !cargando && (
+          <div className="pk-alert warn" role="status"><span><b>{periodoViejo.titulo}</b> {periodoViejo.detalle}</span></div>
+        )}
+        {truncado && (
+          // El período alcanzó el tope de operaciones que Odoo devuelve, así que los números
+          // están CORTADOS. Sin este aviso se leerían como completos y serían bajos.
+          <div className="pk-alert warn" role="status"><span>
+            <b>El período es demasiado largo y los números están cortados.</b>{' '}
+            Odoo devuelve como máximo 8.000 operaciones por consulta y este período las alcanzó.
+            Mira un rango más corto —un mes entero son unas 3.300— para ver los totales completos.
+          </span></div>
+        )}
         {/* Las tres pestañas (30/12/2026). «Rendimiento» es la pantalla de siempre. */}
         <div className="pk-tabs pk-est-tabs" role="tablist" aria-label="Qué mirar">
           {([['rendimiento', 'Rendimiento'], ['bono', telefono ? 'Bono' : 'Como la hoja del bono'], ['revision', 'Revisión']] as const).map(([k, l]) => (
@@ -512,8 +544,8 @@ export function VistaEstadisticas({
             <span className="pk-field" style={{ width: 170 }}><input id="stats-desde" type="date" value={d1} max={d2 && d2 < hoy ? d2 : hoy} onChange={e => setD1(e.target.value)} /></span>
             <label className="pk-sub" htmlFor="stats-hasta">hasta</label>
             <span className="pk-field" style={{ width: 170 }}><input id="stats-hasta" type="date" value={d2} min={d1} max={hoy} onChange={e => setD2(e.target.value)} /></span>
-            <button type="button" className="pk-btn pri" disabled={!d1 || !d2 || d1 > d2 || d2 > hoy}
-              onClick={() => { setEligiendo(false); onPeriodo(d1, d2); }}>Ver estas fechas</button>
+            <button type="button" className="pk-btn pri" disabled={cargando || sinConexion || !d1 || !d2 || d1 > d2 || d2 > hoy}
+              onClick={() => { setEligiendo(false); onPeriodo(d1, d2, 'elegido'); }}>Ver estas fechas</button>
             <button type="button" className="pk-btn" onClick={() => setEligiendo(false)}>Cancelar</button>
           </div>
         )}
@@ -560,12 +592,12 @@ export function VistaEstadisticas({
         )}
         {enRendimiento && !verAuditoria && (
         <div className="pk-kpis seis">
-          <div className="pk-kpi"><span className="l">Operaciones</span><span className="v">{miles(t.ops)}</span></div>
+          <div className="pk-kpi"><span className="l">Operaciones</span><span className="v">{cifra(t.ops, hayDatos)}</span></div>
           {/* «SKU» a secas: suma los productos de cada movimiento, y un SKU que va a 30 tiendas cuenta 30 veces,
               así que «distintos» decía otra cosa. Una sola palabra en pantalla, papel y planilla: SKU (decisión
               del 24/12/2026). Desde el 30/12/2026, un producto partido en dos líneas cuenta 1. */}
-          <div className="pk-kpi"><span className="l">SKU</span><span className="v">{miles(t.sku)}</span></div>
-          <div className="pk-kpi"><span className="l">Unidades</span><span className="v">{miles(t.unidades)}</span>
+          <div className="pk-kpi"><span className="l">SKU</span><span className="v">{cifra(t.sku, hayDatos)}</span></div>
+          <div className="pk-kpi"><span className="l">Unidades</span><span className="v">{cifra(t.unidades, hayDatos)}</span>
             {t.unidadesHoja !== null && <span className="pk-plan">como la hoja {miles(t.unidadesHoja)}</span>}</div>
           <div className="pk-kpi"><span className="l">Horas de trabajo</span>
             <span className="v">{textoHoras(t.minutos)} <small>h</small></span></div>
@@ -604,15 +636,6 @@ export function VistaEstadisticas({
         </div>
       ) : verAuditoria ? <VistaAuditoria desde={desde} hasta={hasta} /> : (
       <div className="pk-content">
-        {truncado && (
-          // El período alcanzó el tope de operaciones que Odoo devuelve, así que los números
-          // están CORTADOS. Sin este aviso se leerían como completos y serían bajos.
-          <div className="pk-alert warn" role="status"><span>
-            <b>El período es demasiado largo y los números están cortados.</b>{' '}
-            Odoo devuelve como máximo 8.000 operaciones por consulta y este período las alcanzó.
-            Mirá un rango más corto —un mes entero son unas 3.300— para ver los totales completos.
-          </span></div>
-        )}
         {unidadesDudosas && (
           // Odoo dejó de devolver la cantidad agregada. Los ceros de «Unidades», «Prom./op.» y
           // la barra NO significan que no se movió nada: significan que el dato no llegó. Sin
@@ -646,9 +669,6 @@ export function VistaEstadisticas({
             porque no se sabe cuándo empezaron.
           </span></div>
         )}
-        {sinOdoo && (
-          <div className="pk-alert warn" role="status"><span><b>{sinOdoo.titulo}</b> {sinOdoo.detalle}</span></div>
-        )}
         {registroOlas === false && (
           // Sin la hoja, cada cuenta va a su dueño ACTUAL: es como estaba antes del #838, y es
           // justo lo que mandó noviembre entero de Pickers 1 a quien la recibió el 30/11. Los
@@ -664,12 +684,11 @@ export function VistaEstadisticas({
         {(avisos ?? []).map(a => (
           <div key={a.titulo} className="pk-alert warn" role="status"><span><b>{a.titulo}</b> {a.detalle}</span></div>
         ))}
-        {error && <div className="pk-alert" role="alert"><span><b>No se pudieron cargar:</b> {error}</span></div>}
 
         {!hayDatos && !cargando && !error ? (
           <div className="pk-vacio">
             <b>Sin datos cargados</b>
-            <span>{sinOdoo ? 'Cuando Odoo vuelva, se cargan desde acá.' : 'Toca «Cargar datos» para traer las estadísticas del período desde Odoo.'}</span>
+            <span>{sinOdoo ? 'Cuando Odoo vuelva, se cargan desde aquí.' : 'Toca «Cargar datos» para traer las estadísticas del período desde Odoo.'}</span>
           </div>
         ) : cargando && rows.length === 0 ? (
           <div className="pk-vacio"><span>Cargando desde Odoo…</span></div>

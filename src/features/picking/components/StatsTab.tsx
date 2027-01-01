@@ -6,6 +6,9 @@ import type { TandaNoValidada } from '../seguimiento/noValidadasATiempo';
 import { comparables, periodoAnterior, previoVigente } from '../seguimiento/tendencia';
 import { STATS_CACHE_KEY } from '../picking-types';
 import { rangoDe } from '../seguimiento/estadisticas';
+import {
+  crearTurnos, periodoGuardado, periodoVigente, type ClasePeriodo, type PeriodoPedido,
+} from '../seguimiento/periodoGuardado';
 import { isAllowedPicker, buildPickerKeyList } from '../picking-utils';
 import { avisoOdoo, motivoOdoo } from '../avisoOdoo';
 import { VistaEstadisticas } from '../seguimiento/VistaEstadisticas';
@@ -24,6 +27,14 @@ interface Props {
   onAbrirConfig?: () => void;
 }
 
+/** Lo guardado en este navegador. Sin espacio o sin permiso no es un error de la carga: los números ya están en pantalla. */
+function guardar(c: StatsCache | null) {
+  try {
+    if (c) localStorage.setItem(STATS_CACHE_KEY, JSON.stringify(c));
+    else localStorage.removeItem(STATS_CACHE_KEY);
+  } catch { /* vale hasta recargar */ }
+}
+
 /** Las filas que entran de cada área. */
 const soloDentro = <T,>(areas: Record<string, Reparto<T>>): Record<string, T[]> =>
   Object.fromEntries(Object.entries(areas).map(([area, r]) => [area, r.dentro]));
@@ -32,8 +43,11 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
                           onAbrirConfig }: Props) {
   const [cacheInicial] = useState<StatsCache | null>(() => {
     if (typeof window === 'undefined') return null;
-    try { return JSON.parse(localStorage.getItem(STATS_CACHE_KEY) ?? 'null') as StatsCache | null; }
-    catch { return null; }
+    try {
+      const c = JSON.parse(localStorage.getItem(STATS_CACHE_KEY) ?? 'null') as StatsCache | null;
+      // Sin fechas no se sabe de qué período son esos números: como si no hubiera nada.
+      return periodoGuardado(c) ? c : null;
+    } catch { return null; }
   });
   const [cache, setCache] = useState<StatsCache | null>(cacheInicial);
   /** Los pedidos del período, para el desglose por persona: se piden recién al abrirlo y se guardan
@@ -42,18 +56,27 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
   const [loading, setLoading] = useState(false);
   const [error,   setError]   = useState<string | null>(null);
 
-  // El período arranca en el de las filas guardadas, para que título y números digan lo mismo.
-  // Sin filas guardadas, «Este mes» calculado al abrir la pantalla. Era una constante del módulo,
-  // fijada al cargar la página: con la aplicación abierta de un mes a otro quedaba en el anterior.
-  const [mesActual] = useState(() => rangoDe('mes', new Date()));
-  const [dateFrom,     setDateFrom]     = useState(cacheInicial?.desde ?? mesActual.desde);
-  const [dateTo,       setDateTo]       = useState(cacheInicial?.hasta ?? mesActual.hasta);
+  // Lo que se PIDIÓ por última vez, para cuando no hay filas. Sin nada guardado, «Este mes» calculado al abrir la
+  // pantalla. Era una constante del módulo, fijada al cargar la página: con la aplicación abierta de un mes a otro
+  // quedaba en el anterior.
+  const [pedido, setPedido] = useState<PeriodoPedido>(
+    () => periodoGuardado(cacheInicial) ?? { clase: 'mes', ...rangoDe('mes', new Date()) });
+  // Lo que se VE: con filas, su período, para que las fechas y los números digan siempre lo mismo —también mientras
+  // «Actualizar datos» trae unas fechas nuevas, o si falla—. Ver `periodoGuardado.ts`.
+  const visto = useMemo(() => periodoGuardado(cache) ?? pedido, [cache, pedido]);
+  const dateFrom = visto.desde, dateTo = visto.hasta;
+  // Solo el último pedido escribe: cambiando de período rápido, la respuesta del primero llegaba tarde y quedaba bajo
+  // las fechas del segundo (31/12/2026).
+  const [turnos] = useState(crearTurnos);
 
-  const loadStats = useCallback(async (fromOverride?: string, toOverride?: string) => {
+  const loadStats = useCallback(async (p: PeriodoPedido) => {
     if (!hasOdoo) return;
+    const sigoSiendoElUltimo = turnos.tomar();
+    setPedido(p);
     setLoading(true); setError(null);
-    const from = fromOverride ?? dateFrom;
-    const to   = toOverride   ?? dateTo;
+    const from = p.desde, to = p.hasta;
+    // La hora en que se PREGUNTÓ: lo validado mientras Odoo respondía puede no venir, y «hasta hoy 18:00» lo prometería.
+    const pedidoEn = new Date().toISOString();
     try {
       // Los DOS períodos a la vez: el que se mira y el anterior (`periodoAnterior`: del mismo largo,
       // o los mismos días del mes anterior si es un mes), que es con el que se dice si cada persona
@@ -90,7 +113,8 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
       const dPrevio = resPrevio?.ok
         ? await resPrevio.json().catch(() => null) as { stats?: PickerStatRow[]; porEspecialidad?: Record<string, PickerStatRow[]> } | null
         : null;
-      const newCache: StatsCache = { cachedAt: new Date().toISOString(), rows: data.stats ?? [], desde: from, hasta: to,
+      if (!sigoSiendoElUltimo()) return;
+      const newCache: StatsCache = { cachedAt: pedidoEn, rows: data.stats ?? [], desde: from, hasta: to, periodo: p.clase,
         rowsPrevio: dPrevio?.stats ?? undefined, previoDesde: previo.desde, previoHasta: previo.hasta,
         sinMedir: data.sinMedir, sinResponsable: data.sinResponsable, truncado: data.truncado, unidadesDudosas: data.unidadesDudosas,
         porEspecialidad: data.porEspecialidad, porEspecialidadPrevio: dPrevio?.porEspecialidad ?? undefined,
@@ -102,13 +126,13 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
       setCache(newCache);
       // Números nuevos: el desglose guardado ya no es el de esta tabla.
       pedidosRef.current = null;
-      localStorage.setItem(STATS_CACHE_KEY, JSON.stringify(newCache));
+      guardar(newCache);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Error desconocido');
+      if (sigoSiendoElUltimo()) setError(e instanceof Error ? e.message : 'Error desconocido');
     } finally {
-      setLoading(false);
+      if (sigoSiendoElUltimo()) setLoading(false);
     }
-  }, [hasOdoo, dateFrom, dateTo]);
+  }, [hasOdoo, turnos]);
 
   // Pickers "conocidos" = built-in + custom agregados desde Config → así los pickers nuevos
   // (Pickers 19, Mario Patiño…) también aparecen en Estadísticas.
@@ -199,14 +223,21 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
       porEspecialidad={areasVistas} porEspecialidadPrevio={areasPrevio}
       bonoPorEspecialidad={cache?.porEspecialidad} bonoPorEspecialidadPrevio={porEspecialidadPrevio}
       rowsDeOdoo={cache?.rows} sinResponsable={cache?.sinResponsable ?? 0}
-      canonicalNames={canonicalNames} desde={dateFrom} hasta={dateTo}
-      onPeriodo={(desde, hasta) => {
+      canonicalNames={canonicalNames} desde={dateFrom} hasta={dateTo} clase={visto.clase}
+      onPeriodo={(desde: string, hasta: string, clase: ClasePeriodo) => {
+        // Las mismas fechas con otro nombre —el día 1, «Hoy» y «Este mes»—: los números ya están. «Ver estas fechas» sí
+        // las vuelve a pedir: es como se completa un mes que se cargó antes de que terminara.
+        if (cache && clase !== 'elegido' && desde === dateFrom && hasta === dateTo) {
+          const c = { ...cache, periodo: clase };
+          setCache(c); guardar(c); setPedido({ clase, desde, hasta });
+          return;
+        }
         // El período nuevo reemplaza al guardado: se borra el cache y se vuelve a pedir.
-        setDateFrom(desde); setDateTo(hasta);
-        setCache(null); localStorage.removeItem(STATS_CACHE_KEY);
-        void loadStats(desde, hasta);
+        setCache(null); guardar(null);
+        void loadStats({ clase, desde, hasta });
       }}
-      onActualizar={() => void loadStats()}
+      // «Este mes» guardado ayer llega hasta ayer: las fechas se calculan de nuevo con el día de hoy.
+      onActualizar={() => void loadStats(periodoVigente(visto, new Date()))}
       cargando={loading} hayDatos={!!cache} actualizadoEn={cache?.cachedAt ?? null} error={error}
       avisos={avisosDeLaCarga({ previo: cache?.llegoPrevio, nombres: cache?.llegaronNombres,
                                 anotado: cache?.llegoAnotado, conPacks: cache?.llegoConPacks, previoComparable })}

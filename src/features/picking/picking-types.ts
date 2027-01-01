@@ -1,6 +1,7 @@
 // Solo tipo: se borra al compilar, así que no arma un ciclo con `atribucion.ts` → `picking-utils.ts`.
 import type { Via } from './seguimiento/atribucion';
 import type { TandaNoValidada } from './seguimiento/noValidadasATiempo';
+import type { ClasePeriodo } from './seguimiento/periodoGuardado';
 
 export interface PickingOperation {
   id: number; name: string; origin: string; partner: string;
@@ -146,6 +147,9 @@ export interface PickerStatRow {
 // de «Hoy» bajo el título del mes (el período se reiniciaba y las filas no).
 export interface StatsCache {
   cachedAt: string; rows: PickerStatRow[]; desde?: string; hasta?: string;
+  /** Qué período se pidió (31/12/2026): «Actualizar datos» vuelve a calcular sus fechas. Ausente en los cache anteriores,
+   *  que se deducen. Ver `seguimiento/periodoGuardado.ts`. */
+  periodo?: ClasePeriodo;
   /** Las filas del período anterior (ver `periodoAnterior`). Son con las que se dice si
    *  cada persona subió o bajó. Van en el cache para que la tendencia sobreviva al recargar,
    *  igual que las filas del período que se está mirando. */

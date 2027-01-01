@@ -181,6 +181,27 @@ export function textoHoras(min: number): string {
   return min > 0 ? (min / 60).toLocaleString('es-CL', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : '—';
 }
 
+const MESES_LARGOS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+/**
+ * «Del 1 al 31 de diciembre», «31 de diciembre», «Del 28 de diciembre al 3 de enero»: el período que se está mirando, a la
+ * vista en Estadísticas. El año va solo si no es el de hoy. Fechas `YYYY-MM-DD`.
+ */
+export function rangoEnPalabras(desde: string, hasta: string, ahora: Date): string {
+  const [a1, m1, d1] = desde.split('-').map(Number), [a2, m2, d2] = hasta.split('-').map(Number);
+  if (!a1 || !a2) return '';
+  const anio = a2 === ahora.getFullYear() && a1 === a2 ? '' : ` de ${a2}`;
+  const fin = `${d2} de ${MESES_LARGOS[m2 - 1]}${anio}`;
+  if (desde === hasta) return fin;
+  if (a1 === a2 && m1 === m2) return `Del ${d1} al ${fin}`;
+  return `Del ${d1} de ${MESES_LARGOS[m1 - 1]}${a1 !== a2 ? ` de ${a1}` : ''} al ${fin}`;
+}
+
+/** Una cifra del período, o «—» mientras no haya datos: un cero se lee como «no se hizo nada» (31/12/2026). */
+export function cifra(n: number, hayDatos: boolean): string {
+  return hayDatos ? miles(n) : '—';
+}
+
 /** «Del 1 al 31 oct», «9 oct», «Del 28 sep al 3 oct». */
 export function textoRango(desde: string, hasta: string): string {
   const f = (s: string) => {

@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react';
 import type { PedidoDeEstadisticas } from '../picking-types';
 import { pedidosDe, resumenPedidos, seccionDelPedido, tandaDelPedido, textoComoSeSupo, textoSuma } from './desgloseDePedidos';
 import { NOMBRE_ESPECIALIDAD, type Especialidad } from './especialidad';
+import { errorEnPalabras, type ErrorEnPalabras } from './cargaDeEstadisticas';
 
 const TH: React.CSSProperties = {
   textAlign: 'left', padding: '8px 8px', fontSize: 11, fontWeight: 700, letterSpacing: '.06em',
@@ -20,7 +21,7 @@ const APOYO: React.CSSProperties = {
   background: '#FFFFFF', color: '#334155', border: '1px solid #94A3B8', marginLeft: 6, verticalAlign: 'middle',
 };
 
-interface Estado { cargando: boolean; error: string | null; pedidos: PedidoDeEstadisticas[] }
+interface Estado { cargando: boolean; error: ErrorEnPalabras | null; pedidos: PedidoDeEstadisticas[] }
 
 export function PedidosDePersona({ persona, apoyo, area = 'todas', periodo, pedir, onCerrar }: {
   persona: string;
@@ -41,7 +42,7 @@ export function PedidosDePersona({ persona, apoyo, area = 'todas', periodo, pedi
       .then(ps => { if (vivo) setEstado({ cargando: false, error: null, pedidos: pedidosDe(persona, ps, area) }); })
       .catch(e => {
         if (vivo) setEstado({ cargando: false, pedidos: [],
-          error: e instanceof Error ? e.message : 'No se pudo traer el detalle de los pedidos.' });
+          error: errorEnPalabras(e instanceof Error ? e.message : 'No se pudo traer el detalle de los pedidos.') });
       });
     return () => { vivo = false; };
   }, [persona, area, pedir]);
@@ -92,7 +93,8 @@ export function PedidosDePersona({ persona, apoyo, area = 'todas', periodo, pedi
           {estado.error && (
             <div role="alert" style={{ padding: '10px 12px', background: '#FEF2F2', border: '1px solid #FECACA',
                                       borderRadius: 9, fontSize: 13, color: '#991B1B' }}>
-              {estado.error}
+              <b>{estado.error.titulo}</b> {estado.error.detalle}
+              <small className="pk-tecnico">{estado.error.tecnico}</small>
             </div>
           )}
           {!estado.cargando && !estado.error && estado.pedidos.length === 0 && (
