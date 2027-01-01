@@ -12,8 +12,18 @@
 // mano— seguía saliendo todo el mes. Cada aviso, y en los avisos por día cada día, lleva una FIRMA con su número
 // («por-dueno|2026-12-22|23»); darlo por revisado guarda esa firma, y mientras sea la misma no aparece. Si el número
 // cambia —más movimientos al dueño ese día—, la firma es otra y el aviso vuelve solo. Lo que está bien no se marca.
+//
+// ── UN DÍA SIN COPIAR NO ES UN DÍA QUE CALZA (31/12/2026) ─────────────────────────────────────
+//
+// «Lo copiado es lo de Odoo · N de N días calzan» salía en verde mirando solo los días que están en «Control». Un día
+// que nadie copió no está ahí, así que no lo bajaba: con 3 días sin copiar la lista decía que todo estaba bien y el bono
+// del respaldo salía corto. Ahora se cuentan los días hábiles del período, desde el primero hasta ayer —hoy se copia al
+// final del turno—, y los que no tienen fila se dicen uno por uno. Con alguno, no hay verde.
+//
+// Y si el respaldo no se pudo leer, no se dice nada de él: sin las marcas salían TODOS «sin marcar».
 
 import type { DiaDeLaHoja, TablaBono } from './bonoComoLaHoja';
+import { claveDePersona } from './respaldoProductividad';
 import type { FilaDeControl } from './hojaDelBono';
 
 export type GrupoRevision = 'jefatura' | 'tu' | 'bien';
@@ -50,6 +60,8 @@ export interface EntradaRevision {
   hasta: string;
   hoy: string;
   tabla: TablaBono | null;
+  /** El respaldo se pudo leer. `false` = nada de lo que se diría de él es cierto, y no se dice. */
+  hojaLeida: boolean;
   /** El período que tiene la hoja; `null` si no se pudo leer. */
   periodoHoja: { desde: string; hasta: string } | null;
   diasSinUnidadesHoja: readonly string[];
@@ -67,6 +79,38 @@ const fecha = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 const mil = (n: number) => Math.round(n).toLocaleString('es-CL');
 const lista = (xs: readonly string[], max = 6) =>
   xs.length <= max ? xs.join(', ') : `${xs.slice(0, max).join(', ')} y ${xs.length - max} más`;
+
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+/** «3, 4 y 7 de diciembre», de fechas ISO del mismo mes; de varios meses, cada una con el suyo. */
+export function diasEnPalabras(fechas: readonly string[]): string {
+  const unir = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}`);
+  const dia = (f: string) => String(Number(f.slice(8, 10)));
+  const mes = (f: string) => MESES[Number(f.slice(5, 7)) - 1];
+  if (fechas.length === 0) return '';
+  const unMes = fechas.every(f => f.slice(0, 7) === fechas[0].slice(0, 7));
+  return unMes ? `${unir(fechas.map(dia))} de ${mes(fechas[0])}` : unir(fechas.map(f => `${dia(f)} de ${mes(f)}`));
+}
+
+/**
+ * Los días hábiles del período que no tienen fila en «Control»: nadie los copió al respaldo. De lunes a viernes, sin los
+ * feriados de «Días hábiles», desde el primer día del período hasta ayer. Un día especial cuenta: se trabaja.
+ */
+export function diasPorCopiar(e: Pick<EntradaRevision, 'desde' | 'hasta' | 'hoy' | 'control' | 'dias'>): string[] {
+  const copiados = new Set(e.control.map(c => c.fecha));
+  const feriados = new Set(e.dias.filter(d => d.feriado).map(d => d.fecha));
+  const out: string[] = [];
+  // Al mediodía UTC: sumar 24 h nunca se salta ni repite un día de calendario.
+  for (let t = Date.parse(`${e.desde}T12:00:00Z`); ; t += 86_400_000) {
+    const d = new Date(t);
+    if (Number.isNaN(t)) break;
+    const iso = d.toISOString().slice(0, 10);
+    if (iso > e.hasta || iso >= e.hoy) break;
+    const s = d.getUTCDay();
+    if (s !== 0 && s !== 6 && !feriados.has(iso) && !copiados.has(iso)) out.push(iso);
+  }
+  return out;
+}
 
 export function revisionDelPeriodo(e: EntradaRevision): Revision {
   const jefatura: ItemRevision[] = [];
@@ -92,10 +136,12 @@ export function revisionDelPeriodo(e: EntradaRevision): Revision {
   };
 
   // ── Para la jefatura ──
-  if (e.tabla && e.tabla.sinMarcar.length > 0) {
+  if (e.hojaLeida && e.tabla && e.tabla.sinMarcar.length > 0) {
     const n = e.tabla.sinMarcar.length;
     agregar(jefatura, {
-      id: 'marcas', firma: `marcas|${n}`,
+      // La firma es QUIÉNES, no cuántos (31/12/2026): al marcar a uno y aparecer otro el número era el mismo y el aviso
+      // seguía escondido con una persona nueva sin marcar. Ordenadas y por clave, para que no dependa de cómo vienen.
+      id: 'marcas', firma: `marcas|${[...new Set(e.tabla.sinMarcar.map(claveDePersona))].sort().join(',')}`,
       titulo: `${n} ${n === 1 ? 'persona' : 'personas'} sin «Indefinido» o «Termina mes»`,
       texto: 'Sin esas dos marcas no cumplen las condiciones del bono'
         + (e.tabla.sinTerminaMes ? ', y el mínimo de unidades da 0 porque sale de los de Seco que terminan el mes' : '')
@@ -124,6 +170,18 @@ export function revisionDelPeriodo(e: EntradaRevision): Revision {
   }
 
   // ── Para ti ──
+  // Los días sin copiar van primero: con uno que falta, lo demás de la lista mira un período incompleto.
+  const faltan = e.hojaLeida ? diasPorCopiar(e) : [];
+  const porCopiar = diasPendientes('sin-copiar', faltan, d => d, () => 0, d => fecha(d));
+  if (porCopiar.length > 0) {
+    tu.push({
+      id: 'sin-copiar', firma: '', dias: porCopiar,
+      titulo: `Faltan por copiar: ${diasEnPalabras(porCopiar.map(d => d.fecha))}`,
+      texto: `${porCopiar.length === 1 ? 'Es un día hábil que no está' : `Son ${porCopiar.length} días hábiles que no están`} en «Control» del respaldo: `
+        + 'el bono de la hoja sale sin ese trabajo.',
+      donde: 'Planilla › ese día › Registrar en olas › «Copiar el día al respaldo».',
+    });
+  }
   // Los avisos por día: cada día se da por revisado por separado, con su número en la firma.
   const sinHoja = diasPendientes('sin-unidades-hoja', e.diasSinUnidadesHoja, d => d, () => 0, d => fecha(d));
   if (sinHoja.length > 0) {
@@ -155,7 +213,7 @@ export function revisionDelPeriodo(e: EntradaRevision): Revision {
       donde: 'Lo anotado en Picking o en la Planilla dice quién hizo cada pedido.',
     });
   }
-  const especiales = e.dias.filter(d => d.especial && d.fecha >= e.desde && d.fecha <= e.hasta && d.fecha <= e.hoy && !d.salida);
+  const especiales = !e.hojaLeida ? [] : e.dias.filter(d => d.especial && d.fecha >= e.desde && d.fecha <= e.hasta && d.fecha <= e.hoy && !d.salida);
   for (const d of especiales) {
     const [dia] = diasPendientes('especial', [d], x => x.fecha, () => 'sin-salida', x => fecha(x.fecha));
     if (!dia) continue;
@@ -176,22 +234,26 @@ export function revisionDelPeriodo(e: EntradaRevision): Revision {
       id: 'descuadre', firma: '', dias: descuadrePendiente,
       titulo: `${descuadrePendiente.length} ${descuadrePendiente.length === 1 ? 'día' : 'días'} donde lo copiado no calza con Odoo`,
       texto: lista(descuadrePendiente.map(d => d.texto)) + '.',
-      donde: 'Volver a copiar el día desde la Planilla; el cierre de la noche copia hoy y los dos días anteriores.',
+      // Decía que «el cierre de la noche» lo volvía a copiar. El cierre es a mano: nada lo corrige solo (31/12/2026).
+      donde: 'Se corrige volviendo a copiar el día desde Planilla: ese día › Registrar en olas › «Copiar el día al respaldo».',
     });
   }
 
   // ── Bien ──
   const conDatos = e.control.filter(c => c.movOdoo !== null && c.enRespaldo !== null);
-  if (conDatos.length > 0 && descuadre.length === 0) {
+  // Con un día sin copiar no hay verde, aunque se haya dado por revisado: sigue faltando.
+  if (conDatos.length > 0 && descuadre.length === 0 && faltan.length === 0) {
     bien.push({ id: 'copiado', firma: '', titulo: 'Lo copiado es lo de Odoo',
-      texto: `${conDatos.length} de ${conDatos.length} días calzan movimiento por movimiento.`, donde: '«Control» del respaldo.' });
+      texto: conDatos.length === 1 ? 'El día copiado calza movimiento por movimiento, y no falta ningún día hábil hasta ayer.'
+        : `Los ${conDatos.length} días copiados calzan movimiento por movimiento, y no falta ningún día hábil hasta ayer.`,
+      donde: '«Control» del respaldo.' });
   }
   if (e.noValidadas === 0) {
     bien.push({ id: 'no-validadas', firma: '', titulo: 'Ninguna tanda abierta más de 7 h',
       texto: '«No validadas a tiempo» está vacía en el período.' });
   }
   const anio = e.desde.slice(0, 4);
-  if (e.dias.some(d => d.feriado && d.fecha.startsWith(anio))) {
+  if (e.hojaLeida && e.dias.some(d => d.feriado && d.fecha.startsWith(anio))) {
     bien.push({ id: 'feriados', firma: '', titulo: `Feriados de ${anio} cargados`,
       texto: `${e.dias.filter(d => d.feriado && d.fecha.startsWith(anio)).length} en «Días hábiles», con los días especiales.`,
       donde: '«Días hábiles» del respaldo.' });

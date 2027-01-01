@@ -251,7 +251,7 @@ export function VistaEstadisticas({
   const marcarRevisados = useCallback((firmas: string[]) => guardarRevisados(conRevisadas(revisados, firmas)),
     [revisados, guardarRevisados]);
   const revision = useMemo(() => (!esMes || datosBono.estadoHoja === 'cargando' ? null : revisionDelPeriodo({
-    desde: mes.desde, hasta: mes.hasta, hoy, tabla: tablaDelBono,
+    desde: mes.desde, hasta: mes.hasta, hoy, tabla: tablaDelBono, hojaLeida: datosBono.hoja !== null,
     periodoHoja: datosBono.hoja?.periodoHoja ?? null,
     diasSinUnidadesHoja: datosBono.hoja?.diasSinUnidadesHoja ?? [],
     control: datosBono.hoja?.control ?? [], dias: datosBono.hoja?.dias ?? DIAS_DE_LA_APP,
