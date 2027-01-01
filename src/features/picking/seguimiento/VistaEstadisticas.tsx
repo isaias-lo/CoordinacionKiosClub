@@ -888,7 +888,7 @@ const ESTILO_TENDENCIA: Record<Direccion, { signo: string; texto: string; color:
   baja:         { signo: '▼', texto: 'baja',  color: '#B91C1C' },
   igual:        { signo: '=', texto: 'igual', color: '#64748B' },
   nuevo:        { signo: '·', texto: 'nuevo', color: '#1E40AF' },
-  'sin-datos':  { signo: '—', texto: '',      color: '#94A3B8' },
+  'sin-datos':  { signo: '—', texto: '',      color: '#5B6472' },
 };
 
 /** Lo mismo que dice `Flecha`, en texto, para el papel: «▲ +14,9%», «· nuevo», «—». */
@@ -900,7 +900,7 @@ function textoTendencia(t: Tendencia | undefined): string {
 }
 
 function Flecha({ t }: { t: Tendencia | undefined }) {
-  if (!t) return <span style={{ color: '#CBD5E1' }}>—</span>;
+  if (!t) return <span style={{ color: '#5B6472' }}>—</span>;
 
   const e = ESTILO_TENDENCIA[t.direccion];
 

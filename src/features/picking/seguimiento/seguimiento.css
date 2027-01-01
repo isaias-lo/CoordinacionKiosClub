@@ -95,7 +95,10 @@
 .pk-esp button.auditoria i{background:#6D28D9}
 .pk-esp button.auditoria[aria-pressed="true"]{color:#6D28D9;background:rgba(109,40,217,.10)}
 .pk-esp .sep{width:1px;align-self:stretch;background:#CBD5E1;margin:0 4px}
-.pk-esp button .c{font-family:'IBM Plex Mono',monospace;font-size:11px;opacity:.75}
+/* Los grises que llevan información van en #5B6472 y sin opacidad (31/12/2026): #8A94A6, #94A3B8 y #CBD5E1 sobre blanco
+   quedan entre 1,5 y 3,1 de contraste, y el mínimo para leer es 4,5. */
+.pk-esp button .c{font-family:'IBM Plex Mono',monospace;font-size:11px;color:#5B6472}
+.pk-esp button[aria-pressed="true"] .c{color:inherit}
 
 /* La etiqueta de la fila: encendida la que se está mirando, apagadas las otras. */
 .pk-tag{font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:999px;margin-left:7px;
@@ -106,7 +109,7 @@
 .pk-tag.on.seco{background:#3B5BDB;color:#fff}
 .pk-tag.on.chocolates{background:#B45309;color:#fff}
 .pk-tag.on.congelados{background:#0E7490;color:#fff}
-.pk-tag.off{opacity:.45}
+.pk-tag.off.seco,.pk-tag.off.chocolates,.pk-tag.off.congelados{background:#EEF1F5;color:#5B6472}
 
 /* ── El número de la hoja del bono, debajo del de reloj ────────────────────────────────────── */
 /* Apilado y no en columna aparte: elegido por el coordinador el 18/11/2026 —«no roba tanto
@@ -159,8 +162,7 @@
 /* Los que quedan sin puesto: abajo, tenues, y separados por una línea que dice por qué. */
 .pk-tabla tr.pk-sep td{background:#F1F3F6;color:#6B7280;font-size:11px;letter-spacing:.06em;
   text-transform:uppercase;font-weight:600;padding:6px 12px}
-.pk-tabla tr.pk-sin-puesto td{color:#8A94A6}
-.pk-tabla tr.pk-sin-puesto td b{color:#6B7280}
+.pk-tabla tr.pk-sin-puesto td,.pk-tabla tr.pk-sin-puesto td b{color:#5B6472}
 .pk-vara{font-size:12px;color:#6B7280;margin:8px 12px 2px}
 
 /* ── No validadas a tiempo (mockup aprobado el 26/12/2026) ───────────────────────────────────── */
@@ -196,6 +198,13 @@
 .pk-main.pk-seguimiento.telefono{overflow-y:auto}
 .pk-main.pk-seguimiento.telefono .pk-head{padding:12px 14px}
 .pk-main.pk-seguimiento.telefono .pk-content{flex:none;overflow:visible;padding:12px 14px 24px}
+/* Lo que se toca con el dedo, de 44 px como mínimo (31/12/2026): períodos, áreas, pestañas, botones y nombres. */
+.pk-main.pk-seguimiento.telefono :is(.pk-seg button,.pk-esp button,.pk-tab,.pk-btn,.pk-rdia,.pk-nombre-pedidos,.pk-tabla td button){min-height:44px}
+.pk-main.pk-seguimiento.telefono .pk-tabla td button{align-items:center}
+.pk-main.pk-seguimiento.telefono :is(.pk-seg,.pk-esp) button{padding-left:13px;padding-right:13px}
+.pk-main.pk-seguimiento.telefono :is(.pk-rdet,.pk-bfuera)>summary{padding-top:12px;padding-bottom:12px}
+.pk-main.pk-seguimiento.telefono .pk-alert{flex-wrap:wrap}
+.pk-main.pk-seguimiento.telefono .pk-noimprime{text-align:left}
 .pk-tarjetas-orden{margin:0 2px}
 .pk-tarjetas{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
 .pk-tarjetas-sep{grid-column:1/-1;margin:8px 2px 0;font-size:12px;color:#6B7280}
@@ -242,7 +251,7 @@ button.pk-tarjeta:focus-visible{outline:2px solid #2B4BC8;outline-offset:2px}
 .pk-bchip.piso{background:#FEF2F2;color:#991B1B;border:1px solid #FCA5A5}
 .pk-bchip.horas{background:#FFFBEB;color:#92400E;border:1px solid #FCD34D}
 .pk-bchip.pocas{background:#F1F5F9;color:#475569;border:1px solid #E2E8F0}
-.pk-bchip.ok{color:#94A3B8;padding:0}
+.pk-bchip.ok{color:#5B6472;padding:0}
 .pk-bflecha.sube{color:#15803D;font-weight:600}.pk-bflecha.baja{color:#B91C1C;font-weight:600}
 .pk-bno{color:#B91C1C;font-weight:600}
 .pk-blee{font-size:12.5px;color:#4B5160;line-height:1.55;display:grid;gap:6px}
@@ -273,7 +282,7 @@ button.pk-tarjeta:focus-visible{outline:2px solid #2B4BC8;outline-offset:2px}
 .pk-rtabla code,.pk-rtarjeta code{font-family:'IBM Plex Mono',monospace;font-size:12px}
 .pk-rsin{font-size:12px;color:#B45309;font-weight:600}
 .pk-rtabla td.mas,.pk-rtarjeta .mas{color:#B91C1C;font-weight:700}
-.pk-rtabla td.cero,.pk-rtarjeta .cero{color:#94A3B8}
+.pk-rtabla td.cero,.pk-rtarjeta .cero{color:#5B6472}
 .pk-rchip{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11.5px;font-weight:600;white-space:nowrap}
 .pk-rchip.uno{background:#FEF2F2;color:#991B1B;border:1px solid #FCA5A5}
 .pk-rchip.ok{background:#F0FDF4;color:#166534;border:1px solid #BBF7D0}
