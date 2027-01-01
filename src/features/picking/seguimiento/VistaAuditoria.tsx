@@ -6,7 +6,7 @@
 // tiempo es la unión de los lapsos— está en `resumenAuditoria.ts`.
 
 import React, { Fragment, useEffect, useState } from 'react';
-import type { ResumenAuditoria } from './resumenAuditoria';
+import { MAX_DIAS_AUDITORIA, pasaDelMaximo, type ResumenAuditoria } from './resumenAuditoria';
 import { miles } from './estadisticas';
 import { fmtHoraChile, odooDateToISO } from '@/lib/fechaChile';
 
@@ -28,15 +28,25 @@ function duracion(min: number | null | undefined): string {
 const hora = (odoo: string | null) => (odoo ? fmtHoraChile(odooDateToISO(odoo)) : '—');
 
 type Estado = { cargando: boolean; error: string | null; resumen: ResumenAuditoria | null; truncado: boolean };
+const CARGANDO: Estado = { cargando: true, error: null, resumen: null, truncado: false };
 
 export function VistaAuditoria({ desde, hasta }: { desde: string; hasta: string }) {
-  const [estado, setEstado] = useState<Estado>({ cargando: true, error: null, resumen: null, truncado: false });
+  const clave = `${desde}|${hasta}`;
+  // La respuesta lleva su período, como en `diaMirado.ts`: al cambiarlo, las cifras del anterior
+  // seguían a la vista bajo las fechas nuevas hasta que Odoo contestaba (31/12/2026).
+  const [respuesta, setRespuesta] = useState<{ clave: string; estado: Estado } | null>(null);
+  const muyLargo = pasaDelMaximo(desde, hasta);
+  const estado = muyLargo ? { ...CARGANDO, cargando: false }
+    : respuesta?.clave === clave ? respuesta.estado : CARGANDO;
   const [abierta, setAbierta] = useState<string | null>(null);
   const [vuelta, setVuelta] = useState(0);
 
   useEffect(() => {
+    setRespuesta(null);
+    if (muyLargo) return;
+    // Cada pedido tiene el suyo: el que llega tarde no pisa al del período vigente.
     let vivo = true;
-    setEstado(e => ({ ...e, cargando: true, error: null }));
+    const setEstado = (e: Estado) => setRespuesta({ clave, estado: e });
     fetch('/api/odoo', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'auditoria_stats', dateFrom: desde, dateTo: hasta }),
@@ -54,7 +64,7 @@ export function VistaAuditoria({ desde, hasta }: { desde: string; hasta: string 
         if (vivo) setEstado({ cargando: false, error: 'Sin conexión con Odoo. Vuelve a intentarlo.', resumen: null, truncado: false });
       });
     return () => { vivo = false; };
-  }, [desde, hasta, vuelta]);
+  }, [desde, hasta, clave, muyLargo, vuelta]);
 
   const r = estado.resumen;
   const maxLh = Math.max(1, ...(r?.personas.map(p => p.lineasPorHora ?? 0) ?? [1]));
@@ -62,6 +72,11 @@ export function VistaAuditoria({ desde, hasta }: { desde: string; hasta: string 
   return (
     <div className="pk-content" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       {estado.cargando && <div className="pk-sub" role="status">Cargando las auditorías de Odoo…</div>}
+      {muyLargo && (
+        <div className="pk-alert warn" role="status">
+          <span>Auditoría muestra hasta {MAX_DIAS_AUDITORIA} días. Elige un período más corto.</span>
+        </div>
+      )}
       {estado.error && (
         <div className="pk-alert warn" role="alert">
           <span>{estado.error}</span>

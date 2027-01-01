@@ -28,6 +28,17 @@ import { fechaDeOrigen } from '../planilla/auditores';
 /** Lo máximo que se acepta como el lapso de una auditoría. */
 const TOPE_MINUTOS = 600;
 
+/** Lo más largo que acepta `auditoria_stats` (`api/odoo/route.ts`), con su misma resta: `hasta - desde`. */
+export const MAX_DIAS_AUDITORIA = 62;
+
+/**
+ * ¿El período es más largo de lo que trae Auditoría? Se mira antes de pedir: el servidor contesta
+ * «Período inválido», que no dice qué tiene de malo ni qué hacer (31/12/2026).
+ */
+export function pasaDelMaximo(desde: string, hasta: string): boolean {
+  return (Date.parse(hasta) - Date.parse(desde)) / 86_400_000 > MAX_DIAS_AUDITORIA;
+}
+
 /** Una auditoría validada, como llega de Odoo, con la hora de asignación ya resuelta. */
 export interface FilaAuditoriaOdoo {
   ref: string;

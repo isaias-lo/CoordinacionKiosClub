@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { minutosDe, minutosDeLaUnion, paraResumen, resumenDeAuditorias, type AuditoriaParaResumen } from '../resumenAuditoria';
+import { minutosDe, minutosDeLaUnion, paraResumen, pasaDelMaximo, resumenDeAuditorias, type AuditoriaParaResumen } from '../resumenAuditoria';
 
 // Auditorías reales del 11/12/2026 en 65POF (apertura del 10/12). Marcas de Odoo en UTC.
 const a = (ref: string, persona: string, inicio: string | null, fin: string, lineas: number, movimiento: string): AuditoriaParaResumen =>
@@ -82,5 +82,16 @@ describe('paraResumen', () => {
     const r = paraResumen(fila, nombre, k => (k.dia === '2026-12-10' && k.cod === '65POF' && k.seccion === 'Comida'
       && k.cuenta === 'Inventario' ? 'Mildred Pérez' : null));
     expect(r.persona).toBe('Mildred Pérez');
+  });
+});
+
+describe('pasaDelMaximo', () => {
+  it('corta donde corta el servidor: más de 62 días entre la primera fecha y la última', () => {
+    expect(pasaDelMaximo('2026-10-01', '2026-12-02')).toBe(false); // 62
+    expect(pasaDelMaximo('2026-10-01', '2026-12-03')).toBe(true);  // 63
+    expect(pasaDelMaximo('2026-12-31', '2026-12-31')).toBe(false);
+  });
+  it('un período que cruza el cambio de hora cuenta igual', () => {
+    expect(pasaDelMaximo('2026-08-01', '2026-10-02')).toBe(false);
   });
 });
