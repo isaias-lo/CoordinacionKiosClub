@@ -7,13 +7,20 @@
 import { fechaChileDe, fmtHoraChile, odooDateToISO } from '@/lib/fechaChile';
 import { normalizar } from '../planilla/parejasCelda';
 import type { PedidoDeEstadisticas } from '../picking-types';
+import { especialidadDeOrigin, type Especialidad } from './especialidad';
 
-/** Los pedidos que se le contaron a una persona, del más reciente al más antiguo. */
-export function pedidosDe(persona: string, pedidos: readonly PedidoDeEstadisticas[]): PedidoDeEstadisticas[] {
+/**
+ * Los pedidos que se le contaron a una persona, del más reciente al más antiguo. Con un área, solo los de esa área
+ * (31/12/2026): con «Seco» puesto la fila es lo de Seco, y el desglose traía también chocolates y congelados, así que
+ * no sumaba lo que decía la fila. El área sale del origen, con la misma regla con que se armó la tabla.
+ */
+export function pedidosDe(
+  persona: string, pedidos: readonly PedidoDeEstadisticas[], area: Especialidad | 'todas' = 'todas',
+): PedidoDeEstadisticas[] {
   const k = normalizar(persona);
   const momento = (p: PedidoDeEstadisticas) => p.validadoEn ?? p.asignadoEn ?? '';
   return pedidos
-    .filter(p => normalizar(p.persona) === k)
+    .filter(p => normalizar(p.persona) === k && (area === 'todas' || especialidadDeOrigin(p.origen) === area))
     .sort((a, b) => momento(b).localeCompare(momento(a)) || a.pedido.localeCompare(b.pedido));
 }
 
@@ -65,6 +72,11 @@ export function resumenPedidos(xs: readonly PedidoDeEstadisticas[]): { pedidos: 
     sku: Math.round(xs.reduce((a, p) => a + p.lineas * p.peso, 0)),
     revisar: xs.filter(p => p.olasDice).length,
   };
+}
+
+/** «Suma: 12 pedidos · 1.340 SKU»: arriba del desglose, para compararla con la fila de la tabla. */
+export function textoSuma(r: { pedidos: number; sku: number }): string {
+  return `Suma: ${r.pedidos.toLocaleString('es-CL')} ${r.pedidos === 1 ? 'pedido' : 'pedidos'} · ${r.sku.toLocaleString('es-CL')} SKU`;
 }
 
 /** «01/12 → 04/12», o un solo día: el título del desglose. Fechas `YYYY-MM-DD`. */

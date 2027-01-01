@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  pedidosDe, resumenPedidos, seccionDelPedido, tandaDelPedido, textoComoSeSupo, textoDelPeriodo,
+  pedidosDe, resumenPedidos, seccionDelPedido, tandaDelPedido, textoComoSeSupo, textoDelPeriodo, textoSuma,
 } from '../desgloseDePedidos';
 import type { PedidoDeEstadisticas } from '../../picking-types';
 
@@ -24,6 +24,24 @@ describe('pedidosDe', () => {
       '99REC/DT/158041', '99REC/DT/158070', '99REC/DT/158234',
     ]);
     expect(pedidosDe('Martín Villarroel', P)).toHaveLength(1);
+  });
+});
+
+describe('el desglose suma lo mismo que la fila (31/12/2026)', () => {
+  const ps = [
+    pedido({ pedido: 'a', persona: 'Persona A', lineas: 40 }),
+    pedido({ pedido: 'b', persona: 'Persona A', origen: 'Abastecimiento Congelados 20CTC 04/12/2026', lineas: 30, peso: 0.5 }),
+    pedido({ pedido: 'c', persona: 'Persona A', origen: 'Agregado Chocolates 20CTC 04/12/2026', lineas: 5 }),
+  ];
+  it('con un área puesta, solo los de esa área', () => {
+    expect(pedidosDe('Persona A', ps, 'seco').map(p => p.pedido)).toEqual(['a']);
+    expect(pedidosDe('Persona A', ps, 'congelados').map(p => p.pedido)).toEqual(['b']);
+    expect(pedidosDe('Persona A', ps, 'chocolates').map(p => p.pedido)).toEqual(['c']);
+    expect(pedidosDe('Persona A', ps, 'todas')).toHaveLength(3);
+  });
+  it('la suma, con el peso de los repartidos', () => {
+    expect(textoSuma(resumenPedidos(ps))).toBe('Suma: 2,5 pedidos · 60 SKU');
+    expect(textoSuma({ pedidos: 1, sku: 1340 })).toBe('Suma: 1 pedido · 1.340 SKU');
   });
 });
 

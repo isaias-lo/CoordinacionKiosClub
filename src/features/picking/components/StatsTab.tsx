@@ -176,7 +176,9 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
     const promesa = fetch('/api/odoo', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'picking_stats_range', dateFrom, dateTo, detalle: true }),
+      // Con `conPacks`, como la tabla (31/12/2026): sin él, el SKU de cada pedido son líneas de Odoo y no productos
+      // distintos, y la suma del desglose no daba la de la fila.
+      body: JSON.stringify({ action: 'picking_stats_range', dateFrom, dateTo, detalle: true, conPacks: true }),
       signal: AbortSignal.timeout(90_000),
     }).then(async r => {
       const d = await r.json().catch(() => ({})) as { pedidos?: PedidoDeEstadisticas[]; error?: string };

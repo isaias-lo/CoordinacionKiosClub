@@ -828,7 +828,7 @@ export function VistaEstadisticas({
       </div>
       )}
       {montado && viendo && pedirPedidos && createPortal(
-        <PedidosDePersona persona={viendo.nombre} apoyo={viendo.apoyo} periodo={textoDelPeriodo(desde, hasta)}
+        <PedidosDePersona persona={viendo.nombre} apoyo={viendo.apoyo} area={delChip ? esp : 'todas'} periodo={textoDelPeriodo(desde, hasta)}
                           pedir={pedirPedidos} onCerrar={() => setViendo(null)} />,
         document.body)}
     </main>
