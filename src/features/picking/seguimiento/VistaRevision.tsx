@@ -40,6 +40,8 @@ export interface VistaRevisionProps {
   /** Cuántos avisos o días no salen porque se dieron por revisados. */
   revisados?: number;
   onVolverAMostrar?: () => void;
+  /** Vuelve a leer el respaldo. */
+  onReintentar?: () => void;
 }
 
 function TarjetaPacks({ packs, uso, periodoTexto, hoy, telefono }: {
@@ -158,8 +160,9 @@ export default function VistaRevision(p: VistaRevisionProps) {
   return (
     <div className="pk-revision">
       {p.sinHoja && (
-        <div className="pk-alert warn" role="status"><span><b>No se pudo leer el respaldo.</b> La lista sale sin lo que dice la hoja
-          (las marcas de la jefatura, lo copiado de cada día y los días especiales).</span></div>
+        <div className="pk-alert warn" role="status"><span><b>No se pudo leer el respaldo.</b> La lista sale sin lo que dice la hoja:
+          no se sabe quién falta por marcar, qué días faltan por copiar ni los días especiales.</span>
+          {p.onReintentar && <button type="button" className="pk-btn" onClick={p.onReintentar}>Reintentar</button>}</div>
       )}
       {p.cargando && !p.grupos && <div className="pk-vacio"><span>Revisando el período…</span></div>}
       {p.grupos && GRUPOS.map(({ k, titulo }) => (

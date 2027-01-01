@@ -8,6 +8,7 @@ import { Fragment } from 'react';
 import { partirPorEquipo, TEXTO_DEL_AVISO, type Bloque, type FilaBono, type TablaBono } from './bonoComoLaHoja';
 import { miles } from './estadisticas';
 import { flechaDelBono } from './flechaBono';
+import type { EstadoDelBono } from './estadoDelBono';
 
 const dec = (n: number, d = 1) => n.toLocaleString('es-CL', { minimumFractionDigits: d, maximumFractionDigits: d });
 const pct = (n: number) => `${Math.round(n * 100)} %`;
@@ -32,12 +33,17 @@ export interface VistaBonoProps {
   cargandoHoja: boolean;
   /** El período anterior, para el título de la flecha; `null` sin período anterior. */
   anterior: { desde: string; hasta: string } | null;
+  /** Lo que pasa cuando no hay tabla: cargando, falló, sin trabajo… Ver `estadoDelBono.ts`. */
+  estado: EstadoDelBono;
+  /** Hay una carga en curso: «Ver diciembre» espera. */
+  cargando: boolean;
+  /** Vuelve a leer el respaldo. */
+  onReintentar: () => void;
   /** Las horas de cada persona en el período anterior, por clave. Con menos de 5 no hay flecha: ver `flechaBono.ts`. */
   horasAnteriores: ReadonlyMap<string, number>;
   /** Por qué no se compara con el período anterior; `null` si se puede. */
   impedimento: string | null;
-  /** Llegaron las unidades como la hoja. Sin ellas no hay nada que mostrar. */
-  conUnidadesHoja: boolean;
+
   telefono: boolean;
 }
 
@@ -75,15 +81,14 @@ export default function VistaBono(p: VistaBonoProps) {
       <div className="pk-alert warn" role="status">
         <span><b>Esta pestaña usa el mes calendario, como el bono.</b> Lo que se mira ahora es del {fechaCorta(p.desde)} al{' '}
           {fechaCorta(p.hasta)}: con un período más corto, la meta y el mínimo no serían los del bono.</span>
-        <button type="button" className="pk-btn pri" onClick={p.onVerMes}>Ver {p.mesTexto}</button>
+        <button type="button" className="pk-btn pri" disabled={p.cargando} onClick={p.onVerMes}>Ver {p.mesTexto}</button>
       </div>
     );
   }
-  if (!p.conUnidadesHoja) {
-    return <div className="pk-alert warn" role="status"><span><b>Faltan las unidades como la hoja.</b> Sin ellas no hay CPH:
-      vuelve a «Actualizar datos».</span></div>;
+  if (p.estado.clase !== 'listo') {
+    return <div className="pk-vacio" role="status"><b>{p.estado.titulo}</b><span>{p.estado.detalle}</span></div>;
   }
-  if (!p.tabla) return <div className="pk-vacio"><span>Cargando…</span></div>;
+  if (!p.tabla) return <div className="pk-vacio" role="status"><span>Leyendo las marcas de la jefatura en el respaldo…</span></div>;
   const t = p.tabla;
   // Solo el equipo en los bloques; los demás, aparte al final (30/12/2026). Ver `partirPorEquipo`.
   const { equipo, fuera } = partirPorEquipo(t);
@@ -99,9 +104,11 @@ export default function VistaBono(p: VistaBonoProps) {
     <>
       {p.sinHoja && (
         <div className="pk-alert warn" role="status"><span><b>No se pudo leer el respaldo.</b> Sin las marcas de la jefatura nadie
-          aparece como indefinido ni como que termina el mes, y los días especiales valen enteros.</span></div>
+          aparece como indefinido ni como que termina el mes, y los días especiales valen enteros. Por eso se ven todos los que
+          pickearon, también los de otras áreas.</span>
+          <button type="button" className="pk-btn" onClick={p.onReintentar}>Reintentar</button></div>
       )}
-      {p.cargandoHoja && <div className="pk-alert" role="status"><span>Leyendo las marcas de la jefatura en el respaldo…</span></div>}
+      {p.cargandoHoja && <div className="pk-alert" role="status"><span>Volviendo a leer las marcas de la jefatura en el respaldo…</span></div>}
       {!p.sinHoja && !p.cargandoHoja && !t.conEquipo && t.filas.length > 0 && (
         <div className="pk-alert" role="status"><span><b>Se ven todos.</b> Nadie tiene todavía «Sí» en «Indefinido» ni en «Termina mes».
           Al marcarlos en «Bono» del respaldo (columnas Q y R), aquí y al imprimir sale solo el equipo.</span></div>

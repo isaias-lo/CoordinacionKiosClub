@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { htmlDelBono, periodoLargo } from '../impresionBono';
+import { htmlDelBono, periodoImpreso, periodoLargo } from '../impresionBono';
 import { tablaBono, type MarcaDeJefatura } from '../bonoComoLaHoja';
 import type { PickerStatRow } from '../../picking-types';
 
@@ -24,8 +24,9 @@ const ENTRADA = {
     congelados: [fila('Carla Soto', 3900, 14, 44, 1100), fila('Fabio Lara', 600, 3, 10, 200)],
   },
 };
-const hoja = (marcas = MARCAS) => htmlDelBono({
-  tabla: tablaBono({ ...ENTRADA, marcas }), mes: 'diciembre 2026', desde: '2026-12-24', hasta: '2026-12-30', generado: '30/12 18:40',
+const hoja = (marcas = MARCAS, datosHasta = '2026-12-30') => htmlDelBono({
+  tabla: tablaBono({ ...ENTRADA, marcas }), mes: 'diciembre 2026', desde: '2026-12-24', hasta: '2026-12-30', datosHasta,
+  generado: '30/12 18:40', datosAl: '30/12 17:55',
 });
 
 describe('htmlDelBono: una página carta horizontal (31/12/2026)', () => {
@@ -88,6 +89,15 @@ describe('htmlDelBono: una página carta horizontal (31/12/2026)', () => {
     expect(h).toContain('salen todos');
     expect(h).toContain('Dana &lt;Prueba&gt;');
     expect(h).not.toContain('<Prueba>');
+  });
+
+  it('a mitad de mes dice hasta dónde llegan los datos, y cuándo se pidieron (31/12/2026)', () => {
+    expect(periodoImpreso('2026-12-01', '2026-12-31', '2026-12-15')).toBe('Del 1 al 15 de diciembre de 2026 (mes en curso)');
+    expect(periodoImpreso('2026-12-01', '2026-12-31', '2026-12-31')).toBe('Del 1 al 31 de diciembre de 2026');
+    expect(periodoImpreso('2027-01-01', '2027-01-31', '2027-01-01')).toBe('1 de enero de 2027 (mes en curso)');
+    expect(hoja(MARCAS, '2026-12-28')).toContain('Del 24 al 28 de diciembre de 2026 (mes en curso)');
+    expect(hoja()).not.toContain('mes en curso');
+    expect(hoja()).toContain('Generado el 30/12 18:40<br>Datos de Odoo al 30/12 17:55');
   });
 
   it('el período en palabras', () => {

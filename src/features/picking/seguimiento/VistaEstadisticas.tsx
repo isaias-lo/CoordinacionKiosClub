@@ -35,7 +35,8 @@ import { ESPECIALIDADES, NOMBRE_ESPECIALIDAD, type Especialidad } from './especi
 import { buscadorDeNombres } from './nombreDeCuenta';
 import type { RendimientoPicker } from './rendimiento';
 import { chipsDeAtribucion, ordenarConPuestos, parteAscendente, textoOperaciones, type Orden } from './puestosTabla';
-import { filasNoValidadas, textoNoches } from './listaNoValidadas';
+import { fechaHoraCorta, filasNoValidadas, textoNoches } from './listaNoValidadas';
+import { estadoDelBono, porQueNoSeImprime } from './estadoDelBono';
 import type { TandaNoValidada } from './noValidadasATiempo';
 import { errorEnPalabras, estadoDeActualizado, type AvisoDeCarga } from './cargaDeEstadisticas';
 import { avisoDePeriodoViejo, botonEncendido, type ClasePeriodo } from './periodoGuardado';
@@ -230,15 +231,24 @@ export function VistaEstadisticas({
   const [pestana, setPestana] = useState<PestanaEstadisticas>('rendimiento');
   const mes = useMemo(() => mesDe(hasta), [hasta]);
   const esMes = esUnMes(desde, hasta, hoy);
-  const datosBono = useHojaDelBono(pestana !== 'rendimiento' && esMes, mes.desde, mes.hasta);
+  // Desde que se abre una de las dos, se mantiene al día: el número de «Revisión» se ve también en «Rendimiento».
+  const [bonoAbierto, setBonoAbierto] = useState(false);
+  const irA = (k: PestanaEstadisticas) => { setPestana(k); if (k !== 'rendimiento') setBonoAbierto(true); };
+  const datosBono = useHojaDelBono(bonoAbierto && esMes, mes.desde, mes.hasta);
+  // La primera lectura todavía no llega. Al volver a leerla se sigue viendo lo anterior, no una pantalla vacía.
+  const leyendoHoja = datosBono.estadoHoja === 'cargando' && !datosBono.hoja;
+  const conUnidadesHoja = !!bonoPorEspecialidad && (rowsDeOdoo ?? []).some(r => r.unidadesHoja !== undefined);
+  const estadoBono = estadoDelBono({ cargando, hayDatos, sinOdoo, falla, filas: rowsDeOdoo?.length ?? 0, conUnidadesHoja,
+    mes: nombreDelMes(mes.desde).split(' ')[0], enCurso: hoy <= mes.hasta });
+  const noImprime = pestana === 'bono' ? porQueNoSeImprime({ esMes, estado: estadoBono, marcas: datosBono.estadoHoja }) : null;
   const tablaDelBono = useMemo(() => {
-    if (!esMes || !bonoPorEspecialidad || datosBono.estadoHoja === 'cargando') return null;
+    if (!esMes || !bonoPorEspecialidad || leyendoHoja) return null;
     return tablaBono({
       porEspecialidad: bonoPorEspecialidad, porEspecialidadAnterior: bonoPorEspecialidadPrevio ?? null,
       marcas: datosBono.hoja?.marcas ?? [], dias: datosBono.hoja?.dias ?? DIAS_DE_LA_APP,
       desde: mes.desde, hasta: mes.hasta, hoy,
     });
-  }, [esMes, bonoPorEspecialidad, bonoPorEspecialidadPrevio, datosBono.estadoHoja, datosBono.hoja, mes, hoy]);
+  }, [esMes, bonoPorEspecialidad, bonoPorEspecialidadPrevio, leyendoHoja, datosBono.hoja, mes, hoy]);
   const resumenPacks = useMemo(() => {
     if (!datosBono.packs || !usoDePacks) return null;
     const conEfecto = datosBono.packs.filter(p => estadoDelPack(p, usoDePacks[String(p.productoId)]) === 'uno'
@@ -256,13 +266,13 @@ export function VistaEstadisticas({
   }, []);
   const marcarRevisados = useCallback((firmas: string[]) => guardarRevisados(conRevisadas(revisados, firmas)),
     [revisados, guardarRevisados]);
-  const revision = useMemo(() => (!esMes || datosBono.estadoHoja === 'cargando' ? null : revisionDelPeriodo({
+  const revision = useMemo(() => (!esMes || leyendoHoja ? null : revisionDelPeriodo({
     desde: mes.desde, hasta: mes.hasta, hoy, tabla: tablaDelBono, hojaLeida: datosBono.hoja !== null,
     periodoHoja: datosBono.hoja?.periodoHoja ?? null,
     diasSinUnidadesHoja: datosBono.hoja?.diasSinUnidadesHoja ?? [],
     control: datosBono.hoja?.control ?? [], dias: datosBono.hoja?.dias ?? DIAS_DE_LA_APP,
     noValidadas: noValidadas ? noValidadas.length : null, packs: resumenPacks, revisados,
-  })), [esMes, datosBono.estadoHoja, datosBono.hoja, mes, hoy, tablaDelBono, noValidadas, resumenPacks, revisados]);
+  })), [esMes, leyendoHoja, datosBono.hoja, mes, hoy, tablaDelBono, noValidadas, resumenPacks, revisados]);
   const nRevisar = revision ? porRevisar(revision) : null;
   const horasAnteriores = useMemo(() => horasPorPersona(bonoPorEspecialidadPrevio), [bonoPorEspecialidadPrevio]);
   const anterior = useMemo(() => (bonoPorEspecialidadPrevio ? periodoAnterior(desde, hasta) : null), [bonoPorEspecialidadPrevio, desde, hasta]);
@@ -425,12 +435,12 @@ export function VistaEstadisticas({
   const imprimir = () => {
     // En «Como la hoja del bono», el bono, solo con el equipo (30/12/2026). Ver `impresionBono.ts`.
     if (pestana === 'bono') {
-      if (!tablaDelBono) return;
+      if (!tablaDelBono || noImprime || !actualizadoEn) return;
       const win = window.open('', '_blank');
       if (!win) return;
       win.document.write(htmlDelBono({
-        tabla: tablaDelBono, mes: nombreDelMes(mes.desde), desde: mes.desde, hasta: mes.hasta,
-        generado: new Date().toLocaleString('es-CL', { timeZone: 'America/Santiago', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }),
+        tabla: tablaDelBono, mes: nombreDelMes(mes.desde), desde: mes.desde, hasta: mes.hasta, datosHasta: hasta,
+        generado: fechaHoraCorta(new Date().toISOString()), datosAl: fechaHoraCorta(actualizadoEn),
       }));
       win.document.close();
       return;
@@ -495,16 +505,22 @@ export function VistaEstadisticas({
           <span className={`pk-actualizado${actualizado?.viejo ? ' viejo' : ''}`} title={actualizado?.ayuda}>
             {actualizado?.texto ?? rangoEnPalabras(desde, hasta, ahora)}
           </span>
-          <button type="button" className="pk-btn" onClick={imprimir} disabled={pestana === 'bono' ? !tablaDelBono : rows.length === 0}
-            title={pestana === 'bono' ? 'Imprime el bono del mes, solo con el equipo: quien tiene «Sí» en Indefinido o en Termina mes'
-              : 'Imprime la tabla que se está mirando, con la especialidad, el período y el orden puestos'}>
-            Imprimir lo que se ve
-          </button>
-          <button type="button" className="pk-btn pri" onClick={onActualizar} disabled={cargando || sinConexion}
+          {/* En «Revisión» y en «Auditoría» no va (31/12/2026): ahí imprimía la tabla de Rendimiento, que no es lo que se
+              está mirando. */}
+          {pestana !== 'revision' && !(enRendimiento && verAuditoria) && (
+            <button type="button" className="pk-btn" onClick={imprimir} disabled={pestana === 'bono' ? !tablaDelBono || !!noImprime : rows.length === 0}
+              aria-describedby={noImprime ? 'pk-no-imprime' : undefined}
+              title={pestana === 'bono' ? 'Imprime el bono del mes, solo con el equipo: quien tiene «Sí» en Indefinido o en Termina mes'
+                : 'Imprime la tabla que se está mirando, con la especialidad, el período y el orden puestos'}>
+              {pestana === 'bono' ? 'Imprimir hoja de Etiquetado' : 'Imprimir lo que se ve'}
+            </button>
+          )}
+          <button type="button" className="pk-btn pri" onClick={() => { onActualizar(); datosBono.recargar(); }} disabled={cargando || sinConexion}
             title={sinConexion ? 'Las estadísticas salen de Odoo, que ahora no está disponible' : undefined}>
             {cargando ? 'Cargando…' : hayDatos ? 'Actualizar datos' : 'Cargar datos'}
           </button>
         </div>
+        {noImprime && <p id="pk-no-imprime" className="pk-noimprime">{noImprime}</p>}
         {/* Lo que vale para las tres pestañas va ARRIBA de ellas (31/12/2026). Estaba dentro de «Rendimiento»: en la del
             bono y en «Revisión», una carga que falló se veía como datos que faltaban. */}
         {sinOdoo && (
@@ -533,7 +549,7 @@ export function VistaEstadisticas({
         <div className="pk-tabs pk-est-tabs" role="tablist" aria-label="Qué mirar">
           {([['rendimiento', 'Rendimiento'], ['bono', telefono ? 'Bono' : 'Como la hoja del bono'], ['revision', 'Revisión']] as const).map(([k, l]) => (
             <button key={k} type="button" role="tab" aria-selected={pestana === k}
-              className={`pk-tab${pestana === k ? ' on' : ''}`} onClick={() => setPestana(k)}>
+              className={`pk-tab${pestana === k ? ' on' : ''}`} onClick={() => irA(k)}>
               {l}{k === 'revision' && nRevisar !== null && nRevisar > 0 && <span className="n">{nRevisar}</span>}
             </button>
           ))}
@@ -620,18 +636,21 @@ export function VistaEstadisticas({
               desde={esMes ? mes.desde : desde} hasta={esMes ? mes.hasta : hasta} periodoHoja={datosBono.hoja?.periodoHoja ?? null}
               sinHoja={datosBono.estadoHoja === 'error'} cargandoHoja={esMes && datosBono.estadoHoja === 'cargando'}
               horasAnteriores={horasAnteriores} impedimento={impedimentoPrevio}
-              anterior={anterior} conUnidadesHoja={(rowsDeOdoo ?? []).some(r => r.unidadesHoja !== undefined)} telefono={telefono} />
+              estado={estadoBono} cargando={cargando || sinConexion} onReintentar={datosBono.recargar}
+              anterior={anterior} telefono={telefono} />
           ) : esMes ? (
             <VistaRevision grupos={revision} cargando={datosBono.estadoHoja === 'cargando'} sinHoja={datosBono.estadoHoja === 'error'}
-              packs={datosBono.packs} packsError={datosBono.estadoPacks === 'error'} uso={usoDePacks}
+              packs={hayDatos || !cargando ? datosBono.packs : null} packsError={datosBono.estadoPacks === 'error'} uso={usoDePacks}
               periodoTexto={nombreDelMes(mes.desde)} hoy={hoy} telefono={telefono}
               onRevisar={marcarRevisados} revisados={revision?.revisados ?? 0}
+              onReintentar={datosBono.recargar}
               onVolverAMostrar={() => guardarRevisados(new Set())} />
           ) : (
             <VistaBono tabla={null} esMes={false} mesTexto={nombreDelMes(mes.desde)} onVerMes={verMes}
               desde={desde} hasta={hasta} periodoHoja={null} sinHoja={false} cargandoHoja={false}
               horasAnteriores={horasAnteriores} impedimento={impedimentoPrevio}
-              anterior={null} conUnidadesHoja telefono={telefono} />
+              estado={estadoBono} cargando={cargando || sinConexion} onReintentar={datosBono.recargar}
+              anterior={null} telefono={telefono} />
           )}
         </div>
       ) : verAuditoria ? <VistaAuditoria desde={desde} hasta={hasta} /> : (

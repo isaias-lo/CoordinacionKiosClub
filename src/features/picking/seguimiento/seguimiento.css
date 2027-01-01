@@ -126,6 +126,9 @@
 .pk-tecnico{display:block;margin-top:4px;font-size:11.5px;font-weight:400;color:#5B6472;overflow-wrap:anywhere}
 .pk-main.pk-seguimiento.telefono .pk-actualizado{white-space:normal}
 
+/* Por qué no se puede imprimir la hoja de Etiquetado: escrito, no solo en el `title`. */
+.pk-noimprime{margin:0;font-size:12.5px;font-weight:600;color:#8A4A06;text-align:right}
+
 /* ── SKU por hora y de dónde salió cada nombre (01/12/2026) ─────────────────────────────────── */
 /* La métrica con la que se ordena: encabezado y celdas resaltados, como en el mockup aprobado. */
 .pk-main.pk-seguimiento .pk-tabla th.metrica{color:#2B4BC8;background:rgba(59,91,219,.08)}
