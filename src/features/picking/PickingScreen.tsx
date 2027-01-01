@@ -20,6 +20,7 @@ import { cerrarCampana } from '@/components/campana/avisosCampana';
 
 import { refreshCalendario, subscribeToCalendarChanges } from '@/features/despacho/utils/useCalendario';
 import { fetchCalendarioCongelados, subscribeToCalendarioCongelados, type CalRecord } from '@/lib/calendarioCongeladosSync';
+import { fetchCalendarioSupa } from '@/lib/calendarioSync';
 import { LabelConfig, DEFAULT_LABEL_CONFIG, BarcodeCard } from '@/features/despacho/shared/BarcodeCard';
 import { aperturaDelPallet, type AperturaEtiqueta } from '@/features/despacho/shared/aperturaEnEtiqueta';
 import { urgenciaDelPallet, type UrgenciaEtiqueta } from '@/features/despacho/shared/urgenciaEnEtiqueta';
@@ -308,6 +309,10 @@ export function PickingScreen() {
   // cada guardado: antes se re-sellaba con hoy en cada cambio, así que una pestaña abierta de un
   // día para otro arrastraba las tiendas de ayer para siempre (caso 59EGN, 14/10/2026).
   const diaSeleccionRef = useRef<string>(todayISO());
+  // [PLANILLA] El día de las tiendas que muestra la pantalla (31/12/2026). Cambia en el MISMO paso que la
+  // lista de tiendas (ver `recargarDiaRef`), y la Planilla toma de acá su «hoy» en vez de mirar el reloj por su
+  // cuenta: con dos relojes, por unos segundos tendría la fecha nueva con las tiendas de ayer, y se podría registrar.
+  const [diaDeTiendas, setDiaDeTiendas] = useState(() => todayISO());
   const selectedCodsRef = useRef(selectedCods);
   selectedCodsRef.current = selectedCods;
   // El reloj del cambio de día se arma una sola vez: si dependiera de showToast, cada render que
@@ -1356,7 +1361,11 @@ export function PickingScreen() {
     return tipoTienda(info?.tipo || base?.tipo, info?.d || base?.d, info?.z || base?.z);
   }, [tiendaTipoInfo]);
 
+  // Las dos plantillas semanales que llegaron, para sacar la lista del día nuevo al pasar la medianoche.
+  const calSemanaRef = useRef<Record<string, { rm: string[]; costa: string[]; fal: string[] }> | null>(null);
+  const calSemanaCongRef = useRef<CalRecord | null>(null);
   const applyCalendar = useCallback((cal: Record<string, { rm: string[]; costa: string[]; fal: string[] }>) => {
+    calSemanaRef.current = cal;
     const DAY_CODES = ['DO', 'LU', 'MA', 'MI', 'JU', 'VI', 'SA'];
     const today = DAY_CODES[new Date().getDay()];
     const day = cal[today];
@@ -1374,6 +1383,7 @@ export function PickingScreen() {
   // congelados sí contempla) — no `getDia`, que pliega el domingo al lunes.
   const [calStoresCong, setCalStoresCong] = useState<TodayStore[]>([]);
   const applyCalendarCong = useCallback((cal: CalRecord) => {
+    calSemanaCongRef.current = cal;
     const DAY_CODES = ['DO', 'LU', 'MA', 'MI', 'JU', 'VI', 'SA'];
     const day = cal[DAY_CODES[new Date().getDay()]];
     if (!day) { setCalStoresCong([]); return; }
@@ -1501,8 +1511,20 @@ export function PickingScreen() {
   // Lo de un encargado (nombre, batch, peso total) es DEL DÍA: las claves se repiten cada día, así
   // que con la pestaña abierta cruzando la medianoche el nombre o el BATCH/N de ayer salía en la
   // etiqueta de hoy. Al cambiar de día se suelta y se vuelve a pedir todo lo del día nuevo.
-  const recargarDiaRef = useRef<() => void>(() => {});
-  recargarDiaRef.current = () => {
+  // Y las tiendas: la lista se armaba una vez, al abrir, así que pasada la medianoche seguía la de ayer
+  // (31/12/2026). Sale de inmediato de la plantilla semanal que ya está cargada, sin esperar la red: al despertar un
+  // equipo puede no haber. Se vacía antes porque un día que la plantilla no tiene no cambia la lista. La relectura
+  // va directo a la base y no por `refreshCalendario`, que si falla devuelve un calendario fijo del código.
+  const recargarDiaRef = useRef<(hoy: string) => void>(() => {});
+  recargarDiaRef.current = (hoy: string) => {
+    setDiaDeTiendas(hoy);
+    setCalStores([]);
+    setCalStoresCong([]);
+    setAdelantos([]);
+    if (calSemanaRef.current) applyCalendar(calSemanaRef.current);
+    if (calSemanaCongRef.current) applyCalendarCong(calSemanaCongRef.current);
+    void fetchCalendarioSupa().then(cal => { if (cal) applyCalendar(cal); }).catch(() => { /* queda la plantilla que había */ });
+    void loadAdelantos();
     setPickerDisplayNames({});
     setNombresDeTanda({});
     setPickerBatch({});
@@ -1520,7 +1542,7 @@ export function PickingScreen() {
       if (diaSeleccionRef.current === hoy) return;
       const vencida = seleccionVencida(diaSeleccionRef.current, hoy, selectedCodsRef.current.length);
       diaSeleccionRef.current = hoy;
-      recargarDiaRef.current();
+      recargarDiaRef.current(hoy);
       if (!vencida) return;
       setSelectedCods([]);
       setTiendaActiva(null);
@@ -2653,7 +2675,7 @@ export function PickingScreen() {
             // `flex flex-col` va SIEMPRE, no solo en escritorio, porque la hoja tiene su propia
             // cabecera y pie fijos y necesita la cadena de altos también en el teléfono.
             <div className="flex-1 overflow-hidden min-h-0 flex flex-col">
-              <PlanillaTab cods={codsPlanilla} aperturas={aperturasPorCod} />
+              <PlanillaTab hoy={diaDeTiendas} cods={codsPlanilla} aperturas={aperturasPorCod} />
             </div>
           )}
 
