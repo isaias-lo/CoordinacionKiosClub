@@ -10,7 +10,9 @@ import {
   type AnyEv, type FilterCat,
 } from '../activity-filters';
 import { fmtHoraChile } from '@/lib/fechaChile';
-import { fetchActivity, shiftDate, type ActivityData } from '../seguimiento/cargarDia';
+import { shiftDate, type ActivityData } from '../seguimiento/cargarDia';
+import { useDiaMirado } from '../seguimiento/useDiaMirado';
+import { AvisoDelDia } from '../seguimiento/AvisoDelDia';
 import { VistaActividad } from '../seguimiento/VistaActividad';
 
 function fmtTime(iso: string) {
@@ -431,9 +433,9 @@ interface ActivityTabProps {
 
 export function ActivityTab({ live, today, escritorio = false, nombreTienda = c => c }: ActivityTabProps) {
   const [selectedDate, setSelectedDate] = useState(today);
-  const [histo, setHisto] = useState<ActivityData | null>(null);
-  const [loading, setLoading] = useState(false);
   const isToday = selectedDate === today;
+  const histo = useDiaMirado(selectedDate, !isToday);
+  const estado = isToday ? 'listo' : histo.estado;
 
   // Filtros
   const [userFilters,  setUserFilters]  = useState<Set<string>>(() => new Set());
@@ -442,16 +444,6 @@ export function ActivityTab({ live, today, escritorio = false, nombreTienda = c 
   const [typeFilter,   setTypeFilter]   = useState<Set<FilterCat>>(() => new Set());
   // Teléfono: cuenta, tienda y picker van detrás de «Filtros» para que la lista tenga espacio.
   const [filtrosAbiertos, setFiltrosAbiertos] = useState(false);
-
-  useEffect(() => {
-    if (isToday) { setHisto(null); return; }
-    let cancelled = false;
-    setLoading(true);
-    fetchActivity(selectedDate)
-      .then(d => { if (!cancelled) setHisto(d); })
-      .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
-  }, [selectedDate, isToday]);
 
   // Al cambiar de fecha, limpiar los filtros (las cuentas/tiendas/pickers pueden ser otros)
   useEffect(() => {
@@ -462,8 +454,8 @@ export function ActivityTab({ live, today, escritorio = false, nombreTienda = c 
   // en cada render (antes cada lista salía de un condicional suelto).
   const datosVista = useMemo(() => isToday
     ? { printRecords: live.printRecords, nameChanges: live.nameChanges, palletSlots: live.palletSlots, eventos: live.eventos, supervisors: live.supervisors }
-    : { printRecords: histo?.printRecords ?? [], nameChanges: histo?.nameChanges ?? [], palletSlots: histo?.palletSlots ?? [], eventos: histo?.eventos ?? [], supervisors: SIN_SUPERVISORES },
-  [isToday, live.printRecords, live.nameChanges, live.palletSlots, live.eventos, live.supervisors, histo]);
+    : { ...histo.datos, supervisors: SIN_SUPERVISORES },
+  [isToday, live.printRecords, live.nameChanges, live.palletSlots, live.eventos, live.supervisors, histo.datos]);
   const { printRecords, nameChanges, palletSlots, eventos, supervisors } = datosVista;
 
   const resumen = useMemo(() => ({
@@ -500,6 +492,9 @@ export function ActivityTab({ live, today, escritorio = false, nombreTienda = c 
     return [...set].sort((a, b) => a.localeCompare(b));
   }, [printRecords, eventos]);
 
+  /** Sin datos todavía no hay un cero que mostrar. */
+  const cifra = (n: number) => (estado === 'listo' ? n : '—');
+
   const ayer = useMemo(() => shiftDate(today, -1), [today]);
 
   const toggleType = (cat: FilterCat) => setTypeFilter(prev => {
@@ -519,7 +514,7 @@ export function ActivityTab({ live, today, escritorio = false, nombreTienda = c 
   if (escritorio) {
     return (
       <VistaActividad datos={datosVista}
-        dia={selectedDate} hoy={today} onDia={setSelectedDate} cargando={loading} nombreTienda={nombreTienda} />
+        dia={selectedDate} hoy={today} onDia={setSelectedDate} estado={estado} onReintentar={histo.reintentar} nombreTienda={nombreTienda} />
     );
   }
 
@@ -548,7 +543,7 @@ export function ActivityTab({ live, today, escritorio = false, nombreTienda = c 
             className="text-[12px] font-medium px-2 py-1 rounded border bg-white"
             style={{ borderColor: '#CBD5E1', color: '#334155' }}
           />
-          {loading && <Loader2 size={14} className="animate-spin" style={{ color: '#94A3B8' }} />}
+          {estado === 'cargando' && <Loader2 size={14} className="animate-spin" style={{ color: '#94A3B8' }} />}
           {!isToday && (
             <span className="text-[11px] px-2 py-0.5 rounded" style={{ background: '#FEF9C3', color: '#854D0E' }}>
               Día anterior (histórico)
@@ -565,13 +560,13 @@ export function ActivityTab({ live, today, escritorio = false, nombreTienda = c 
 
         {/* Fila 2: resumen = botones-toggle de tipo (combinables). El conteo es del día completo. */}
         <div className="flex items-center gap-2 mt-2 overflow-x-auto" style={{ scrollbarWidth: 'none' }}>
-          <ResumenChip icon={<Printer size={12} />} label="impresiones" value={resumen.impresiones} color="#1E40AF"
+          <ResumenChip icon={<Printer size={12} />} label="impresiones" value={cifra(resumen.impresiones)} color="#1E40AF"
             active={typeFilter.has('print')} onClick={() => toggleType('print')} />
-          <ResumenChip icon={<PlusCircle size={12} />} label="creados" value={resumen.creados} color="#15803D"
+          <ResumenChip icon={<PlusCircle size={12} />} label="creados" value={cifra(resumen.creados)} color="#15803D"
             active={typeFilter.has('crear')} onClick={() => toggleType('crear')} />
-          <ResumenChip icon={<MinusCircle size={12} />} label="eliminados" value={resumen.eliminados} color="#B45309"
+          <ResumenChip icon={<MinusCircle size={12} />} label="eliminados" value={cifra(resumen.eliminados)} color="#B45309"
             active={typeFilter.has('eliminar')} onClick={() => toggleType('eliminar')} />
-          <ResumenChip icon={<AlertTriangle size={12} />} label="errores" value={resumen.errores} color="#DC2626"
+          <ResumenChip icon={<AlertTriangle size={12} />} label="errores" value={cifra(resumen.errores)} color="#DC2626"
             active={typeFilter.has('error')} highlight={resumen.errores > 0 && !typeFilter.has('error')}
             onClick={() => toggleType('error')} />
         </div>
@@ -598,10 +593,8 @@ export function ActivityTab({ live, today, escritorio = false, nombreTienda = c 
 
       {/* ── Listado ── */}
       <div className="flex-1 overflow-y-auto min-h-0">
-        {loading && !histo ? (
-          <div className="flex items-center justify-center py-16 text-[13px]" style={{ color: '#94A3B8' }}>
-            <Loader2 size={16} className="animate-spin mr-2" /> Cargando actividad…
-          </div>
+        {estado !== 'listo' ? (
+          <div className="p-4"><AvisoDelDia estado={estado} onReintentar={histo.reintentar} cargando="Cargando actividad…" /></div>
         ) : (
           <SupervisorActivityPanel
             printRecords={printRecords}
@@ -622,7 +615,7 @@ export function ActivityTab({ live, today, escritorio = false, nombreTienda = c 
 }
 
 function ResumenChip({ icon, label, value, color, active = false, highlight = false, onClick }: {
-  icon: ReactNode; label: string; value: number; color: string; active?: boolean; highlight?: boolean; onClick?: () => void;
+  icon: ReactNode; label: string; value: number | string; color: string; active?: boolean; highlight?: boolean; onClick?: () => void;
 }) {
   const style = active
     ? { background: color, border: `1px solid ${color}`, color: '#fff' }

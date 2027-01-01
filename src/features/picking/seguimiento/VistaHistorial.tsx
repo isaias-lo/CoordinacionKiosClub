@@ -8,7 +8,9 @@ import type { PickerGroup, PrintRecord, PickerNameChange, PalletSlot } from '../
 import { fmtHoraChile } from '@/lib/fechaChile';
 import { SelectorDia } from './controles';
 import { aCsv, descargarCsv } from './actividad';
-import { contar, contenidoDe, resumenHistorial, slotsPorClave, textoConteo } from './historial';
+import { contenidoDe, resumenHistorial, slotsPorClave, textoConteo, totalConteo, unidadesImpresas } from './historial';
+import { AvisoDelDia } from './AvisoDelDia';
+import type { EstadoDia } from './diaMirado';
 
 interface Props {
   records: PrintRecord[];
@@ -18,7 +20,8 @@ interface Props {
   dia: string;
   hoy: string;
   onDia: (d: string) => void;
-  cargando: boolean;
+  estado: EstadoDia;
+  onReintentar: () => void;
   nombreTienda: (cod: string) => string;
   /** Imprime el resumen (la hoja que ya existía). */
   onImprimirResumen: () => void;
@@ -27,7 +30,7 @@ interface Props {
 }
 
 export function VistaHistorial({
-  records, nameChanges, palletSlots, allGroups, dia, hoy, onDia, cargando, nombreTienda, onImprimirResumen, onAbrir,
+  records, nameChanges, palletSlots, allGroups, dia, hoy, onDia, estado, onReintentar, nombreTienda, onImprimirResumen, onAbrir,
 }: Props) {
   const porClave = useMemo(() => slotsPorClave(palletSlots), [palletSlots]);
   const resumen = useMemo(() => resumenHistorial(records, porClave), [records, porClave]);
@@ -35,7 +38,7 @@ export function VistaHistorial({
     .sort((a, b) => new Date(b.printed_at).getTime() - new Date(a.printed_at).getTime())
     .map(r => {
       const slots = porClave[r.state_key] ?? [];
-      const conteo = contar(slots);
+      const { conteo } = unidadesImpresas(r, porClave);
       const contenido = contenidoDe(r.state_key, allGroups, slots).join(' · ');
       return {
         r, conteo, cod: r.state_key.split('__')[0],
@@ -54,7 +57,12 @@ export function VistaHistorial({
     ]),
   ));
 
-  const etiquetas = resumen.etiquetas.P + resumen.etiquetas.B + resumen.etiquetas.cajas;
+  const etiquetas = totalConteo(resumen.etiquetas);
+  // Un «0» afirma que no hubo: hasta que la base conteste va «—».
+  const listo = estado === 'listo';
+  const sinDatos = <span className="pk-sub">—</span>;
+  const sinExportar = !listo || records.length === 0;
+  const notaLateral = estado === 'cargando' ? 'Cargando…' : '—';
 
   return (
     <main className="pk-main pk-seguimiento" aria-label="Historial del día">
@@ -63,16 +71,17 @@ export function VistaHistorial({
           <span className="pk-h1">Historial del día</span>
           <span style={{ marginLeft: 10 }}><SelectorDia dia={dia} hoy={hoy} onDia={onDia} /></span>
           <span className="pk-sp" />
-          <button type="button" className="pk-btn" onClick={onImprimirResumen} disabled={records.length === 0}>Imprimir resumen</button>
-          <button type="button" className="pk-btn" onClick={exportar} disabled={records.length === 0}>Exportar</button>
+          <button type="button" className="pk-btn" onClick={onImprimirResumen} disabled={sinExportar}>Imprimir resumen</button>
+          <button type="button" className="pk-btn" onClick={exportar} disabled={sinExportar}>Exportar</button>
         </div>
         <div className="pk-kpis">
-          <div className="pk-kpi"><span className="l">Impresiones</span><span className="v">{resumen.impresiones}</span></div>
+          <div className="pk-kpi"><span className="l">Impresiones</span><span className="v">{listo ? resumen.impresiones : sinDatos}</span></div>
           <div className="pk-kpi"><span className="l">Etiquetas</span>
-            <span className="v">{etiquetas} {etiquetas > 0 && <small>{textoConteo(resumen.etiquetas)}</small>}</span></div>
+            <span className="v">{listo ? etiquetas : sinDatos} {listo && etiquetas > 0 && <small>{textoConteo(resumen.etiquetas)}</small>}</span></div>
           <div className="pk-kpi"><span className="l">Reimpresiones</span>
-            <span className="v" style={resumen.reimpresiones > 0 ? { color: '#8A4A06' } : undefined}>{resumen.reimpresiones}</span></div>
-          <div className="pk-kpi"><span className="l">Cambios de nombre</span><span className="v">{nameChanges.length}</span></div>
+            <span className="v" title="Veces de más: un encargado impreso 3 veces son 2 reimpresiones"
+              style={resumen.reimpresiones > 0 ? { color: '#8A4A06' } : undefined}>{listo ? resumen.reimpresiones : sinDatos}</span></div>
+          <div className="pk-kpi"><span className="l">Cambios de nombre</span><span className="v">{listo ? nameChanges.length : sinDatos}</span></div>
         </div>
       </div>
 
@@ -80,12 +89,12 @@ export function VistaHistorial({
         <div className="pk-dos hist">
           <div className="pk-card tabla">
             <div className="pk-card-t">Impresiones</div>
-            {cargando && records.length === 0 ? (
-              <div className="pk-vacio" style={{ margin: 14 }}><span>Cargando historial…</span></div>
+            {estado !== 'listo' ? (
+              <div style={{ margin: 14 }}><AvisoDelDia estado={estado} onReintentar={onReintentar} /></div>
             ) : records.length === 0 ? (
               <div className="pk-vacio" style={{ margin: 14 }}>
                 <b>{esHoy ? 'Sin impresiones hoy' : 'Sin impresiones ese día'}</b>
-                <span>Aparecen acá cuando se imprimen etiquetas.</span>
+                <span>Aparecen aquí cuando se imprimen etiquetas.</span>
               </div>
             ) : (
               <table className="pk-tabla" aria-label="Impresiones">
@@ -131,7 +140,9 @@ export function VistaHistorial({
           <div className="pk-col">
             <div className="pk-card">
               <div className="pk-card-t">Resumen por tienda</div>
-              {resumen.porTienda.length === 0 ? (
+              {!listo ? (
+                <div className="pk-sub" style={{ padding: '12px 14px' }}>{notaLateral}</div>
+              ) : resumen.porTienda.length === 0 ? (
                 <div className="pk-sub" style={{ padding: '12px 14px' }}>Sin tiendas impresas.</div>
               ) : (
                 <table className="pk-tabla" aria-label="Resumen por tienda">
@@ -149,7 +160,9 @@ export function VistaHistorial({
             </div>
             <div className="pk-card">
               <div className="pk-card-t">Cambios de nombre</div>
-              {cambios.length === 0 ? (
+              {!listo ? (
+                <div className="pk-sub" style={{ padding: '12px 14px' }}>{notaLateral}</div>
+              ) : cambios.length === 0 ? (
                 <div className="pk-sub" style={{ padding: '12px 14px' }}>Nadie cambió nombres {esHoy ? 'hoy' : 'ese día'}.</div>
               ) : (
                 <table className="pk-tabla" aria-label="Cambios de nombre">

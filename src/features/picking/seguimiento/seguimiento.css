@@ -287,3 +287,11 @@ button.pk-tarjeta:focus-visible{outline:2px solid #2B4BC8;outline-offset:2px}
 .pk-rdia{font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;border:1px solid #CBD5E1;background:#F8FAFC;color:#334155;cursor:pointer;font-family:inherit}
 .pk-rdia:hover{border-color:#16A34A;color:#166534;background:#F0FDF4}
 .pk-rrevisados{margin:0;font-size:12.5px;color:#64748B;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+
+/* ── Historial en el teléfono: una tarjeta por encargado impreso (31/12/2026), sobre .pk-tarjeta ── */
+ul.pk-tarjetas{list-style:none;margin:0;padding:0}
+.pk-hist-tarjeta .cod{font-family:'IBM Plex Mono',monospace;font-size:13px;font-weight:700;color:#475569;flex-shrink:0}
+.pk-hist-tarjeta .hora{margin-left:auto;flex-shrink:0;font-family:'IBM Plex Mono',monospace;font-size:12px;color:#64748B}
+.pk-hist-tarjeta .fila{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
+.pk-hist-tarjeta .cuenta{font-size:16px;font-weight:800;color:#1E3A8A;font-variant-numeric:tabular-nums}
+.pk-hist-tarjeta .batch{font-family:'IBM Plex Mono',monospace;font-size:12px;color:#6D28D9}

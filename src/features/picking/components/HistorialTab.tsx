@@ -1,13 +1,17 @@
 'use client';
 
-import { useState, useMemo, useCallback, useEffect } from 'react';
+import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { RotateCcw, Printer, Inbox } from 'lucide-react';
 import type { PickerGroup, PrintRecord, PickerNameChange, PalletSlot } from '../picking-types';
 import { TipoBadge } from './TipoBadge';
 import { fmtHoraChile } from '@/lib/fechaChile';
 import { escapeHtml } from '@/lib/escapeHtml';
 import { todayISO } from '../picking-utils';
-import { fetchActivity, type ActivityData } from '../seguimiento/cargarDia';
+import { contarImpresiones } from '../seguimiento/cargarDia';
+import { estadoDeHoy, type RespuestaDeHoy } from '../seguimiento/diaMirado';
+import { useDiaMirado } from '../seguimiento/useDiaMirado';
+import { AvisoDelDia } from '../seguimiento/AvisoDelDia';
+import { resumenHistorial, slotsPorClave, textoConteo, textoTipos, unidadesImpresas } from '../seguimiento/historial';
 import { VistaHistorial } from '../seguimiento/VistaHistorial';
 
 const CAT_COLOR: Record<string, { bg: string; color: string; border: string }> = {
@@ -39,7 +43,8 @@ interface Props {
   nameChanges: PickerNameChange[];
   records:     PrintRecord[];
   palletSlots: PalletSlot[];
-  onRefresh:   () => void;
+  /** Vuelve a pedir las impresiones de hoy. Se espera a que termine antes de decir «Actualizado». */
+  onRefresh:   () => void | Promise<void>;
   /** Escritorio: el rediseño (VistaHistorial), con días anteriores. Teléfono: la vista de hoy. */
   escritorio?: boolean;
   nombreTienda?: (cod: string) => string;
@@ -52,32 +57,44 @@ export function HistorialTab({
 }: Props) {
   // Día que se mira. Hoy usa los datos en vivo; otro día se lee de la base (solo en escritorio).
   const hoy = todayISO();
-  const [dia, setDia] = useState(hoy);
-  const [otroDia, setOtroDia] = useState<ActivityData | null>(null);
-  const [cargandoDia, setCargandoDia] = useState(false);
+  const [diaElegido, setDia] = useState(hoy);
+  // El teléfono no tiene selector de día: muestra siempre hoy, también si se cruza la medianoche.
+  const dia = escritorio ? diaElegido : hoy;
   const esHoy = dia === hoy;
-  useEffect(() => {
-    if (esHoy) { setOtroDia(null); return; }
-    let cancelado = false;
-    setCargandoDia(true);
-    fetchActivity(dia)
-      .then(d => { if (!cancelado) setOtroDia(d); })
-      .finally(() => { if (!cancelado) setCargandoDia(false); });
-    return () => { cancelado = true; };
-  }, [dia, esHoy]);
+  const otroDia = useDiaMirado(dia, !esHoy);
   const { records, nameChanges, palletSlots } = useMemo(() => esHoy
     ? { records: recordsHoy, nameChanges: nameChangesHoy, palletSlots: palletSlotsHoy }
-    : { records: otroDia?.printRecords ?? [], nameChanges: otroDia?.nameChanges ?? [], palletSlots: otroDia?.palletSlots ?? [] },
-  [esHoy, recordsHoy, nameChangesHoy, palletSlotsHoy, otroDia]);
+    : { records: otroDia.datos.printRecords, nameChanges: otroDia.datos.nameChanges, palletSlots: otroDia.datos.palletSlots },
+  [esHoy, recordsHoy, nameChangesHoy, palletSlotsHoy, otroDia.datos]);
+
   const [loading,  setLoading]  = useState(false);
   const [loadedAt, setLoadedAt] = useState<Date | null>(null);
+  const [respuestaHoy, setRespuestaHoy] = useState<RespuestaDeHoy | null>(null);
+  const pedidoRef = useRef(0);
 
+  // La hora de «Actualizado» se pone cuando la base contestó, no al apretar el botón: antes salía
+  // al instante, aunque las filas no llegaran nunca (31/12/2026). `onRefresh` no avisa si falló;
+  // por eso se cuenta aparte, sin bajar filas.
   const load = useCallback(async () => {
+    const pedido = ++pedidoRef.current;
     setLoading(true);
-    onRefresh();
-    setLoadedAt(new Date());
+    const [, total] = await Promise.all([onRefresh(), contarImpresiones(hoy)]);
+    if (pedido !== pedidoRef.current) return;
+    setRespuestaHoy({ dia: hoy, total });
+    if (total !== null) setLoadedAt(new Date());
     setLoading(false);
-  }, [onRefresh]);
+  }, [onRefresh, hoy]);
+  useEffect(() => {
+    if (!esHoy) return;
+    void load();
+    // Al salir, lo que quede en camino ya no cuenta.
+    return () => { pedidoRef.current += 1; };
+  }, [esHoy, load]);
+  const noSeActualizo = !loading && respuestaHoy?.total === null;
+
+  const estado = !esHoy ? otroDia.estado : loading && recordsHoy.length === 0 ? 'cargando' : estadoDeHoy(respuestaHoy, hoy, recordsHoy.length);
+  const listo = estado === 'listo';
+  const reintentar = esHoy ? () => void load() : otroDia.reintentar;
 
   // Categorías por state_key desde los grupos de Odoo
   const catsByKey = useMemo(() => {
@@ -90,66 +107,36 @@ export function HistorialTab({
     return map;
   }, [allGroups, esHoy]);
 
-  // Pallets y bultos reales por state_key desde picking_pallets
-  const unitsByKey = useMemo(() => {
-    const map: Record<string, { pallets: number; bultos: number; tipos: string[] }> = {};
-    for (const s of palletSlots) {
-      if (!map[s.state_key]) map[s.state_key] = { pallets: 0, bultos: 0, tipos: [] };
-      if (s.tipo === 'P') map[s.state_key].pallets++;
-      if (s.tipo === 'B') map[s.state_key].bultos++;
-      if (!map[s.state_key].tipos.includes(s.tipo)) map[s.state_key].tipos.push(s.tipo);
-    }
-    return map;
-  }, [palletSlots]);
-
+  // Las cuentas salen de `historial.ts`, las mismas del Historial de escritorio. Antes esta vista y la
+  // hoja impresa tenían la suya, que solo sumaba los `P` y los `B`: los contenedores y las cajas no
+  // aparecían en ninguna parte (31/12/2026).
+  const porClave = useMemo(() => slotsPorClave(palletSlots), [palletSlots]);
+  const resumen  = useMemo(() => resumenHistorial(records, porClave), [records, porClave]);
+  const { P: totalPallets, B: totalBultos, cajas: totalCajas } = resumen.etiquetas;
   const uniquePickers = new Set(records.map(r => r.picker_label)).size;
-  const uniqueStores  = new Set(records.map(r => r.state_key.split('__')[0])).size;
-
-  // Resumen por tienda
-  const byStore = useMemo(() => {
-    const map: Record<string, { pallets: number; bultos: number; cats: Set<string> }> = {};
-    // Un encargado impreso dos veces tiene las mismas etiquetas: se cuenta una vez, como en el
-    // Historial de escritorio (`resumenHistorial`). Antes cada reimpresión volvía a sumarlas.
-    const contadas = new Set<string>();
-    for (const r of records) {
-      const cod = r.state_key.split('__')[0];
-      if (!map[cod]) map[cod] = { pallets: 0, bultos: 0, cats: new Set() };
-      if (!contadas.has(r.state_key)) {
-        contadas.add(r.state_key);
-        const u = unitsByKey[r.state_key];
-        map[cod].pallets += u?.pallets ?? 0;
-        map[cod].bultos  += u?.bultos  ?? 0;
-      }
-      (catsByKey[r.state_key] ?? []).forEach(c => map[cod].cats.add(c));
-    }
-    return map;
-  }, [records, catsByKey, unitsByKey]);
-
-  // Los totales son la suma de la tabla por tienda: solo encargados impresos. Antes sumaban
-  // también las unidades de encargados sin imprimir, y no calzaban con la tabla de abajo ni con
-  // el Historial de escritorio.
-  const totalPallets = useMemo(() => Object.values(byStore).reduce((s, u) => s + u.pallets, 0), [byStore]);
-  const totalBultos  = useMemo(() => Object.values(byStore).reduce((s, u) => s + u.bultos,  0), [byStore]);
+  const uniqueStores  = resumen.porTienda.length;
+  const catsDeTienda = (cod: string) => [...new Set(records
+    .filter(r => r.state_key.split('__')[0] === cod).flatMap(r => catsByKey[r.state_key] ?? []))];
+  const textoImpresiones = `${records.length} ${records.length === 1 ? 'impresión' : 'impresiones'}`;
 
   function exportHistorial() {
-    if (!records.length) return;
+    if (!listo || !records.length) return;
     const win = window.open('', '_blank');
     if (!win) return;
     const rows = records.map((r, i) => {
       const hora    = fmtHoraChile(r.printed_at);
       const tienda  = escapeHtml(r.state_key.split('__')[0]);
-      const u       = unitsByKey[r.state_key];
-      const tipos   = u?.tipos ?? [r.tipo];
-      const tipotxt = tipos.map(t => t === 'B' ? 'Bulto' : t === 'C' ? 'Contenedor' : t === 'CH' ? 'Chocolate' : 'Pallet').join(' + ');
+      const { conteo, tipos } = unidadesImpresas(r, porClave);
+      const tipotxt = textoTipos(tipos);
       const cats    = escapeHtml((catsByKey[r.state_key] ?? []).join(', ') || '—');
       const reimpr = (r.print_count ?? 1) > 1 ? ` ×${r.print_count}` : '';
       return `<tr class="${i % 2 === 0 ? '' : 'alt'}">
 <td class="mono">${hora}</td><td>${escapeHtml(r.picker_label)}</td>
 <td class="mono">${tienda}</td><td class="mono">${escapeHtml((r.batch || '—') + reimpr)}</td><td>${cats}</td>
-<td class="r">${u?.pallets ?? 0}</td><td class="r">${u?.bultos ?? 0}</td><td>${escapeHtml(tipotxt)}</td></tr>`;
+<td class="r">${conteo.P}</td><td class="r">${conteo.B}</td><td class="r">${conteo.cajas}</td><td>${escapeHtml(tipotxt)}</td></tr>`;
     }).join('');
-    const storeRows = Object.entries(byStore).map(([cod, { pallets, bultos, cats }]) =>
-      `<tr><td class="mono cod">${escapeHtml(cod)}</td><td>${escapeHtml([...cats].join(', ') || '—')}</td><td class="r big">${pallets}</td><td class="r big">${bultos}</td></tr>`
+    const storeRows = resumen.porTienda.map(({ cod, conteo }) =>
+      `<tr><td class="mono cod">${escapeHtml(cod)}</td><td>${escapeHtml(catsDeTienda(cod).join(', ') || '—')}</td><td class="r big">${conteo.P}</td><td class="r big">${conteo.B}</td><td class="r big">${conteo.cajas}</td></tr>`
     ).join('');
     win.document.write(`<!DOCTYPE html><html lang="es"><head>
 <meta charset="utf-8"><title>Historial del día — Picking</title>
@@ -173,16 +160,16 @@ footer{margin-top:10px;font-size:10px;color:#999;text-align:right}
 </style></head><body><header>
 <div><h1>Historial del día — Picking</h1>
 <div class="sub">${new Date(dia + 'T12:00:00').toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</div></div>
-<div class="meta">Generado: ${new Date().toLocaleString('es-CL')}<br>${records.length} impresión${records.length !== 1 ? 'es' : ''} · ${totalPallets} pallets · ${totalBultos} bultos</div>
+<div class="meta">Generado: ${new Date().toLocaleString('es-CL')}<br>${textoImpresiones} · ${totalPallets} pallets · ${totalBultos} bultos · ${totalCajas} ${totalCajas === 1 ? 'caja' : 'cajas'}</div>
 </header>
 <table><thead><tr>
-<th>Hora</th><th>Picker</th><th>Tienda</th><th>Batch</th><th>Contenido</th><th class="r">Pallets</th><th class="r">Bultos</th><th>Tipo</th>
+<th>Hora</th><th>Picker</th><th>Tienda</th><th>Batch</th><th>Contenido</th><th class="r">Pallets</th><th class="r">Bultos</th><th class="r">Cajas</th><th>Tipo</th>
 </tr></thead><tbody>${rows}</tbody><tfoot><tr>
-<td colspan="5"><strong>TOTAL</strong> · ${records.length} impresión${records.length !== 1 ? 'es' : ''} · ${uniquePickers} pickers · ${uniqueStores} tiendas</td>
-<td class="r">${totalPallets}</td><td class="r">${totalBultos}</td><td></td>
+<td colspan="5"><strong>TOTAL</strong> · ${textoImpresiones} · ${uniquePickers} pickers · ${uniqueStores} tiendas</td>
+<td class="r">${totalPallets}</td><td class="r">${totalBultos}</td><td class="r">${totalCajas}</td><td></td>
 </tr></tfoot></table>
 <h2>Resumen por tienda</h2>
-<table><thead><tr><th>Tienda</th><th>Contenido</th><th class="r">Pallets</th><th class="r">Bultos</th></tr></thead>
+<table><thead><tr><th>Tienda</th><th>Contenido</th><th class="r">Pallets</th><th class="r">Bultos</th><th class="r">Cajas</th></tr></thead>
 <tbody>${storeRows}</tbody></table>
 <footer>KiosClub · Exportado el ${new Date().toLocaleString('es-CL')}</footer>
 <button class="print-btn" onclick="window.print()">Imprimir</button>
@@ -193,7 +180,7 @@ footer{margin-top:10px;font-size:10px;color:#999;text-align:right}
   if (escritorio) {
     return (
       <VistaHistorial records={records} nameChanges={nameChanges} palletSlots={palletSlots} allGroups={esHoy ? allGroups : []}
-        dia={dia} hoy={hoy} onDia={setDia} cargando={cargandoDia} nombreTienda={nombreTienda}
+        dia={dia} hoy={hoy} onDia={setDia} estado={estado} onReintentar={reintentar} nombreTienda={nombreTienda}
         onImprimirResumen={exportHistorial} onAbrir={onAbrir} />
     );
   }
@@ -211,6 +198,11 @@ footer{margin-top:10px;font-size:10px;color:#999;text-align:right}
                 Actualizado: {loadedAt.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })}
               </div>
             )}
+            {noSeActualizo && listo && (
+              <div className="text-[12px] mt-0.5 font-semibold" role="alert" style={{ color: '#B42318' }}>
+                No se pudo actualizar. Lo de abajo es lo último que llegó.
+              </div>
+            )}
           </div>
           <div className="flex gap-2">
             <button onClick={() => void load()} disabled={loading}
@@ -220,8 +212,8 @@ footer{margin-top:10px;font-size:10px;color:#999;text-align:right}
               Actualizar
             </button>
             {records.length > 0 && (
-              <button onClick={exportHistorial}
-                className="flex items-center gap-1.5 text-[13px] font-medium px-3 py-1.5 rounded cursor-pointer"
+              <button onClick={exportHistorial} disabled={loading}
+                className="flex items-center gap-1.5 text-[13px] font-medium px-3 py-1.5 rounded cursor-pointer disabled:opacity-40"
                 style={{ background: '#2563EB', color: '#fff', border: 'none' }}>
                 <Printer size={13} />
                 Exportar
@@ -230,18 +222,20 @@ footer{margin-top:10px;font-size:10px;color:#999;text-align:right}
           </div>
         </div>
 
-        {records.length > 0 && (
+        {(records.length > 0 || estado === 'cargando') && (
           <div className="flex gap-2.5 mt-3 flex-wrap">
             {[
-              { label: 'Impresiones', value: records.length },
+              { label: 'Impresiones', value: resumen.impresiones },
+              { label: 'Reimpr.',     value: resumen.reimpresiones },
               { label: 'Pickers',     value: uniquePickers },
               { label: 'Tiendas',     value: uniqueStores },
               { label: 'Pallets',     value: totalPallets },
               { label: 'Bultos',      value: totalBultos },
+              { label: 'Cajas',       value: totalCajas },
             ].map(({ label, value }) => (
               <div key={label} className="text-center px-3 py-1.5 rounded"
                 style={{ background: '#F8FAFC', border: '1px solid #E2E8F0' }}>
-                <div className="text-[17px] font-black leading-tight" style={{ color: '#1E293B' }}>{value}</div>
+                <div className="text-[17px] font-black leading-tight" style={{ color: '#1E293B' }}>{listo ? value : '—'}</div>
                 <div className="text-[10px] uppercase tracking-wide" style={{ color: '#94A3B8' }}>{label}</div>
               </div>
             ))}
@@ -250,7 +244,9 @@ footer{margin-top:10px;font-size:10px;color:#999;text-align:right}
       </div>
 
       <div className="flex-1 overflow-y-auto px-4 pb-6">
-        {records.length === 0 ? (
+        {estado !== 'listo' ? (
+          <div className="mt-4"><AvisoDelDia estado={estado} onReintentar={reintentar} /></div>
+        ) : records.length === 0 ? (
           <div className="text-center py-16">
             <Inbox size={40} className="mx-auto mb-3" style={{ color: '#64748B', opacity: 0.3 }} aria-hidden="true" />
             <div className="text-[15px] font-semibold" style={{ color: '#64748B' }}>Sin impresiones hoy</div>
@@ -260,99 +256,60 @@ footer{margin-top:10px;font-size:10px;color:#999;text-align:right}
           </div>
         ) : (
           <>
-            {/* Resumen por día (arriba, antes de la tabla) */}
+            {/* Resumen por tienda (arriba, antes de la lista) */}
             <div className="mt-4 mb-2">
               <div className="text-[11px] font-semibold uppercase tracking-widest mb-2" style={{ color: '#94A3B8' }}>
-                Resumen por día
+                Resumen por tienda
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
-                {Object.entries(byStore).map(([cod, { pallets, bultos, cats }]) => (
+                {resumen.porTienda.map(({ cod, conteo }) => (
                   <div key={cod} className="rounded-xl px-3.5 py-3"
                     style={{ background: '#fff', border: '1.5px solid #CBD5E1', boxShadow: '0 2px 6px rgba(15,23,42,0.08), 0 1px 2px rgba(15,23,42,0.04)' }}>
-                    <div className="flex items-baseline justify-between gap-2 mb-1">
+                    <div className="flex items-baseline justify-between gap-x-2 gap-y-1 mb-1 flex-wrap">
                       <span className="font-mono font-black text-[14px]" style={{ color: '#1E293B' }}>{cod}</span>
-                      <div className="flex items-baseline gap-1.5">
-                        {pallets > 0 && (
-                          <span className="font-black text-[16px] leading-none" style={{ color: '#1E40AF' }}>{pallets}<span className="text-[10px] font-semibold ml-0.5">P</span></span>
-                        )}
-                        {bultos > 0 && (
-                          <span className="font-black text-[16px] leading-none" style={{ color: '#15803D' }}>{bultos}<span className="text-[10px] font-semibold ml-0.5">B</span></span>
-                        )}
-                      </div>
+                      <span className="font-black text-[14px] leading-none" style={{ color: '#1E40AF' }}>{textoConteo(conteo) || '—'}</span>
                     </div>
-                    <CatPills cats={[...cats]} />
+                    <CatPills cats={catsDeTienda(cod)} />
                   </div>
                 ))}
               </div>
             </div>
 
-            {/* Tabla principal */}
-            <div className="mt-4 rounded overflow-hidden" style={{ border: '1px solid #E2E8F0', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
-              <table className="w-full" style={{ borderCollapse: 'collapse', fontSize: 13 }}>
-                <caption className="sr-only">Impresiones del día</caption>
-                <thead>
-                  <tr style={{ background: '#1E293B', color: '#fff' }}>
-                    <th scope="col" className="text-left px-4 py-3 font-semibold text-[12px]">Hora</th>
-                    <th scope="col" className="text-left px-4 py-3 font-semibold text-[12px]">Picker</th>
-                    <th scope="col" className="text-left px-4 py-3 font-semibold text-[12px]">Tienda</th>
-                    <th scope="col" className="text-left px-4 py-3 font-semibold text-[12px]">Batch</th>
-                    <th scope="col" className="text-left px-4 py-3 font-semibold text-[12px]">Contenido</th>
-                    <th scope="col" className="text-right px-4 py-3 font-semibold text-[12px]">Pallets</th>
-                    <th scope="col" className="text-right px-4 py-3 font-semibold text-[12px]">Bultos</th>
-                    <th scope="col" className="text-center px-4 py-3 font-semibold text-[12px]">Impr.</th>
-                    <th scope="col" className="text-center px-4 py-3 font-semibold text-[12px]">Tipo</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {records.map((r, i) => {
-                    const u    = unitsByKey[r.state_key];
-                    const tipos = u?.tipos ?? [r.tipo];
-                    return (
-                      <tr key={r.state_key + r.printed_at} style={{ background: i % 2 === 0 ? '#fff' : '#F8FAFC', borderBottom: '1px solid #F1F5F9' }}>
-                        <td className="px-4 py-2.5 font-mono text-[12px]" style={{ color: '#94A3B8' }}>
-                          {fmtHoraChile(r.printed_at)}
-                        </td>
-                        <td className="px-4 py-2.5 font-medium text-[13px]" style={{ color: '#1E293B' }}>
-                          {r.picker_label}
-                        </td>
-                        <td className="px-4 py-2.5 font-mono font-bold text-[12px]" style={{ color: '#475569' }}>
-                          {r.state_key.split('__')[0]}
-                        </td>
-                        <td className="px-4 py-2.5 font-mono text-[12px]" style={{ color: r.batch ? '#6D28D9' : '#CBD5E1' }}>
-                          {r.batch || '—'}
-                        </td>
-                        <td className="px-4 py-2.5">
-                          <CatPills cats={catsByKey[r.state_key] ?? []} />
-                        </td>
-                        <td className="px-4 py-2.5 text-right font-bold text-[13px]" style={{ color: '#1E40AF' }}>
-                          {u?.pallets ?? 0}
-                        </td>
-                        <td className="px-4 py-2.5 text-right font-bold text-[13px]" style={{ color: '#15803D' }}>
-                          {u?.bultos ?? 0}
-                        </td>
-                        <td className="px-4 py-2.5 text-center text-[12px] font-bold"
-                          style={{ color: (r.print_count ?? 1) > 1 ? '#B45309' : '#94A3B8' }}>
-                          {(r.print_count ?? 1) > 1 ? `↻ ×${r.print_count}` : '×1'}
-                        </td>
-                        <td className="px-4 py-2.5 text-center">
-                          <TipoBadge tipos={tipos} />
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-                <tfoot>
-                  <tr style={{ background: '#F8FAFC', borderTop: '2px solid #E2E8F0' }}>
-                    <td className="px-4 py-3 font-semibold text-[12px]" colSpan={5} style={{ color: '#475569' }}>
-                      TOTAL · {records.length} impresión{records.length !== 1 ? 'es' : ''} · {uniquePickers} pickers · {uniqueStores} tiendas
-                    </td>
-                    <td className="px-4 py-3 text-right font-black text-[14px]" style={{ color: '#1E40AF' }}>{totalPallets}</td>
-                    <td className="px-4 py-3 text-right font-black text-[14px]" style={{ color: '#15803D' }}>{totalBultos}</td>
-                    <td />
-                    <td />
-                  </tr>
-                </tfoot>
-              </table>
+            {/* Una tarjeta por encargado impreso. Era una tabla de nueve columnas que en el teléfono
+                se cortaba en Contenido: Pallets, Bultos y Tipo no se podían ver (31/12/2026). */}
+            <div className="mt-4">
+              <div className="text-[11px] font-semibold uppercase tracking-widest mb-2" style={{ color: '#94A3B8' }}>
+                Impresiones
+              </div>
+              <ul className="pk-tarjetas" aria-label="Impresiones del día">
+                {records.map(r => {
+                  const { conteo, tipos } = unidadesImpresas(r, porClave);
+                  const veces = r.print_count ?? 1;
+                  return (
+                    <li key={r.state_key + r.printed_at} className="pk-tarjeta pk-hist-tarjeta">
+                      <div className="t1">
+                        <span className="cod">{r.state_key.split('__')[0]}</span>
+                        <span className="nom">{r.picker_label}</span>
+                        <span className="hora">{fmtHoraChile(r.printed_at)}</span>
+                      </div>
+                      <div className="fila">
+                        <b className="cuenta">{textoConteo(conteo) || 'Sin unidades'}</b>
+                        <TipoBadge tipos={tipos} />
+                        {veces > 1 && <span className="pk-pill warn">Impreso ×{veces}</span>}
+                      </div>
+                      {(r.batch || (catsByKey[r.state_key] ?? []).length > 0) && (
+                        <div className="fila">
+                          {r.batch && <span className="batch">{r.batch}</span>}
+                          {(catsByKey[r.state_key] ?? []).length > 0 && <CatPills cats={catsByKey[r.state_key]} />}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+              <div className="text-[12px] font-semibold mt-3" style={{ color: '#475569' }}>
+                Total · {textoImpresiones} · {textoConteo(resumen.etiquetas) || 'sin unidades'} · {uniquePickers} {uniquePickers === 1 ? 'picker' : 'pickers'} · {uniqueStores} {uniqueStores === 1 ? 'tienda' : 'tiendas'}
+              </div>
             </div>
 
           </>
@@ -364,8 +321,8 @@ footer{margin-top:10px;font-size:10px;color:#999;text-align:right}
             <div className="text-[11px] font-semibold uppercase tracking-widest mb-2" style={{ color: '#94A3B8' }}>
               Cambios de nombre · hoy
             </div>
-            <div className="rounded overflow-hidden" style={{ border: '1px solid #E2E8F0', boxShadow: '0 1px 3px rgba(0,0,0,0.04)' }}>
-              <table className="w-full" style={{ borderCollapse: 'collapse', fontSize: 12 }}>
+            <div className="rounded overflow-x-auto" style={{ border: '1px solid #E2E8F0', boxShadow: '0 1px 3px rgba(0,0,0,0.04)' }}>
+              <table className="w-full" style={{ borderCollapse: 'collapse', fontSize: 12, minWidth: 560 }}>
                 <caption className="sr-only">Cambios de nombre del día</caption>
                 <thead>
                   <tr style={{ background: '#1E293B', color: '#fff' }}>
