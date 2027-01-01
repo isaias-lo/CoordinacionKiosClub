@@ -82,11 +82,36 @@ export function repartirPorListaDePickers<T extends FilaDePicker>(
   filas: readonly T[],
   esDePickers: (cuenta: string) => boolean,
 ): Reparto<T> {
+  return repartir(filas, f => cuentasDe(f).some(esDePickers));
+}
+
+/**
+ * El mismo reparto dentro de cada área (31/12/2026).
+ *
+ * «Todas» pasaba por la lista de pickers y Seco, Chocolates y Congelados no: el chip mostraba gente que «Todas»
+ * escondía, los conteos no calzaban y el aviso «operaciones fuera de la tabla» era falso con un chip puesto.
+ *
+ * Quién entra se decide por PERSONA con las filas de «Todas», no área por área: quien usó en Congelados una cuenta que
+ * no está en la lista, y en Seco una que sí, está en «Todas» con todo lo suyo y tiene que estar en sus dos áreas.
+ *
+ * Es solo para MOSTRAR. El bono se calcula con las áreas sin filtrar, como la hoja de la jefatura.
+ */
+export function repartirPorAreas<T extends FilaDePicker>(
+  porArea: Readonly<Record<string, readonly T[]>>,
+  filasDeTodas: readonly FilaDePicker[],
+  esDePickers: (cuenta: string) => boolean,
+): Record<string, Reparto<T>> {
+  const personas = new Set(repartirPorListaDePickers(filasDeTodas, esDePickers).dentro.map(f => f.name));
+  return Object.fromEntries(Object.entries(porArea).map(([area, filas]) =>
+    [area, repartir(filas, f => personas.has(f.name) || cuentasDe(f).some(esDePickers))]));
+}
+
+function repartir<T extends FilaDePicker>(filas: readonly T[], entra: (f: T) => boolean): Reparto<T> {
   const dentro: T[] = [];
   const fuera: T[] = [];
 
   for (const f of filas) {
-    if (cuentasDe(f).some(esDePickers)) dentro.push(f);
+    if (entra(f)) dentro.push(f);
     else fuera.push(f);
   }
 

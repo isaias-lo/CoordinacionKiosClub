@@ -10,7 +10,7 @@ import { isAllowedPicker, buildPickerKeyList } from '../picking-utils';
 import { avisoOdoo, motivoOdoo } from '../avisoOdoo';
 import { VistaEstadisticas } from '../seguimiento/VistaEstadisticas';
 import { avisosDeLaCarga } from '../seguimiento/cargaDeEstadisticas';
-import { repartirPorListaDePickers } from '../seguimiento/filtroPickers';
+import { repartirPorAreas, repartirPorListaDePickers, type Reparto } from '../seguimiento/filtroPickers';
 
 interface Props {
   hasOdoo:        boolean;
@@ -23,6 +23,10 @@ interface Props {
    *  El aviso decía qué hacer y no llevaba. */
   onAbrirConfig?: () => void;
 }
+
+/** Las filas que entran de cada área. */
+const soloDentro = <T,>(areas: Record<string, Reparto<T>>): Record<string, T[]> =>
+  Object.fromEntries(Object.entries(areas).map(([area, r]) => [area, r.dentro]));
 
 export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, escritorio = false,
                           onAbrirConfig }: Props) {
@@ -70,7 +74,7 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
         pedir(previo.desde, previo.hasta, true).catch(() => null),
       ]);
       const data = (await res.json()) as {
-        stats?: PickerStatRow[]; error?: string; sinMedir?: number; truncado?: boolean;
+        stats?: PickerStatRow[]; error?: string; sinMedir?: number; sinResponsable?: number; truncado?: boolean;
         unidadesDudosas?: boolean; porEspecialidad?: Record<string, PickerStatRow[]>;
         /** `false` = la hoja de olas no respondió y los nombres son los dueños actuales. */
         registroOlas?: boolean;
@@ -88,7 +92,7 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
         : null;
       const newCache: StatsCache = { cachedAt: new Date().toISOString(), rows: data.stats ?? [], desde: from, hasta: to,
         rowsPrevio: dPrevio?.stats ?? undefined, previoDesde: previo.desde, previoHasta: previo.hasta,
-        sinMedir: data.sinMedir, truncado: data.truncado, unidadesDudosas: data.unidadesDudosas,
+        sinMedir: data.sinMedir, sinResponsable: data.sinResponsable, truncado: data.truncado, unidadesDudosas: data.unidadesDudosas,
         porEspecialidad: data.porEspecialidad, porEspecialidadPrevio: dPrevio?.porEspecialidad ?? undefined,
         registroOlas: data.registroOlas, noValidadasATiempo: data.noValidadasATiempo, usoDePacks: data.usoDePacks,
         // Qué llegó, para avisar lo que no (`cargaDeEstadisticas.ts`). El período anterior falla en
@@ -137,12 +141,24 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
       ? repartirPorListaDePickers(cache.rowsPrevio, esDePickers).dentro : null),
     [cache, previoComparable, esDePickers],
   );
-  // Con un chip puesto, la flecha compara contra la MISMA especialidad del período anterior (ver
-  // `previoDelChip`). Sin el filtro de pickers, igual que las filas del chip que se muestran.
+  // Sin filtrar, para el bono: se calcula con TODOS los de Odoo, como la hoja de la jefatura.
   const porEspecialidadPrevio = useMemo(
     () => (cache?.porEspecialidadPrevio && previoComparable && previoVigente(cache) ? cache.porEspecialidadPrevio : null),
     [cache, previoComparable],
   );
+
+  // Y filtrado por la lista de pickers, para MOSTRAR: los chips, la tabla y su flecha, que compara contra la MISMA
+  // especialidad del período anterior (`previoDelChip`). Hasta el 31/12/2026 las áreas no pasaban por la lista y
+  // «Todas» sí. Ver `repartirPorAreas`.
+  const areas = useMemo(
+    () => (cache?.porEspecialidad ? repartirPorAreas(cache.porEspecialidad, cache.rows, esDePickers) : undefined),
+    [cache, esDePickers],
+  );
+  const areasPrevio = useMemo(
+    () => (porEspecialidadPrevio ? soloDentro(repartirPorAreas(porEspecialidadPrevio, cache?.rowsPrevio ?? [], esDePickers)) : null),
+    [porEspecialidadPrevio, cache, esDePickers],
+  );
+  const areasVistas = useMemo(() => (areas ? soloDentro(areas) : undefined), [areas]);
 
   // Por nombre, como llegaban antes: la vista ordena por su cuenta (SKU por hora, con puestos), y con un orden de
   // entrada fijo los empates salen siempre en el mismo orden.
@@ -178,7 +194,9 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
     <VistaEstadisticas rows={filas} rowsPrevio={previoFiltrado} onAbrirConfig={onAbrirConfig}
       telefono={!escritorio}
       pedirPedidos={pedirPedidos}
-      porEspecialidad={cache?.porEspecialidad} porEspecialidadPrevio={porEspecialidadPrevio}
+      porEspecialidad={areasVistas} porEspecialidadPrevio={areasPrevio}
+      bonoPorEspecialidad={cache?.porEspecialidad} bonoPorEspecialidadPrevio={porEspecialidadPrevio}
+      rowsDeOdoo={cache?.rows} sinResponsable={cache?.sinResponsable ?? 0}
       canonicalNames={canonicalNames} desde={dateFrom} hasta={dateTo}
       onPeriodo={(desde, hasta) => {
         // El período nuevo reemplaza al guardado: se borra el cache y se vuelve a pedir.
@@ -196,7 +214,7 @@ export function StatsTab({ hasOdoo, odooDesactivado = false, canonicalNames, esc
       registroOlas={cache?.registroOlas}
       noValidadas={cache?.noValidadasATiempo}
       usoDePacks={cache?.usoDePacks ?? null}
-      fueraDeLista={reparto}
+      fueraDeLista={reparto} fueraPorArea={areas}
       sinOdoo={hasOdoo ? null : avisoOdoo(motivoOdoo(odooDesactivado), 'no se pueden cargar las estadísticas')} />
   );
 }

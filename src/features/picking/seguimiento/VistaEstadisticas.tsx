@@ -123,7 +123,7 @@ interface Props {
   error: string | null;
   /** Aviso cuando Odoo no está; null si está. */
   sinOdoo: { titulo: string; detalle: string } | null;
-  /** Operaciones sin hora de asignación en Odoo: se cuentan en «Ops» pero no en los promedios.
+  /** Operaciones sin hora de asignación en Odoo: se cuentan en «Operaciones» pero no en los promedios.
    *  Se muestra para que el promedio se lea sabiendo sobre cuántas está hecho. */
   sinMedir: number;
   /** El período alcanzó el tope de Odoo y los números están cortados. */
@@ -133,9 +133,19 @@ interface Props {
   /** Lo que el filtro de pickers dejó afuera. Se MUESTRA: un filtro silencioso es lo que hizo
    *  que la pantalla dijera 72 operaciones teniendo Odoo 868 y nadie pudiera notarlo. */
   fueraDeLista?: { opsFuera: number; cuentasFuera: string[] };
+  /** Lo mismo dentro de cada área: con un chip puesto, el aviso dice lo que falta en ESA tabla. */
+  fueraPorArea?: Record<string, { opsFuera: number; cuentasFuera: string[] }>;
+  /** Las filas de Odoo sin el filtro de pickers: la calidad de los datos se mide sobre todo el período. */
+  rowsDeOdoo?: PickerStatRow[];
+  /** Operaciones sin nadie asignado en Odoo: no están en ninguna fila. */
+  sinResponsable?: number;
   /** Lleva a Ajustes → Configuración desde el aviso de cuentas fuera de la lista. Sin esto el
    *  aviso dice qué hacer pero no lleva, y hay que ir a buscarlo a mano. */
   onAbrirConfig?: () => void;
+  /** Las áreas SIN el filtro de pickers, este período y el anterior: con estas se calcula el bono, que sigue la hoja de
+   *  la jefatura. Las de mostrar son `porEspecialidad`. */
+  bonoPorEspecialidad?: Record<string, PickerStatRow[]>;
+  bonoPorEspecialidadPrevio?: Record<string, PickerStatRow[]> | null;
   /** Las mismas filas calculadas DENTRO de cada especialidad. Con un chip puesto, la tabla
    *  muestra estas: las operaciones, las unidades Y las horas de esa especialidad, no un
    *  recorte del total. Ver `especialidad.ts`. */
@@ -177,7 +187,8 @@ function useHoy(): Date {
 
 export function VistaEstadisticas({
   rows: rowsTodas, rowsPrevio, canonicalNames, desde, hasta, onPeriodo, onActualizar, cargando, hayDatos, actualizadoEn, avisos, error, sinOdoo,
-  sinMedir, truncado, unidadesDudosas, fueraDeLista, onAbrirConfig, porEspecialidad, porEspecialidadPrevio,
+  sinMedir, truncado, unidadesDudosas, fueraDeLista: fueraDeTodas, onAbrirConfig, porEspecialidad, porEspecialidadPrevio,
+  fueraPorArea, rowsDeOdoo, sinResponsable = 0, bonoPorEspecialidad, bonoPorEspecialidadPrevio,
   impedimentoPrevio = null, registroOlas, pedirPedidos, noValidadas, telefono = false, usoDePacks = null,
 }: Props) {
   /** Qué especialidad se está mirando. `todas` junta el trabajo de cada persona en una fila.
@@ -215,13 +226,13 @@ export function VistaEstadisticas({
   const esMes = esUnMes(desde, hasta, hoy);
   const datosBono = useHojaDelBono(pestana !== 'rendimiento' && esMes, mes.desde, mes.hasta);
   const tablaDelBono = useMemo(() => {
-    if (!esMes || !porEspecialidad || datosBono.estadoHoja === 'cargando') return null;
+    if (!esMes || !bonoPorEspecialidad || datosBono.estadoHoja === 'cargando') return null;
     return tablaBono({
-      porEspecialidad, porEspecialidadAnterior: porEspecialidadPrevio ?? null,
+      porEspecialidad: bonoPorEspecialidad, porEspecialidadAnterior: bonoPorEspecialidadPrevio ?? null,
       marcas: datosBono.hoja?.marcas ?? [], dias: datosBono.hoja?.dias ?? DIAS_DE_LA_APP,
       desde: mes.desde, hasta: mes.hasta, hoy,
     });
-  }, [esMes, porEspecialidad, porEspecialidadPrevio, datosBono.estadoHoja, datosBono.hoja, mes, hoy]);
+  }, [esMes, bonoPorEspecialidad, bonoPorEspecialidadPrevio, datosBono.estadoHoja, datosBono.hoja, mes, hoy]);
   const resumenPacks = useMemo(() => {
     if (!datosBono.packs || !usoDePacks) return null;
     const conEfecto = datosBono.packs.filter(p => estadoDelPack(p, usoDePacks[String(p.productoId)]) === 'uno'
@@ -247,8 +258,8 @@ export function VistaEstadisticas({
     noValidadas: noValidadas ? noValidadas.length : null, packs: resumenPacks, revisados,
   })), [esMes, datosBono.estadoHoja, datosBono.hoja, mes, hoy, tablaDelBono, noValidadas, resumenPacks, revisados]);
   const nRevisar = revision ? porRevisar(revision) : null;
-  const horasAnteriores = useMemo(() => horasPorPersona(porEspecialidadPrevio), [porEspecialidadPrevio]);
-  const anterior = useMemo(() => (porEspecialidadPrevio ? periodoAnterior(desde, hasta) : null), [porEspecialidadPrevio, desde, hasta]);
+  const horasAnteriores = useMemo(() => horasPorPersona(bonoPorEspecialidadPrevio), [bonoPorEspecialidadPrevio]);
+  const anterior = useMemo(() => (bonoPorEspecialidadPrevio ? periodoAnterior(desde, hasta) : null), [bonoPorEspecialidadPrevio, desde, hasta]);
   const verMes = () => { const m = mesParaPedir(hasta, hoy); onPeriodo(m.desde, m.hasta); };
   const enRendimiento = pestana === 'rendimiento';
 
@@ -256,6 +267,9 @@ export function VistaEstadisticas({
   // manda —un cache viejo, por ejemplo—, se cae a «todas» en vez de mostrar una tabla vacía.
   const delChip = esp === 'todas' ? null : porEspecialidad?.[esp];
   const rows = delChip ?? rowsTodas;
+  const fueraDeLista = delChip ? fueraPorArea?.[esp] : fueraDeTodas;
+  /** «de Seco», o nada con «Todas»: para decir de qué área es lo que se ve. */
+  const deArea = delChip && esp !== 'todas' ? ` de ${NOMBRE_ESPECIALIDAD[esp]}` : '';
   /** En qué especialidades trabajó cada persona, para la etiqueta de la fila. */
   const espsDe = useMemo(() => {
     const m = new Map<string, Especialidad[]>();
@@ -273,8 +287,10 @@ export function VistaEstadisticas({
   const t = useMemo(() => totales(rows), [rows]);
   // La barra de SKU/h, contra el mayor de los que tienen puesto: los sin puesto no entran al orden.
   const maxSku = useMemo(() => Math.max(0, ...tabla.conPuesto.map(x => skuPorHora(x.fila))), [tabla]);
-  // Del período entero y no del chip: las operaciones sin hora y la hoja de olas no son de un área.
-  const calidad = useMemo(() => calidadDeLosDatos(rowsTodas, sinMedir, registroOlas), [rowsTodas, sinMedir, registroOlas]);
+  // Del período entero y no del chip: las operaciones sin hora y la hoja de olas no son de un área. Y sobre todo lo de
+  // Odoo, no solo lo de la lista de pickers, porque las operaciones sin hora también lo cuentan todo (31/12/2026).
+  const calidad = useMemo(() => calidadDeLosDatos(rowsDeOdoo ?? rowsTodas, sinMedir, registroOlas, sinResponsable),
+    [rowsDeOdoo, rowsTodas, sinMedir, registroOlas, sinResponsable]);
   // Tolerante a mayúsculas y espacios, igual que el filtro y que el resto del flujo: un cache
   // guardado antes del #788 trae la CUENTA en `name`, y «Control Interno» no calzaba con la
   // clave «control interno» de la tabla. Ver `nombreDeCuenta.ts`.
@@ -434,7 +450,7 @@ export function VistaEstadisticas({
         ? [conteo.sube ? `▲${conteo.sube}` : '', conteo.baja ? `▼${conteo.baja}` : '', conteo.igual ? `=${conteo.igual}` : ''].filter(Boolean).join(' ')
         : undefined,
       notas: [
-        sinMedir > 0 ? `${miles(sinMedir)} ${sinMedir === 1 ? 'operación' : 'operaciones'} sin hora de asignación: cuentan en «Operaciones», no en el ritmo ni en las horas.` : '',
+        sinMedir > 0 ? `${miles(sinMedir)} ${sinMedir === 1 ? 'operación' : 'operaciones'} sin hora de asignación en todas las áreas del período: cuentan en «Operaciones», no en el ritmo ni en las horas.` : '',
         truncado ? 'El período alcanzó el tope de Odoo: los números están cortados.' : '',
       ].filter(Boolean),
     }));
@@ -536,6 +552,7 @@ export function VistaEstadisticas({
           // Cuánto de lo que se ve está bien medido (28/12/2026). Ver `calidadDeLosDatos.ts`.
           <div className="pk-calidad" role="group" aria-label="Calidad de los datos">
             <b>Calidad de los datos</b>
+            <span className="alcance">todo el período, todas las áreas</span>
             {calidad.map(i => (
               <span key={i.texto} className={`cq ${i.tono}`} title={i.ayuda}><i aria-hidden="true" />{i.texto}</span>
             ))}
@@ -571,7 +588,7 @@ export function VistaEstadisticas({
               desde={esMes ? mes.desde : desde} hasta={esMes ? mes.hasta : hasta} periodoHoja={datosBono.hoja?.periodoHoja ?? null}
               sinHoja={datosBono.estadoHoja === 'error'} cargandoHoja={esMes && datosBono.estadoHoja === 'cargando'}
               horasAnteriores={horasAnteriores} impedimento={impedimentoPrevio}
-              anterior={anterior} conUnidadesHoja={rowsTodas.some(r => r.unidadesHoja !== undefined)} telefono={telefono} />
+              anterior={anterior} conUnidadesHoja={(rowsDeOdoo ?? []).some(r => r.unidadesHoja !== undefined)} telefono={telefono} />
           ) : esMes ? (
             <VistaRevision grupos={revision} cargando={datosBono.estadoHoja === 'cargando'} sinHoja={datosBono.estadoHoja === 'error'}
               packs={datosBono.packs} packsError={datosBono.estadoPacks === 'error'} uso={usoDePacks}
@@ -611,7 +628,7 @@ export function VistaEstadisticas({
           // y la pantalla no las muestra a propósito. Lo que no puede pasar es que se vayan sin
           // decirlo, porque entonces el total de la pantalla no calza con Odoo y no se sabe por qué.
           <div className="pk-alert" role="status"><span>
-            <b>{miles(fueraDeLista.opsFuera)} {fueraDeLista.opsFuera === 1 ? 'operación' : 'operaciones'} fuera de la tabla.</b>{' '}
+            <b>{miles(fueraDeLista.opsFuera)} {fueraDeLista.opsFuera === 1 ? 'operación' : 'operaciones'}{deArea} fuera de la tabla.</b>{' '}
             Son de {fueraDeLista.cuentasFuera.length === 1 ? 'una cuenta de Odoo que no está' : 'cuentas de Odoo que no están'}{' '}
             en la lista de pickers: {textoCuentasFuera(fueraDeLista.cuentasFuera)}.
             {' '}Se agregan en Ajustes → Configuración.
@@ -624,8 +641,9 @@ export function VistaEstadisticas({
         )}
         {sinMedir > 0 && (
           <div className="pk-alert warn" role="status"><span>
-            <b>{sinMedir} {sinMedir === 1 ? 'operación' : 'operaciones'} sin hora de asignación en Odoo.</b>{' '}
-            Cuentan en «Ops» pero no en los promedios de tiempo, porque no se sabe cuándo empezaron.
+            <b>{miles(sinMedir)} {sinMedir === 1 ? 'operación' : 'operaciones'} sin hora de asignación en Odoo.</b>{' '}
+            Son de todo el período, en todas las áreas. Cuentan en «Operaciones» pero no en el ritmo ni en las horas,
+            porque no se sabe cuándo empezaron.
           </span></div>
         )}
         {sinOdoo && (
@@ -656,7 +674,7 @@ export function VistaEstadisticas({
         ) : cargando && rows.length === 0 ? (
           <div className="pk-vacio"><span>Cargando desde Odoo…</span></div>
         ) : hayDatos && rows.length === 0 ? (
-          <div className="pk-vacio"><b>Sin operaciones en el período</b></div>
+          <div className="pk-vacio"><b>Sin operaciones{deArea} en el período</b></div>
         ) : rows.length > 0 && (
           <>
           {verAyuda && (

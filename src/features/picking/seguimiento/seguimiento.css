@@ -176,6 +176,7 @@
 .pk-calidad{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;background:#fff;border:1px solid #E4E7EC;
   border-radius:10px;padding:8px 12px;font-size:13px;color:#334155}
 .pk-calidad b{font-weight:700;color:#3D4350}
+.pk-calidad .alcance{font-size:12px;color:#5B6472}
 .pk-calidad .cq{display:inline-flex;align-items:center;gap:6px;font-weight:600}
 .pk-calidad .cq i{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
 .pk-calidad .cq.ok i{background:#15803D}

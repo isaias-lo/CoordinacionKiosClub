@@ -11,7 +11,13 @@
 // usó esa cuenta ese día (`VIAS_SEGURAS` en `respaldoProductividad.ts`). Así la pantalla y el respaldo no dicen dos
 // porcentajes distintos para lo mismo.
 //
-// Es del período entero, no del chip: las operaciones sin hora y la hoja de olas no son de una especialidad.
+// Es del período entero, no del chip: las operaciones sin hora y la hoja de olas no son de una especialidad. Por eso
+// las filas que entran son TODAS las de Odoo, también las de cuentas fuera de la lista de pickers (31/12/2026): las
+// operaciones sin hora ya las contaban, y dividirlas por las de la tabla daba un porcentaje más bajo que el real. La
+// pantalla dice ese alcance al lado del título.
+//
+// «Sin responsable» (31/12/2026): el servidor las contaba y nadie las mostraba. No están en ninguna fila, así que sin
+// decirlo el total de la pantalla no calza con Odoo y no se sabe por qué.
 
 import type { PickerStatRow } from '../picking-types';
 import type { Via } from './atribucion';
@@ -31,7 +37,7 @@ const MIN_PERSONA_SEGURA = 80;
 const pct = (parte: number, total: number) => Math.round((parte / total) * 100);
 
 export function calidadDeLosDatos(
-  rows: readonly PickerStatRow[], sinMedir: number, registroOlas: boolean | undefined,
+  rows: readonly PickerStatRow[], sinMedir: number, registroOlas: boolean | undefined, sinResponsable = 0,
 ): ItemCalidad[] {
   const items: ItemCalidad[] = [];
   const ops = rows.reduce((s, r) => s + (r.ops || 0), 0);
@@ -55,6 +61,14 @@ export function calidadDeLosDatos(
     items.push({
       texto: `${p}% con la persona segura`, tono: p >= MIN_PERSONA_SEGURA ? 'ok' : 'aviso',
       ayuda: 'Lo anotado en Picking o en la Planilla, la fila del registro de olas, o la única persona que usó esa cuenta ese día. Es la misma «Persona segura» de «Control» en el respaldo.',
+    });
+  }
+
+  if (sinResponsable > 0) {
+    items.push({
+      texto: `${sinResponsable.toLocaleString('es-CL')} ${sinResponsable === 1 ? 'operación' : 'operaciones'} sin responsable`,
+      tono: 'aviso',
+      ayuda: 'En Odoo no tienen a nadie asignado: no suman en ninguna fila ni en los totales.',
     });
   }
 
