@@ -34,6 +34,12 @@ describe('compararPeriodos: la dirección', () => {
     expect(t.delta).toBe(2);
   });
 
+  it('la misma persona escrita distinto en cada período se compara con ella misma', () => {
+    const t = compararPeriodos([fila({ name: 'Ana Núñez', lph: 72 })], [fila({ name: 'ana nunez', lph: 60 })]);
+    expect(t).toHaveLength(1);
+    expect(t[0]).toMatchObject({ nombre: 'Ana Núñez', direccion: 'sube' });
+  });
+
   it('el umbral se puede mover', () => {
     const arriba = compararPeriodos([fila({ lph: 61.2 })], [fila({ lph: 60 })], { umbralPct: 1 });
     expect(arriba[0].direccion).toBe('sube');

@@ -36,6 +36,8 @@ import { buscadorDeNombres, personaDeCuenta } from './nombreDeCuenta';
 import { lapsosDeTandas, minutosTrabajados, pasaElTope, type OperacionConTanda } from './tandasDeTrabajo';
 import type { Especialidad } from './especialidad';
 import type { Via } from './atribucion';
+import { claveDePersona } from './respaldoProductividad';
+import { unSoloNombre } from './unSoloNombre';
 import type { PickerStatRow } from '../picking-types';
 
 /** Una operación de Odoo con lo mínimo para medir. Las fechas llegan como el naive UTC, o `false`. */
@@ -173,6 +175,7 @@ export function rendimientoPorPicker(
   // El lapso de cada tanda se mide sobre TODAS sus operaciones antes de recorrerlas: si pasa el tope
   // se sabe recién mirando la tanda entera, no un pedido. Ver `tandasDeTrabajo.ts`.
   const lapsos = lapsosDeTandas(operaciones);
+  const nombreDe = unSoloNombre(operaciones.flatMap(o => (o.persona?.trim() ? [o.persona.trim()] : [])), Object.values(canonicos ?? {}));
 
   // El índice se arma UNA vez: resolver el nombre recorriendo la tabla por cada operación sería
   // hacerlo unas 2.000 veces en un mes. Ver `nombreDeCuenta.ts`.
@@ -187,13 +190,15 @@ export function rendimientoPorPicker(
     // La persona del registro de olas, si vino atribuida; si no, el dueño actual de la cuenta.
     const persona = o.persona?.trim() || personaDeCuenta(buscar, o.userName);
     const w = o.peso ?? 1;
-    let u = porUsuario.get(persona);
+    // La misma persona escrita distinto —sin tilde, en minúsculas— es una sola fila. Ver `unSoloNombre.ts`.
+    const k = claveDePersona(persona) || persona;
+    let u = porUsuario.get(k);
     if (!u) {
-      u = { name: persona, cuentas: new Set(), ops: 0, units: 0, lines: 0,
+      u = { name: nombreDe(persona), cuentas: new Set(), ops: 0, units: 0, lines: 0,
             opsMedidas: 0, unitsMedidas: 0, lineasMedidas: 0, medidas: [], via: {},
             conPacks: false, unitsHoja: 0, unitsHojaMedidas: 0, unitsTodos: 0, apoyo: false,
             noValidadas: new Set() };
-      porUsuario.set(persona, u);
+      porUsuario.set(k, u);
     }
     u.cuentas.add(o.userName);
     if (o.apoyo) u.apoyo = true;
