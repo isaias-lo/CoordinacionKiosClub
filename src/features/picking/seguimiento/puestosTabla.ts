@@ -21,6 +21,13 @@
 // Como en `rankingEspecialidad.ts`: dos personas con 71 SKU por hora son el mismo puesto y el
 // siguiente salta (1, 2, 2, 4). Numerarlas 2 y 3 inventaría un desempate que los datos no tienen.
 // Se compara el número QUE SE VE, redondeado como en la celda: es el que la gente compara.
+//
+// ── EL PUESTO 1 ES EL MEJOR, SE MIRE COMO SE MIRE (31/12/2026) ────────────────────────────────
+//
+// El puesto era la posición en pantalla. En «T. PROM. / SKU» y «T. PROM. / PEDIDO», donde menos es
+// mejor, tocar el encabezado dejaba primero —y en azul— a quien más tarda. Y al invertir el orden de
+// cualquier columna, el último pasaba a ser el 1. El puesto se calcula siempre de mejor a peor, y
+// invertir el orden solo cambia quién se dibuja arriba.
 
 import type { PickerStatRow } from '../picking-types';
 import type { Via } from './atribucion';
@@ -37,6 +44,17 @@ const RITMOS: ReadonlySet<Orden> = new Set<Orden>(
 
 export function esRitmo(o: Orden): boolean {
   return RITMOS.has(o);
+}
+
+/** Las columnas de tiempo promedio: el más rápido es el que MENOS tiene. */
+const MENOS_ES_MEJOR: ReadonlySet<Orden> = new Set<Orden>(['avgSecondsPerLine', 'avgMinutesPerOp']);
+
+/**
+ * Si al tocar esa columna el orden parte de menor a mayor: así el puesto 1 queda arriba. Por nombre, de la A a la
+ * Z; los tiempos, del más rápido al más lento; lo demás, de mayor a menor.
+ */
+export function parteAscendente(o: Orden): boolean {
+  return o === 'name' || MENOS_ES_MEJOR.has(o);
 }
 
 /** El valor de una fila en una columna, el mismo que se dibuja. */
@@ -72,6 +90,8 @@ export interface TablaOrdenada<F> {
  *
  * Por un ritmo, entran al orden las filas con reloj, con ritmo y con al menos `minOps`
  * operaciones con hora; las demás van debajo, en el mismo orden y sin número.
+ *
+ * `asc` es solo cómo se dibuja: el puesto 1 es el mejor en los dos sentidos. Ver la cabecera.
  */
 export function ordenarConPuestos<F extends PickerStatRow>(
   rows: readonly F[], orden: Orden, asc: boolean,
@@ -98,6 +118,10 @@ export function ordenarConPuestos<F extends PickerStatRow>(
     minOps = vara;
   }
 
+  // Los puestos, de mejor a peor: si la pantalla va al revés, se recorre desde el final.
+  const alReves = asc !== parteAscendente(orden);
+  if (alReves) entran = [...entran].reverse();
+
   const conPuesto: FilaConPuesto<F>[] = [];
   let puesto = 0;
   let anterior: number | null = null;
@@ -108,6 +132,7 @@ export function ordenarConPuestos<F extends PickerStatRow>(
     if (visto === null || visto !== anterior) { puesto = i + 1; anterior = visto; }
     conPuesto.push({ fila, puesto });
   });
+  if (alReves) conPuesto.reverse();
   return { conPuesto, sinPuesto, minOps };
 }
 

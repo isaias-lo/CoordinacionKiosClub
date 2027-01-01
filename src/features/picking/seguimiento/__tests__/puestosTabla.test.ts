@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  chipsDeAtribucion, esRitmo, ordenarConPuestos, textoOperaciones, valorDe,
+  chipsDeAtribucion, esRitmo, ordenarConPuestos, parteAscendente, textoOperaciones, valorDe,
 } from '../puestosTabla';
 import type { PickerStatRow } from '../../picking-types';
 
@@ -119,6 +119,38 @@ describe('ordenarConPuestos: el empate comparte puesto', () => {
       fila({ name: 'C', totalMinutes: 30 }),
     ], 'totalMinutes', false);
     expect(t.conPuesto.map(x => x.puesto)).toEqual([1, 1, 3]);
+  });
+});
+
+describe('el puesto 1 es el mejor, se mire como se mire (31/12/2026)', () => {
+  const puestos = (o: 'lph' | 'avgSecondsPerLine' | 'avgMinutesPerOp' | 'name', asc: boolean) =>
+    ordenarConPuestos([
+      fila({ name: 'Lenta', avgSecondsPerLine: 70, avgMinutesPerOp: 90, lph: 51 }),
+      fila({ name: 'Media', avgSecondsPerLine: 60, avgMinutesPerOp: 60, lph: 60 }),
+      fila({ name: 'Rápida', avgSecondsPerLine: 50, avgMinutesPerOp: 30, lph: 72 }),
+    ], o, asc).conPuesto.map(x => [x.fila.name, x.puesto]);
+
+  it('en los tiempos promedio el 1 es el más rápido, también de mayor a menor', () => {
+    for (const o of ['avgSecondsPerLine', 'avgMinutesPerOp'] as const) {
+      expect(puestos(o, true)).toEqual([['Rápida', 1], ['Media', 2], ['Lenta', 3]]);
+      expect(puestos(o, false)).toEqual([['Lenta', 3], ['Media', 2], ['Rápida', 1]]);
+    }
+  });
+
+  it('invertir el orden por SKU por hora no le da el 1 al último', () => {
+    expect(puestos('lph', true)).toEqual([['Lenta', 3], ['Media', 2], ['Rápida', 1]]);
+  });
+
+  it('el empate comparte el mismo puesto en los dos sentidos', () => {
+    const filas = [72, 71, 71, 70].map((lph, i) => fila({ name: `P${i}`, lph }));
+    expect(ordenarConPuestos(filas, 'lph', true).conPuesto.map(x => x.puesto)).toEqual([4, 2, 2, 1]);
+  });
+
+  it('al tocar la columna, el orden parte con el mejor arriba', () => {
+    expect(parteAscendente('name')).toBe(true);
+    expect(parteAscendente('avgSecondsPerLine')).toBe(true);
+    expect(parteAscendente('avgMinutesPerOp')).toBe(true);
+    for (const o of ['lph', 'cph', 'ops', 'units', 'totalMinutes', 'porOp'] as const) expect(parteAscendente(o)).toBe(false);
   });
 });
 

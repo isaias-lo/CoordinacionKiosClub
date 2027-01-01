@@ -34,7 +34,7 @@ import { textoCuentasFuera } from './filtroPickers';
 import { ESPECIALIDADES, NOMBRE_ESPECIALIDAD, type Especialidad } from './especialidad';
 import { buscadorDeNombres } from './nombreDeCuenta';
 import type { RendimientoPicker } from './rendimiento';
-import { chipsDeAtribucion, ordenarConPuestos, textoOperaciones, type Orden } from './puestosTabla';
+import { chipsDeAtribucion, ordenarConPuestos, parteAscendente, textoOperaciones, type Orden } from './puestosTabla';
 import { filasNoValidadas, textoNoches } from './listaNoValidadas';
 import type { TandaNoValidada } from './noValidadasATiempo';
 import { estadoDeActualizado, type AvisoDeCarga } from './cargaDeEstadisticas';
@@ -293,7 +293,7 @@ export function VistaEstadisticas({
 
   const ordenar = (o: Orden) => {
     if (o === orden) setAsc(v => !v);
-    else { setOrden(o); setAsc(o === 'name'); }
+    else { setOrden(o); setAsc(parteAscendente(o)); }
   };
   const encabezado = (o: Orden, label: ReactNode, hint: string, derecha = true, clase = '') => (
     <th className={[derecha ? 'r' : '', clase].filter(Boolean).join(' ') || undefined} title={hint}
@@ -665,7 +665,8 @@ export function VistaEstadisticas({
                 «sin registro», el dueño actual de la cuenta, porque ese día todavía no se registra.
                 El número es cuántas operaciones entraron así.</span></div>
               <div><b>PUESTO</b><span>El número de la izquierda es el puesto en la columna por la que
-                está ordenada la tabla. Dos valores iguales comparten puesto. Ordenando por un ritmo
+                está ordenada la tabla: el 1 es el mejor —en los tiempos promedio, el más rápido— y no
+                cambia al invertir el orden. Dos valores iguales comparten puesto. Ordenando por un ritmo
                 o un promedio, quien tiene menos operaciones con hora de asignación que la vara del
                 período queda abajo y sin puesto: un tercio de las de quien más tiene, con piso de 2
                 y tope de 10. Sin esto, una sola tanda rápida quedaba primera.</span></div>
