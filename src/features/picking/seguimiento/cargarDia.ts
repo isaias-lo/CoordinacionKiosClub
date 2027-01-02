@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { limitesDiaChile } from '@/lib/fechaChile';
 import type { PrintRecord, PickerNameChange, PalletSlot } from '../picking-types';
 import type { PickingEvento } from '../picking-utils';
+import { armarDia } from './diaMirado';
 
 export interface ActivityData {
   printRecords: PrintRecord[];
@@ -18,9 +19,9 @@ export function shiftDate(date: string, n: number): string {
   return new Date(new Date(date + 'T12:00:00Z').getTime() + n * 86_400_000).toISOString().slice(0, 10);
 }
 
-/** Carga la actividad persistida de una fecha. */
+/** Carga la actividad persistida de una fecha. Si la base no contesta, falla: ver `armarDia`. */
 export async function fetchActivity(date: string): Promise<ActivityData> {
-  const [prints, evts, pallets, names] = await Promise.all([
+  const [prints, eventos, pallets, nombres] = await Promise.all([
     supabase.from('picking_prints')
       .select('state_key, printed_at, picker_label, pallets, tipo, printed_by_name, print_count, batch')
       .eq('date', date).order('printed_at', { ascending: true }),
@@ -40,14 +41,5 @@ export async function fetchActivity(date: string): Promise<ActivityData> {
       .order('changed_at', { ascending: false }),
   ]);
 
-  const palletSlots = ((pallets.data ?? []) as PalletSlot[])
-    .filter(s => !String(s.state_key ?? '').endsWith('__bodega') && s.picker_label !== 'Bodega');
-
-  return {
-    printRecords: (prints.data ?? []) as PrintRecord[],
-    eventos:      (evts.data ?? []) as PickingEvento[],
-    palletSlots,
-    nameChanges:  (names.data ?? []) as PickerNameChange[],
-  };
+  return armarDia({ prints, eventos, pallets, nombres });
 }
-

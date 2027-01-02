@@ -1,6 +1,7 @@
 // Historial del día: cuentas de impresiones y etiquetas. Módulo puro.
 
 import type { PrintRecord, PalletSlot, PickerGroup } from '../picking-types';
+import { TIPO_LABEL } from '../picking-utils';
 
 /** Las cajas (chocolate y congelados) se cuentan juntas, como en el diseño: «12 P · 4 B · 3 cajas». */
 const ES_CAJA = new Set(['CH', 'CC', 'CN']);
@@ -9,6 +10,12 @@ export interface Conteo { P: number; B: number; cajas: number }
 
 export const CONTEO_VACIO: Conteo = { P: 0, B: 0, cajas: 0 };
 
+/**
+ * La única cuenta de unidades del Historial: la usan el escritorio, el teléfono y la hoja impresa.
+ * El contenedor suma como pallet (CLAUDE.md, «Los conteos salen de lo GUARDADO en Bodega») y las cajas
+ * van aparte. Antes del 31/12/2026 el teléfono y la hoja contaban solo los `P` y los `B`: con un
+ * pallet, un contenedor y una caja decían «1 P», y el escritorio «2 P · 1 caja».
+ */
 export function contar(slots: PalletSlot[]): Conteo {
   const c = { ...CONTEO_VACIO };
   for (const s of slots) {
@@ -26,6 +33,18 @@ export function textoConteo(c: Conteo): string {
   if (c.B) partes.push(`${c.B} B`);
   if (c.cajas) partes.push(`${c.cajas} ${c.cajas === 1 ? 'caja' : 'cajas'}`);
   return partes.join(' · ');
+}
+
+/** Lo que se imprimió de un encargado: cuántas unidades y de qué tipos. */
+export function unidadesImpresas(r: PrintRecord, porClave: Record<string, PalletSlot[]>): { conteo: Conteo; tipos: string[] } {
+  const slots = porClave[r.state_key] ?? [];
+  // Sin unidades guardadas queda el tipo que se anotó al imprimir.
+  return { conteo: contar(slots), tipos: slots.length ? [...new Set(slots.map(s => s.tipo || 'P'))] : [r.tipo] };
+}
+
+/** «Pallet + Contenedor», para la hoja impresa. */
+export function textoTipos(tipos: string[]): string {
+  return tipos.map(t => TIPO_LABEL[t] ?? t).join(' + ');
 }
 
 export function slotsPorClave(slots: PalletSlot[]): Record<string, PalletSlot[]> {
@@ -54,8 +73,10 @@ export function contenidoDe(stateKey: string, grupos: PickerGroup[], slots: Pall
 }
 
 export interface ResumenHistorial {
+  /** Encargados impresos: la base guarda UNA fila por encargado y día, no una por impresión. */
   impresiones: number;
   etiquetas: Conteo;
+  /** Las veces de más: uno impreso cinco veces son cuatro reimpresiones. */
   reimpresiones: number;
   porTienda: { cod: string; conteo: Conteo; impresiones: number }[];
 }
@@ -79,7 +100,9 @@ export function resumenHistorial(records: PrintRecord[], porClave: Record<string
   return {
     impresiones: records.length,
     etiquetas,
-    reimpresiones: records.filter(r => (r.print_count ?? 1) > 1).length,
+    // `print_count` es cuántas veces salió esa fila. Contar las filas con más de una decía
+    // «Reimpresiones 1» de un encargado impreso cinco veces (31/12/2026).
+    reimpresiones: records.reduce((n, r) => n + Math.max(0, (r.print_count ?? 1) - 1), 0),
     porTienda: [...tiendas.entries()].map(([cod, v]) => ({ cod, ...v })),
   };
 }

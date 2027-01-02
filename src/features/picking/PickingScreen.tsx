@@ -75,6 +75,7 @@ import { usePickingOdoo }     from './hooks/usePickingOdoo';
 import { StatsTab }           from './components/StatsTab';
 import { HistorialTab }       from './components/HistorialTab';
 import { ActivityTab } from './components/ActivityTab';
+import { anotarLectura, fallo, llego, reintentando, type LecturaDeHoy, type LecturasDeHoy } from './seguimiento/diaMirado';
 import { PlanillaTab } from './components/PlanillaTab';
 import { faltaTrazaDelNombre, notaDeTarjeta } from './planilla/nombreDePicking';
 import {
@@ -713,6 +714,16 @@ export function PickingScreen() {
   const [slotsCopia, setSlotsCopia]               = useState<Set<number>>(() => new Set());
   const [mounted, setMounted]                     = useState(false);
 
+  // De qué día es cada lectura de hoy y si llegó, para que Actividad e Historial no digan «cero» mientras carga, si
+  // falló, ni con las filas de ayer. Cada una lo anota al terminar. Ver `seguimiento/diaMirado.ts`.
+  const [lecturas, setLecturas] = useState<LecturasDeHoy>({});
+  const lecturasRef = useRef(lecturas);
+  lecturasRef.current = lecturas;
+  const anotar = useCallback((cual: LecturaDeHoy, dia: string, ok: boolean): boolean => {
+    setLecturas(l => anotarLectura(l, cual, dia, ok));
+    return ok;
+  }, []);
+
   // Cross-desktop print visibility — single source of truth for both printedKeys and HistorialTab
   const [printRecords, setPrintRecords] = useState<PrintRecord[]>([]);
   const printedKeys       = useMemo(() => new Set(printRecords.map(r => r.state_key)), [printRecords]);
@@ -761,9 +772,9 @@ export function PickingScreen() {
   // reimpresión mueve `printed_at` a la hora actual. Bajarlas enteras cada minuto en cada equipo era
   // de lo que más tráfico gastaba (21/12/2026: 180 KB por vuelta). Ver `sumarNovedades`.
   const ultimaImpresionRef = useRef<{ dia: string; hasta: string } | null>(null);
-  const loadPrintRecords = useCallback(async () => {
+  const loadPrintRecords = useCallback(async (): Promise<boolean> => {
+    const dia = todayISO();
     try {
-      const dia = todayISO();
       const desde = ultimaImpresionRef.current?.dia === dia ? ultimaImpresionRef.current.hasta : null;
       let consulta = supabase
         .from('picking_prints')
@@ -771,14 +782,16 @@ export function PickingScreen() {
         .eq('date', dia);
       if (desde) consulta = consulta.gte('printed_at', unPocoAntes(desde));
       const { data } = await consulta.order('printed_at', { ascending: true });
-      if (!data) return;
+      if (!data) return anotar('impresiones', dia, false);
+      if (dia !== todayISO()) return false; // pasó la medianoche mientras venía: son las de ayer
       const filas = data as PrintRecord[];
       setPrintRecords(prev => (desde ? sumarNovedades(prev, filas, f => f.state_key, f => f.printed_at) : filas));
       const ultima = filas[filas.length - 1]?.printed_at;
       if (ultima) ultimaImpresionRef.current = { dia, hasta: ultima };
       else if (!desde) ultimaImpresionRef.current = null;
-    } catch { /* silent */ }
-  }, []);
+      return anotar('impresiones', dia, true);
+    } catch { return anotar('impresiones', dia, false); }
+  }, [anotar]);
 
   useEffect(() => { void loadPrintRecords(); }, [loadPrintRecords]);
   useEffect(() => { setMounted(true); }, []);
@@ -786,9 +799,9 @@ export function PickingScreen() {
   // ── Name change history ────────────────────────────────────────────────────
   const [nameChanges, setNameChanges] = useState<PickerNameChange[]>([]);
 
-  const loadNameChanges = useCallback(async () => {
+  const loadNameChanges = useCallback(async (): Promise<boolean> => {
+    const date = todayISO();
     try {
-      const date = todayISO();
       const { data } = await supabase
         .from('picker_name_changes')
         .select('id, picker_key, old_name, new_name, changed_by_name, changed_at')
@@ -796,9 +809,12 @@ export function PickingScreen() {
         .gte('changed_at', limitesDiaChile(date).desde)
         .lt('changed_at', limitesDiaChile(date).hasta)
         .order('changed_at', { ascending: false });
-      if (data) setNameChanges(data as PickerNameChange[]);
-    } catch { /* silent */ }
-  }, []);
+      if (!data) return anotar('nombres', date, false);
+      if (date !== todayISO()) return false;
+      setNameChanges(data as PickerNameChange[]);
+      return anotar('nombres', date, true);
+    } catch { return anotar('nombres', date, false); }
+  }, [anotar]);
 
   useEffect(() => { void loadNameChanges(); }, [loadNameChanges]);
 
@@ -806,9 +822,9 @@ export function PickingScreen() {
   const [pickingEventos, setPickingEventos] = useState<PickingEvento[]>([]);
 
   const ultimoEventoRef = useRef<{ dia: string; hasta: string } | null>(null);
-  const loadEventos = useCallback(async () => {
+  const loadEventos = useCallback(async (): Promise<boolean> => {
+    const dia = todayISO();
     try {
-      const dia = todayISO();
       const desde = ultimoEventoRef.current?.dia === dia ? ultimoEventoRef.current.hasta : null;
       let consulta = supabase
         .from('picking_eventos')
@@ -816,14 +832,16 @@ export function PickingScreen() {
         .eq('date', dia);
       if (desde) consulta = consulta.gte('created_at', unPocoAntes(desde));
       const { data } = await consulta.order('created_at', { ascending: true });
-      if (!data) return;
+      if (!data) return anotar('eventos', dia, false);
+      if (dia !== todayISO()) return false;
       const filas = data as PickingEvento[];
       setPickingEventos(prev => (desde ? sumarNovedades(prev, filas, f => f.id, f => f.created_at) : filas));
       const ultimo = filas[filas.length - 1]?.created_at;
       if (ultimo) ultimoEventoRef.current = { dia, hasta: ultimo };
       else if (!desde) ultimoEventoRef.current = null;
-    } catch { /* silent */ }
-  }, []);
+      return anotar('eventos', dia, true);
+    } catch { return anotar('eventos', dia, false); }
+  }, [anotar]);
 
   useEffect(() => { void loadEventos(); }, [loadEventos]);
 
@@ -839,38 +857,51 @@ export function PickingScreen() {
   // Uses the browser Supabase client directly to avoid the Next.js API round-trip on
   // every realtime-triggered reload. RLS on picking_pallets allows all authenticated users.
   const slotsDeBodegaRef = useRef<Map<number, number | null>>(new Map());
-  const loadPalletSlots = useCallback(async () => {
+  const loadPalletSlots = useCallback(async (): Promise<boolean> => {
+    const dia = todayISO();
     try {
       const { data } = await supabase
         .from('picking_pallets')
         .select('id, store_cod, state_key, picker_label, tipo, subtipo, contenido, section, refs, batch, created_at, seq, canonical_id, peso_kg, alto, largo, ancho, peso_v')
-        .eq('date', todayISO())
+        .eq('date', dia)
         .eq('is_active', true)
         .order('created_at', { ascending: true })
         .order('id', { ascending: true });
-      if (data) {
-        // Excluir IDs creados desde Bodega (origen "<cod>__bodega") — solo viven en Bodega/Enrutador/Seguimiento.
-        // Sus números sí se guardan: están tomados y Picking no puede repetirlos.
-        const slots: PalletSlot[] = [];
-        const deBodega: Record<string, number[]> = {};
-        const idsDeBodega = new Map<number, number | null>();
-        for (const s of data as PalletSlot[]) {
-          if (!esSlotDeBodega(s)) { slots.push(s); continue; }
-          idsDeBodega.set(s.id, s.peso_kg ?? null);
-          if (s.seq != null) (deBodega[claveNumeracion(s.store_cod, s.tipo)] ??= []).push(s.seq);
-        }
-        setSeqsBodega(deBodega);
-        slotsDeBodegaRef.current = idsDeBodega;
-        // Una recarga mientras algo viaja no puede deshacerlo en pantalla: la unidad que se está
-        // quitando no vuelve (si volvía, el siguiente «−» se llevaba OTRA), y la provisoria que
-        // todavía no tiene respuesta sigue contando (si se iba, invitaba a apretar «+» de nuevo).
-        setPalletSlots(prev => [
-          ...slots.filter(s => !pendingDeleteIds.current.has(s.id)),
-          ...prev.filter(s => s.id < 0 && (encoladas.current.has(s.id) || !cancelarAltas.current.has(s.id))),
-        ]);
+      if (!data) return anotar('pallets', dia, false);
+      if (dia !== todayISO()) return false;
+      // Excluir IDs creados desde Bodega (origen "<cod>__bodega") — solo viven en Bodega/Enrutador/Seguimiento.
+      // Sus números sí se guardan: están tomados y Picking no puede repetirlos.
+      const slots: PalletSlot[] = [];
+      const deBodega: Record<string, number[]> = {};
+      const idsDeBodega = new Map<number, number | null>();
+      for (const s of data as PalletSlot[]) {
+        if (!esSlotDeBodega(s)) { slots.push(s); continue; }
+        idsDeBodega.set(s.id, s.peso_kg ?? null);
+        if (s.seq != null) (deBodega[claveNumeracion(s.store_cod, s.tipo)] ??= []).push(s.seq);
       }
-    } catch { /* silent */ }
-  }, []);
+      setSeqsBodega(deBodega);
+      slotsDeBodegaRef.current = idsDeBodega;
+      // Una recarga mientras algo viaja no puede deshacerlo en pantalla: la unidad que se está
+      // quitando no vuelve (si volvía, el siguiente «−» se llevaba OTRA), y la provisoria que
+      // todavía no tiene respuesta sigue contando (si se iba, invitaba a apretar «+» de nuevo).
+      setPalletSlots(prev => [
+        ...slots.filter(s => !pendingDeleteIds.current.has(s.id)),
+        ...prev.filter(s => s.id < 0 && (encoladas.current.has(s.id) || !cancelarAltas.current.has(s.id))),
+      ]);
+      return anotar('pallets', dia, true);
+    } catch { return anotar('pallets', dia, false); }
+  }, [anotar]);
+
+  // «Actualizar» y «Reintentar» de Actividad e Historial: las impresiones siempre (son pocas filas nuevas), y de lo
+  // demás solo lo que falló, porque los pallets son ~150 KB y ya se mantienen solos.
+  const recargarHoy = useCallback(async (): Promise<boolean> => {
+    const dia = todayISO();
+    const mal = (cual: LecturaDeHoy) => fallo(lecturasRef.current, cual, dia);
+    const pedidos = [loadPrintRecords(), mal('eventos') && loadEventos(), mal('pallets') && loadPalletSlots(),
+                     mal('nombres') && loadNameChanges()].filter(p => p !== false);
+    setLecturas(reintentando);
+    return (await Promise.all(pedidos)).every(Boolean);
+  }, [loadPrintRecords, loadEventos, loadPalletSlots, loadNameChanges]);
 
   // Después de cada vuelta de la cola: lo que ya salió deja de ser provisorio y se recarga lo real.
   useEffect(() => {
@@ -1510,9 +1541,17 @@ export function PickingScreen() {
     setPesoTotalGuardado({});
     setSessionStateRows([]);
     void loadSessionState();
+    // Lo de ayer se suelta aunque la recarga falle; lo que ya llegó del día nuevo se queda.
+    const diaNuevo = todayISO();
+    const esViejo = (cual: LecturaDeHoy) => !llego(lecturasRef.current, cual, diaNuevo);
+    if (esViejo('impresiones')) { setPrintRecords([]); ultimaImpresionRef.current = null; }
+    if (esViejo('eventos')) { setPickingEventos([]); ultimoEventoRef.current = null; }
+    if (esViejo('nombres')) setNameChanges([]);
+    if (esViejo('pallets')) setPalletSlots(prev => prev.filter(s => s.id < 0));
     void loadPalletSlots();
     void loadPrintRecords();
     void loadNameChanges();
+    void loadEventos();
   };
   useEffect(() => {
     const revisar = () => {
@@ -2640,6 +2679,8 @@ export function PickingScreen() {
             <div className={`flex-1 overflow-hidden min-h-0${isDesktop ? ' flex flex-col' : ''}`}>
               <ActivityTab
                 live={{ printRecords, nameChanges, palletSlots, eventos: pickingEventos, supervisors: otherSupervisors }}
+                lecturas={lecturas}
+                onReintentar={() => void recargarHoy()}
                 today={todayISO()}
                 escritorio={isDesktop}
                 nombreTienda={nameFor}
@@ -2658,7 +2699,7 @@ export function PickingScreen() {
           )}
 
           {/* ── Tab content: Historial ── */}
-          {rightTab === 'historial' && <HistorialTab allGroups={allGroups} nameChanges={nameChanges} records={printRecords} palletSlots={palletSlots} onRefresh={loadPrintRecords}
+          {rightTab === 'historial' && <HistorialTab allGroups={allGroups} nameChanges={nameChanges} records={printRecords} palletSlots={palletSlots} lecturas={lecturas} onRefresh={recargarHoy}
             escritorio={isDesktop} nombreTienda={nameFor} onAbrir={abrirEncargado} />}
 
           {/* ── Tab content: Configuración ── */}

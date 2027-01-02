@@ -14,6 +14,8 @@ import {
   NOMBRE_ACCION, TONO_ACCION, SIN_FILTROS, type Filtros, type FiltroAccion,
 } from './actividad';
 import { Ayudita } from '../marco/Ayudita';
+import { AvisoDelDia } from './AvisoDelDia';
+import type { EstadoDia } from './diaMirado';
 
 const POR_PAGINA = 50;
 
@@ -30,11 +32,12 @@ interface Props {
   dia: string;
   hoy: string;
   onDia: (d: string) => void;
-  cargando: boolean;
+  estado: EstadoDia;
+  onReintentar: () => void;
   nombreTienda: (cod: string) => string;
 }
 
-export function VistaActividad({ datos, dia, hoy, onDia, cargando, nombreTienda }: Props) {
+export function VistaActividad({ datos, dia, hoy, onDia, estado, onReintentar, nombreTienda }: Props) {
   const [filtros, setFiltros] = useState<Filtros>(SIN_FILTROS);
   const [visibles, setVisibles] = useState(POR_PAGINA);
   const filtrar = (f: Partial<Filtros>) => { setFiltros(prev => ({ ...prev, ...f })); setVisibles(POR_PAGINA); };
@@ -63,7 +66,8 @@ export function VistaActividad({ datos, dia, hoy, onDia, cargando, nombreTienda 
           <span className="pk-h1">Actividad</span>
           <span className="pk-sub" style={{ marginLeft: 6 }}>Todo lo que pasó en picking, de quién y cuándo</span>
           <span className="pk-sp" />
-          <button type="button" className="pk-btn" onClick={exportar} disabled={filtradas.length === 0}>Exportar</button>
+          <button type="button" className="pk-btn" onClick={exportar}
+            disabled={estado !== 'listo' || filtradas.length === 0}>Exportar</button>
         </div>
         <div className="pk-hrow">
           <SelectorDia dia={dia} hoy={hoy} onDia={cambiarDia} />
@@ -88,7 +92,7 @@ export function VistaActividad({ datos, dia, hoy, onDia, cargando, nombreTienda 
           {errores > 0 && <Ayudita tema="errores" />}
           <span className="pk-sp" />
           <span className="pk-sub">
-            {cargando ? 'Cargando…' : `Mostrando ${Math.min(visibles, filtradas.length)} de ${filtradas.length}`}
+            {estado === 'cargando' ? 'Cargando…' : estado !== 'listo' ? '—' : `Mostrando ${Math.min(visibles, filtradas.length)} de ${filtradas.length}`}
           </span>
         </div>
       </div>
@@ -104,8 +108,8 @@ export function VistaActividad({ datos, dia, hoy, onDia, cargando, nombreTienda 
           </div>
         )}
 
-        {cargando && filas.length === 0 ? (
-          <div className="pk-vacio"><span>Cargando actividad…</span></div>
+        {estado !== 'listo' ? (
+          <AvisoDelDia estado={estado} onReintentar={onReintentar} cargando="Cargando actividad…" />
         ) : filtradas.length === 0 ? (
           <div className="pk-vacio">
             <b>{filas.length > 0 ? 'Nada con estos filtros' : 'Sin actividad registrada'}</b>
@@ -151,7 +155,7 @@ export function VistaActividad({ datos, dia, hoy, onDia, cargando, nombreTienda 
             <button type="button" className="pk-btn" onClick={() => setVisibles(v => v + POR_PAGINA)}>Cargar más</button>
           </div>
         )}
-        {dia !== hoy && <span className="pk-sub">Día anterior: lo que quedó guardado ese día.</span>}
+        {dia !== hoy && estado === 'listo' && <span className="pk-sub">Día anterior: lo que quedó guardado ese día.</span>}
       </div>
     </main>
   );

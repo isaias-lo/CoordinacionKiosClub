@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { filasActividad, pasaFiltros, opciones, aCsv, SIN_FILTROS } from '../seguimiento/actividad';
-import { contar, textoConteo, resumenHistorial, slotsPorClave, contenidoDe } from '../seguimiento/historial';
+import { contar, textoConteo, textoTipos, resumenHistorial, slotsPorClave, unidadesImpresas, contenidoDe } from '../seguimiento/historial';
 import { rangoDe, periodoDe, totales, textoMinutos, textoSegundos, textoRango, diaLocal, mismoDia } from '../seguimiento/estadisticas';
 import type { PalletSlot, PrintRecord, PickerStatRow } from '../picking-types';
 import type { PickingEvento } from '../picking-utils';
@@ -71,6 +71,21 @@ describe('historial', () => {
     const r = resumenHistorial([print('A__x', '1'), print('A__x', '2', { print_count: 2 }), print('A__y', '3')], slotsPorClave(slots));
     expect(r).toMatchObject({ impresiones: 3, reimpresiones: 1, etiquetas: { P: 1, B: 1, cajas: 2 } });
     expect(r.porTienda).toEqual([{ cod: 'A', conteo: { P: 1, B: 1, cajas: 2 }, impresiones: 3 }]);
+  });
+  it('el contenedor suma como pallet y la caja se muestra', () => {
+    // El teléfono y la hoja impresa decían «1 P»; el escritorio, «2 P · 1 caja». Ahora los tres usan esto.
+    const tres = slotsPorClave([slot(1, 'A__x', 'P'), slot(2, 'A__x', 'C'), slot(3, 'A__x', 'CC', 'congelados')]);
+    const { conteo, tipos } = unidadesImpresas(print('A__x', '1'), tres);
+    expect(textoConteo(conteo)).toBe('2 P · 1 caja');
+    expect(textoTipos(tipos)).toBe('Pallet + Contenedor + Caja Cartón');
+    expect(resumenHistorial([print('A__x', '1')], tres).etiquetas).toEqual(conteo);
+  });
+  it('sin unidades guardadas queda el tipo anotado al imprimir', () => {
+    expect(unidadesImpresas(print('A__x', '1', { tipo: 'B' }), {})).toEqual({ conteo: { P: 0, B: 0, cajas: 0 }, tipos: ['B'] });
+  });
+  it('las reimpresiones son las veces de más, no los encargados reimpresos', () => {
+    const r = resumenHistorial([print('A__x', '1', { print_count: 5 }), print('A__y', '2', { print_count: 1 }), print('B__x', '3')], {});
+    expect(r).toMatchObject({ impresiones: 3, reimpresiones: 4 });
   });
   it('saca el contenido de los pallets si Odoo no lo tiene', () => {
     expect(contenidoDe('A__y', [], slots.filter(s => s.state_key === 'A__y'))).toEqual(['Congelados']);
