@@ -5,8 +5,12 @@
 // esto solo las dibuja.
 
 import { useEffect, useState } from 'react';
-import type { PedidoDeEstadisticas } from '../picking-types';
-import { pedidosDe, resumenPedidos, seccionDelPedido, tandaDelPedido, textoComoSeSupo } from './desgloseDePedidos';
+import type { PedidoDeEstadisticas, PickerStatRow } from '../picking-types';
+import {
+  notaDeSuma, pedidosDe, resumenPedidos, seccionDelPedido, tandaDelPedido, textoComoSeSupo, textoSuma, type DetalleDePedidos,
+} from './desgloseDePedidos';
+import { NOMBRE_ESPECIALIDAD, type Especialidad } from './especialidad';
+import { errorEnPalabras, type ErrorEnPalabras } from './cargaDeEstadisticas';
 
 const TH: React.CSSProperties = {
   textAlign: 'left', padding: '8px 8px', fontSize: 11, fontWeight: 700, letterSpacing: '.06em',
@@ -19,15 +23,19 @@ const APOYO: React.CSSProperties = {
   background: '#FFFFFF', color: '#334155', border: '1px solid #94A3B8', marginLeft: 6, verticalAlign: 'middle',
 };
 
-interface Estado { cargando: boolean; error: string | null; pedidos: PedidoDeEstadisticas[] }
+interface Estado { cargando: boolean; error: ErrorEnPalabras | null; pedidos: PedidoDeEstadisticas[]; conPacks?: boolean }
 
-export function PedidosDePersona({ persona, apoyo, periodo, pedir, onCerrar }: {
+export function PedidosDePersona({ persona, apoyo, area = 'todas', fila, periodo, pedir, onCerrar }: {
   persona: string;
   apoyo?: boolean;
+  /** El chip puesto: se ven los pedidos de esa área, que son los que suma la fila. */
+  area?: Especialidad | 'todas';
+  /** Su fila en la tabla que se está mirando, para decir si la suma no calza. Ver `notaDeSuma`. */
+  fila?: PickerStatRow;
   /** «01/12 → 04/12», para el título. */
   periodo: string;
   /** Trae los pedidos del período con a quién se contó cada uno. Guardado por período en StatsTab. */
-  pedir: () => Promise<PedidoDeEstadisticas[]>;
+  pedir: () => Promise<DetalleDePedidos>;
   onCerrar: () => void;
 }) {
   const [estado, setEstado] = useState<Estado>({ cargando: true, error: null, pedidos: [] });
@@ -35,13 +43,13 @@ export function PedidosDePersona({ persona, apoyo, periodo, pedir, onCerrar }: {
   useEffect(() => {
     let vivo = true;
     pedir()
-      .then(ps => { if (vivo) setEstado({ cargando: false, error: null, pedidos: pedidosDe(persona, ps) }); })
+      .then(d => { if (vivo) setEstado({ cargando: false, error: null, pedidos: pedidosDe(persona, d.pedidos, area), conPacks: d.conPacks }); })
       .catch(e => {
         if (vivo) setEstado({ cargando: false, pedidos: [],
-          error: e instanceof Error ? e.message : 'No se pudo traer el detalle de los pedidos.' });
+          error: errorEnPalabras(e instanceof Error ? e.message : 'No se pudo traer el detalle de los pedidos.') });
       });
     return () => { vivo = false; };
-  }, [persona, pedir]);
+  }, [persona, area, pedir]);
 
   // Escape cierra: un cuadro del que solo se sale con el mouse deja atrapado a quien usa teclado.
   useEffect(() => {
@@ -51,6 +59,7 @@ export function PedidosDePersona({ persona, apoyo, periodo, pedir, onCerrar }: {
   }, [onCerrar]);
 
   const r = resumenPedidos(estado.pedidos);
+  const nota = estado.cargando || estado.error ? null : notaDeSuma(r, fila, estado.conPacks);
 
   return (
     <div role="dialog" aria-modal="true" aria-label={`Pedidos de ${persona}`}
@@ -58,7 +67,9 @@ export function PedidosDePersona({ persona, apoyo, periodo, pedir, onCerrar }: {
                   justifyContent: 'center', padding: 16 }}>
       <button type="button" onClick={onCerrar} aria-label="Cerrar"
               style={{ position: 'absolute', inset: 0, border: 'none', cursor: 'default', background: 'rgba(15,23,42,0.45)' }} />
-      <div style={{ position: 'relative', background: '#FFFFFF', borderRadius: 14, width: 1000, maxWidth: '100%',
+      {/* El color va escrito: el cuadro vive en `body` y con el tema oscuro heredaba letra casi blanca sobre este fondo
+          blanco —contraste 1,1— (31/12/2026). */}
+      <div style={{ position: 'relative', background: '#FFFFFF', color: '#14161B', colorScheme: 'light', borderRadius: 14, width: 1000, maxWidth: '100%',
                     maxHeight: '86vh', overflow: 'auto', boxShadow: '0 20px 50px rgba(15,23,42,0.3)' }}>
         <div style={{ padding: '16px 18px 12px', display: 'flex', gap: 12, alignItems: 'flex-start',
                       borderBottom: '1px solid #E4E7EC' }}>
@@ -67,12 +78,16 @@ export function PedidosDePersona({ persona, apoyo, periodo, pedir, onCerrar }: {
               Pedidos de {persona}{apoyo && <span style={APOYO}>APOYO</span>}
             </div>
             <div style={{ fontSize: 12.5, color: '#64748B' }}>
-              {periodo}
-              {!estado.cargando && !estado.error && <> · {r.pedidos.toLocaleString('es-CL')} pedidos · {r.sku.toLocaleString('es-CL')} SKU</>}
+              {periodo} · {area === 'todas' ? 'todas las áreas' : NOMBRE_ESPECIALIDAD[area]}
             </div>
+            {/* Para comprobarla contra su fila: «Operaciones» y «SKU». */}
+            {!estado.cargando && !estado.error && (
+              <div style={{ fontSize: 13.5, fontWeight: 700, color: '#334155' }}>{textoSuma(r)}</div>
+            )}
+            {nota && <div role="status" style={{ fontSize: 12.5, color: '#92400E' }}>{nota}</div>}
           </div>
           <button type="button" onClick={onCerrar}
-                  style={{ marginLeft: 'auto', minHeight: 34, padding: '0 12px', font: 'inherit', fontSize: 13,
+                  style={{ marginLeft: 'auto', minHeight: 44, padding: '0 12px', font: 'inherit', fontSize: 13,
                            fontWeight: 700, border: '1px solid #CBD5E1', borderRadius: 8, background: '#FFFFFF',
                            color: '#334155', cursor: 'pointer' }}>
             Cerrar
@@ -84,11 +99,12 @@ export function PedidosDePersona({ persona, apoyo, periodo, pedir, onCerrar }: {
           {estado.error && (
             <div role="alert" style={{ padding: '10px 12px', background: '#FEF2F2', border: '1px solid #FECACA',
                                       borderRadius: 9, fontSize: 13, color: '#991B1B' }}>
-              {estado.error}
+              <b>{estado.error.titulo}</b> {estado.error.detalle}
+              <small className="pk-tecnico">{estado.error.tecnico}</small>
             </div>
           )}
           {!estado.cargando && !estado.error && estado.pedidos.length === 0 && (
-            <div style={{ fontSize: 13, color: '#64748B' }}>No hay pedidos a su nombre en este período.</div>
+            <div style={{ fontSize: 13, color: '#64748B' }}>No hay pedidos a su nombre en este período{area === 'todas' ? '' : ` en ${NOMBRE_ESPECIALIDAD[area]}`}.</div>
           )}
           {r.revisar > 0 && (
             <div style={{ padding: '9px 12px', background: '#FFFBEB', border: '1px solid #FCD34D', borderRadius: 9,

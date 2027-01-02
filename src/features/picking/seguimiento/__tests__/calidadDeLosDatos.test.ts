@@ -43,6 +43,13 @@ describe('calidadDeLosDatos', () => {
     ]);
   });
 
+  it('las operaciones sin responsable se dicen cuando hay, y no con cero (31/12/2026)', () => {
+    expect(calidadDeLosDatos(diciembre, 0, true, 3).find(i => i.texto.includes('responsable')))
+      .toMatchObject({ texto: '3 operaciones sin responsable', tono: 'aviso' });
+    expect(calidadDeLosDatos(diciembre, 0, true, 1).some(i => i.texto === '1 operación sin responsable')).toBe(true);
+    expect(calidadDeLosDatos(diciembre, 0, true, 0).some(i => i.texto.includes('responsable'))).toBe(false);
+  });
+
   it('sin operaciones no hay nada que medir', () => {
     expect(calidadDeLosDatos([], 0, undefined)).toEqual([]);
   });

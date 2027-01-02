@@ -66,7 +66,8 @@ export interface OpcionesTendencia {
   minimoOps?: number;
 }
 
-const UMBRAL_POR_DEFECTO = 5;
+/** Menos de 5 % de diferencia se considera igual. La usa también la flecha del bono (`flechaBono.ts`). */
+export const UMBRAL_TENDENCIA = 5;
 const MINIMO_POR_DEFECTO = 3;
 
 /**
@@ -84,7 +85,7 @@ export function compararPeriodos(
   previo: RendimientoPicker[],
   opciones: OpcionesTendencia = {},
 ): Tendencia[] {
-  const umbral = opciones.umbralPct ?? UMBRAL_POR_DEFECTO;
+  const umbral = opciones.umbralPct ?? UMBRAL_TENDENCIA;
   const minimo = opciones.minimoOps ?? MINIMO_POR_DEFECTO;
 
   const porNombre = new Map<string, { a: RendimientoPicker | null; p: RendimientoPicker | null }>();
@@ -210,6 +211,22 @@ export function previoVigente(c: {
   if (!c.desde || !c.hasta || !c.previoDesde || !c.previoHasta) return false;
   const p = periodoAnterior(c.desde, c.hasta);
   return p.desde === c.previoDesde && p.hasta === c.previoHasta;
+}
+
+/**
+ * Si los dos períodos cuentan igual el SKU y las unidades como la hoja (31/12/2026).
+ *
+ * Con las líneas de Odoo, el SKU son los productos distintos de cada movimiento y hay unidades como la hoja; sin ellas
+ * —la consulta falló, o un cache de antes del 30/12/2026—, el SKU son líneas y no hay unidades como la hoja. Si falló
+ * en UNO solo de los dos períodos, la flecha compararía dos formas de contar, no a la persona: no se muestra. Se mira en
+ * las filas y no en lo que dijo la carga, para que valga también con lo guardado antes de este cambio.
+ */
+export function comparables(
+  actual: readonly { unidadesHoja?: number }[], previo: readonly { unidadesHoja?: number }[],
+): boolean {
+  if (actual.length === 0 || previo.length === 0) return true;
+  const conLineas = (xs: readonly { unidadesHoja?: number }[]) => xs.some(r => typeof r.unidadesHoja === 'number');
+  return conLineas(actual) === conLineas(previo);
 }
 
 /**

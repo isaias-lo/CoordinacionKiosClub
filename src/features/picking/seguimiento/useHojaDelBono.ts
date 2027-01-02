@@ -2,7 +2,11 @@
 
 // Lo que las pestañas «Como la hoja del bono» y «Revisión» piden aparte (30/12/2026): lo que la jefatura escribe en el
 // respaldo (`/api/estadisticas-bono`) y la lista de packs que la hoja no reconoce (`packs_sin_reconocer`). Se pide
-// SOLO con una de esas pestañas abierta: «Rendimiento», que es lo que más se mira, no espera nada nuevo.
+// SOLO desde que se abre una de esas pestañas: «Rendimiento», que es lo que más se mira, no espera nada nuevo.
+//
+// Hasta el 31/12/2026 el respaldo se leía una vez y nada lo volvía a leer: la jefatura marcaba «Indefinido» en la hoja, se
+// tocaba «Actualizar datos» y la pestaña —y lo impreso— seguían con las marcas de antes. Ahora ese botón llama a
+// `recargar`, y si la lectura falla la pestaña ofrece «Reintentar».
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DiaDeLaHoja, MarcaDeJefatura } from './bonoComoLaHoja';
@@ -27,20 +31,23 @@ export function useHojaDelBono(activo: boolean, desde: string, hasta: string) {
   // Qué período se pidió último: una respuesta de otro período que llega tarde no pisa la del que se mira.
   const pedida = useRef<string | null>(null);
   const packsPedidos = useRef(false);
+  // Y el número del pedido: con «Actualizar datos» hay dos del MISMO período, y el viejo tampoco puede pisar al nuevo.
+  const turno = useRef(0);
 
   const pedirHoja = useCallback(async () => {
+    const mio = ++turno.current;
     pedida.current = clave;
     setHoja(h => ({ clave, estado: 'cargando', datos: h?.clave === clave ? h.datos : undefined }));
     try {
       const r = await fetch(`/api/estadisticas-bono?desde=${desde}&hasta=${hasta}`);
       const j = await r.json().catch(() => null) as (HojaDelBono & { ok?: boolean }) | null;
       if (!r.ok || !j?.ok) throw new Error('sin hoja');
-      if (pedida.current !== clave) return;
+      if (turno.current !== mio) return;
       setHoja({ clave, estado: 'listo', datos: {
         url: j.url ?? null, periodoHoja: j.periodoHoja ?? null, marcas: j.marcas ?? [], dias: j.dias ?? [],
         control: j.control ?? [], diasSinUnidadesHoja: j.diasSinUnidadesHoja ?? [] } });
     } catch {
-      if (pedida.current === clave) setHoja({ clave, estado: 'error' });
+      if (turno.current === mio) setHoja({ clave, estado: 'error' });
     }
   }, [clave, desde, hasta]);
 
@@ -68,12 +75,19 @@ export function useHojaDelBono(activo: boolean, desde: string, hasta: string) {
     if (activo && !packsPedidos.current) void pedirPacks();
   }, [activo, pedirPacks]);
 
+  /** Vuelve a leer las dos cosas. Si todavía no hacen falta, las leerá la pestaña al abrirse. */
+  const recargar = useCallback(() => {
+    if (!activo) { pedida.current = null; packsPedidos.current = false; return; }
+    void pedirHoja();
+    void pedirPacks();
+  }, [activo, pedirHoja, pedirPacks]);
+
   const delPeriodo = hoja?.clave === clave ? hoja : null;
   return {
     hoja: delPeriodo?.datos ?? null,
     estadoHoja: (delPeriodo?.estado ?? 'cargando') as EstadoCarga,
     packs: packs?.lista ?? null,
     estadoPacks: (packs?.estado ?? 'cargando') as EstadoCarga,
-    recargar: () => { void pedirHoja(); void pedirPacks(); },
+    recargar,
   };
 }

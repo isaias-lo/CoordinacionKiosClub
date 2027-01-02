@@ -109,9 +109,10 @@ describe('estadísticas', () => {
     const ayer = rangoDe('hoy', new Date(2026, 10, 20, 15, 0));
     expect(periodoDe(ayer.desde, ayer.hasta, new Date(2026, 10, 21, 8, 0))).toBe('elegir');
   });
-  it('promedia ponderando por operaciones y SKU', () => {
+  it('promedia ponderando por lo medido de cada fila', () => {
+    // 10 pedidos de 20 min y 30 de 10: 500 min. Desde el 31/12/2026 el peso son esas horas, no el total de la fila.
     const r = (ops: number, min: number, lineas: number, seg: number, units: number): PickerStatRow =>
-      ({ name: 'x', ops, totalMinutes: 0, avgMinutesPerOp: min, units, lineCount: lineas, avgSecondsPerLine: seg, cph: 0 });
+      ({ name: 'x', ops, totalMinutes: ops * min, avgMinutesPerOp: min, units, lineCount: lineas, avgSecondsPerLine: seg, cph: 0 });
     const t = totales([r(10, 20, 100, 120, 1000), r(30, 10, 300, 60, 3000)]);
     expect(t).toMatchObject({ ops: 40, sku: 400, unidades: 4000, minPorPedido: 12.5, segPorSku: 75, unidadesPorOp: 100 });
   });

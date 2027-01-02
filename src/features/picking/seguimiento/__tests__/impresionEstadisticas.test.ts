@@ -6,8 +6,8 @@ const hoja: HojaImpresa = {
   titulo: 'Seco', periodo: '01/11 → 30/11', generado: '02/12 10:15',
   encabezados: ['SKU / HORA', 'U / HORA', 'HORAS'],
   filas: [
-    { puesto: 1, nombre: 'Diego Echeverría', detalle: 'Pickers 4 · registro 79', celdas: [{ valor: '71,9' }, { valor: '970', notas: ['como la hoja 227'] }, { valor: '73,8', notas: ['planilla 94,7'] }], vs: '▲ +14,9%' },
-    { puesto: 2, nombre: 'Cristian Morales', celdas: [{ valor: '70,8' }, { valor: '916' }, { valor: '135,8' }], vs: '▲ +5,9%' },
+    { puesto: 1, nombre: 'Persona Uno', detalle: 'Pickers 4 · registro 10', celdas: [{ valor: '60,0' }, { valor: '500', notas: ['como la hoja 150'] }, { valor: '50,0', notas: ['Tiempo Picking 65,5'] }], vs: '▲ +10,0%' },
+    { puesto: 2, nombre: 'Persona Dos', celdas: [{ valor: '55,0' }, { valor: '450' }, { valor: '80,0' }], vs: '▲ +6,0%' },
     { puesto: null, nombre: 'Persona <de prueba>', celdas: [{ valor: '—' }, { valor: '—' }, { valor: '0,4' }] },
   ],
   total: [{ valor: '68,1' }, { valor: '903', notas: ['como la hoja 216'] }, { valor: '1.119,1' }],
@@ -22,13 +22,13 @@ describe('htmlParaImprimir', () => {
     expect(html).toContain('<th>SKU / HORA</th><th>U / HORA</th><th>HORAS</th><th>VS. PERÍODO ANTERIOR</th>');
   });
   it('las filas van en el orden de la pantalla, con su puesto y lo que va debajo en ámbar', () => {
-    expect(html.indexOf('Diego Echeverría')).toBeLessThan(html.indexOf('Cristian Morales'));
+    expect(html.indexOf('Persona Uno')).toBeLessThan(html.indexOf('Persona Dos'));
     expect(html).toContain('<td class="p">1</td>');
-    expect(html).toContain('<span class="nota">como la hoja 227</span>');
-    expect(html).toContain('<span class="nota">planilla 94,7</span>');
+    expect(html).toContain('<span class="nota">como la hoja 150</span>');
+    expect(html).toContain('<span class="nota">Tiempo Picking 65,5</span>');
   });
   it('los sin puesto van abajo, separados, como en la pantalla', () => {
-    expect(html.indexOf('Con pocas operaciones, sin puesto')).toBeGreaterThan(html.indexOf('Cristian Morales'));
+    expect(html.indexOf('Con pocas operaciones, sin puesto')).toBeGreaterThan(html.indexOf('Persona Dos'));
     expect(html.indexOf('Con pocas operaciones, sin puesto')).toBeLessThan(html.indexOf('Persona &lt;de prueba&gt;'));
   });
   it('escapa los nombres: un nombre no puede meter HTML en la hoja', () => {

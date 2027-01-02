@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { firmasDe, porRevisar, revisionDelPeriodo, type EntradaRevision } from '../revisionDelPeriodo';
+import { diasEnPalabras, diasPorCopiar, firmasDe, porRevisar, revisionDelPeriodo, type EntradaRevision } from '../revisionDelPeriodo';
 import { conRevisadas, leerRevisados, textoRevisados } from '../revisadosGuardados';
 import type { TablaBono } from '../bonoComoLaHoja';
 
@@ -7,17 +7,22 @@ const TABLA = (sinMarcar: string[], sinTerminaMes: boolean): TablaBono => ({
   filas: [], meta: 0, metaALaFecha: 0, diasHabiles: 0, diasHabilesALaFecha: 0, objetivo: 0, minimo: 0,
   sinTerminaMes, sinMarcar, conEquipo: false,
 });
+// Del 1 al 23 de diciembre, los días hábiles ya copiados y sin nada que mirar. El 8 es feriado.
+const HASTA_EL_23 = [1, 2, 3, 4, 7, 9, 10, 11, 14, 15, 16, 17, 18, 21, 22, 23].map(d => ({
+  fecha: `2026-12-${String(d).padStart(2, '0')}`, movOdoo: 150, enRespaldo: 150, porDueno: 0, cuentaCon2: 0, estado: 'OK', detalle: '' }));
 // Lo que la revisión del 28/12/2026 encontró en el respaldo (maqueta del 28/12).
 const BASE: EntradaRevision = {
-  desde: '2026-12-01', hasta: '2026-12-31', hoy: '2026-12-28',
-  tabla: TABLA(['Ariana Nikol Velazco', 'Bryan Montecinos'], true),
+  desde: '2026-12-01', hasta: '2026-12-31', hoy: '2026-12-28', hojaLeida: true,
+  tabla: TABLA(['Persona Dos', 'Persona Uno'], true),
   periodoHoja: { desde: '2026-12-24', hasta: '2026-12-31' },
   diasSinUnidadesHoja: ['2026-12-17', '2026-12-18'],
   control: [
+    ...HASTA_EL_23,
     { fecha: '2026-12-24', movOdoo: 158, enRespaldo: 158, porDueno: 0, cuentaCon2: 10, estado: 'Revisar', detalle: '' },
     { fecha: '2026-12-28', movOdoo: 174, enRespaldo: 174, porDueno: 21, cuentaCon2: 1, estado: 'Revisar', detalle: '' },
   ],
   dias: [
+    { fecha: '2026-12-08', feriado: true, especial: false, vale: 0, salida: '' },
     { fecha: '2026-12-25', feriado: true, especial: false, vale: 0, salida: '' },
     { fecha: '2026-12-24', feriado: false, especial: true, vale: 0.71, salida: '14:00' },
     { fecha: '2026-12-31', feriado: false, especial: true, vale: null, salida: '' },
@@ -52,16 +57,69 @@ describe('revisionDelPeriodo', () => {
   });
 
   it('lo copiado que no calza con Odoo pasa a «para ti» y sale de «bien»', () => {
-    const d = revisionDelPeriodo({ ...BASE, control: [{ ...BASE.control[0], enRespaldo: 150 }] });
+    const d = revisionDelPeriodo({ ...BASE, control: BASE.control.map(c => (c.fecha === '2026-12-24' ? { ...c, enRespaldo: 150 } : c)) });
     expect(d.tu.map(i => i.id)).toContain('descuadre');
+    // El cierre es a mano: nada lo vuelve a copiar solo.
+    expect(d.tu.find(i => i.id === 'descuadre')?.donde).toContain('Se corrige volviendo a copiar el día desde Planilla');
+    expect(d.tu.find(i => i.id === 'descuadre')?.donde).not.toContain('noche');
     expect(d.bien.map(i => i.id)).not.toContain('copiado');
   });
 
   it('sin nada pendiente, solo lo que está bien; el número de la pestaña cuenta jefatura y coordinador', () => {
     const limpio = revisionDelPeriodo({ ...BASE, tabla: TABLA([], false), periodoHoja: { desde: '2026-12-01', hasta: '2026-12-31' },
-      diasSinUnidadesHoja: [], control: [], packs: { conEfecto: 0, deMas: 0 } });
+      diasSinUnidadesHoja: [], control: BASE.control.map(c => ({ ...c, porDueno: 0, cuentaCon2: 0 })), packs: { conEfecto: 0, deMas: 0 } });
     expect(porRevisar(limpio)).toBe(0);
     expect(porRevisar(r)).toBe(6);
+  });
+});
+
+describe('días sin copiar al respaldo (31/12/2026)', () => {
+  const sin = (...dias: string[]) => BASE.control.filter(c => !dias.includes(c.fecha));
+
+  it('un día hábil sin fila en «Control» se dice, y con uno que falta no hay verde', () => {
+    const r = revisionDelPeriodo({ ...BASE, control: sin('2026-12-03', '2026-12-04', '2026-12-07') });
+    expect(r.tu[0]).toMatchObject({ id: 'sin-copiar', titulo: 'Faltan por copiar: 3, 4 y 7 de diciembre' });
+    expect(r.bien.map(i => i.id)).not.toContain('copiado');
+  });
+
+  it('un día sin movimientos no se puede copiar nunca: con todos revisados vuelve el verde, y dice cuáles no están', () => {
+    const con = (...revisados: string[]) => revisionDelPeriodo({ ...BASE, control: sin('2026-12-03', '2026-12-04'), revisados: new Set(revisados) });
+    const uno = con('sin-copiar|2026-12-03|0'), todos = con('sin-copiar|2026-12-03|0', 'sin-copiar|2026-12-04|0');
+    expect(uno.tu[0].titulo).toBe('Faltan por copiar: 4 de diciembre');
+    expect(uno.bien.map(i => i.id)).not.toContain('copiado');
+    expect(todos.tu.map(i => i.id)).not.toContain('sin-copiar');
+    expect(todos.bien.find(i => i.id === 'copiado')?.texto).toContain('sin copiar quedan solo 3 y 4 de diciembre, ya revisados.');
+  });
+
+  it('antes de diciembre de 2026 no había respaldo: no se pide copiar nada', () => {
+    const noviembre = { ...BASE, control: [], dias: [], desde: '2026-11-01', hasta: '2026-11-30' };
+    expect(diasPorCopiar(noviembre)).toEqual([]);
+    expect(revisionDelPeriodo(noviembre).tu.map(i => i.id)).not.toContain('sin-copiar');
+    expect(diasPorCopiar({ ...noviembre, hasta: '2026-12-31', hoy: '2026-12-03' })).toEqual(['2026-12-01', '2026-12-02']);
+  });
+
+  it('cuenta desde el primer día del período hasta ayer, sin fines de semana ni feriados', () => {
+    expect(diasPorCopiar({ ...BASE, control: [], hoy: '2026-12-10' }))
+      .toEqual(['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-07', '2026-12-09']);
+    // El 1 no hay ningún día anterior que copiar.
+    expect(diasPorCopiar({ ...BASE, control: [], hoy: '2026-12-01' })).toEqual([]);
+    // Un mes ya cerrado se cuenta entero, con el 31, que es especial pero se trabaja.
+    expect(diasPorCopiar({ ...BASE, hoy: '2027-01-15' })).toEqual(['2026-12-29', '2026-12-30', '2026-12-31']);
+  });
+
+  it('los días en palabras', () => {
+    expect(diasEnPalabras(['2026-12-03'])).toBe('3 de diciembre');
+    expect(diasEnPalabras(['2026-12-31', '2027-01-04'])).toBe('31 de diciembre y 4 de enero');
+    expect(diasEnPalabras([])).toBe('');
+  });
+});
+
+describe('el respaldo no se pudo leer (31/12/2026)', () => {
+  it('no inventa gente sin marcar, ni días sin copiar, ni feriados cargados', () => {
+    const r = revisionDelPeriodo({ ...BASE, hojaLeida: false, periodoHoja: null, diasSinUnidadesHoja: [], control: [], hoy: '2026-12-31' });
+    expect(r.jefatura.map(i => i.id)).toEqual(['packs']);
+    expect(r.tu).toEqual([]);
+    expect(r.bien.map(i => i.id)).toEqual(['no-validadas']);
   });
 });
 
@@ -90,11 +148,14 @@ describe('«Ya revisado» (30/12/2026)', () => {
     expect(porRevisar(r)).toBe(porRevisar(revisionDelPeriodo(BASE)) - 1);
   });
 
-  it('un aviso entero (las marcas) se apaga hasta que cambie cuántos faltan', () => {
-    const apagado = revisionDelPeriodo({ ...BASE, revisados: new Set(['marcas|2']) });
-    expect(apagado.jefatura.map(i => i.id)).not.toContain('marcas');
-    const vuelve = revisionDelPeriodo({ ...BASE, tabla: TABLA(['A', 'B', 'C'], true), revisados: new Set(['marcas|2']) });
-    expect(vuelve.jefatura.map(i => i.id)).toContain('marcas');
+  it('las marcas se apagan hasta que cambie QUIÉNES faltan, aunque sean los mismos en número', () => {
+    const ids = (sinMarcar: string[], revisados: Set<string>) =>
+      revisionDelPeriodo({ ...BASE, tabla: TABLA(sinMarcar, true), revisados }).jefatura.map(i => i.id);
+    const firma = new Set(firmasDe(revisionDelPeriodo(BASE).jefatura[0]));
+    expect(ids(['Persona Dos', 'Persona Uno'], firma)).not.toContain('marcas');
+    // El orden de la tabla es por unidades y cambia cada día; «(Apoyo)» y las tildes tampoco son otra persona.
+    expect(ids(['persona uno (Apoyo)', 'Persona Dos'], firma)).not.toContain('marcas');
+    expect(ids(['Persona Dos', 'Persona Tres'], firma)).toContain('marcas');
   });
 
   it('los packs no vuelven cada día por las unidades de más: la firma es cuántos packs', () => {
@@ -103,7 +164,7 @@ describe('«Ya revisado» (30/12/2026)', () => {
   });
 
   it('lo que está bien no se marca, y un descuadre revisado igual saca «lo copiado calza»', () => {
-    const d = revisionDelPeriodo({ ...BASE, control: [{ ...BASE.control[0], enRespaldo: 150 }],
+    const d = revisionDelPeriodo({ ...BASE, control: BASE.control.map(c => (c.fecha === '2026-12-24' ? { ...c, enRespaldo: 150 } : c)),
       revisados: new Set(['descuadre|2026-12-24|150/158']) });
     expect(d.tu.map(i => i.id)).not.toContain('descuadre');
     expect(d.bien.map(i => i.id)).not.toContain('copiado');

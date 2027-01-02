@@ -48,9 +48,9 @@ export interface Totales {
   ops: number;
   sku: number;
   unidades: number;
-  /** Minutos promedio por pedido, ponderado por operaciones. */
+  /** Minutos promedio por pedido, sobre las operaciones con hora. */
   minPorPedido: number;
-  /** Segundos promedio por SKU, ponderado por SKU. */
+  /** Segundos promedio por SKU, sobre los SKU con hora. Ver `segundosPorSkuDelPeriodo`. */
   segPorSku: number;
   /** Unidades promedio por operación. */
   unidadesPorOp: number;
@@ -60,8 +60,8 @@ export interface Totales {
    *  como `minPorPedido × ops`: ese promedio se redondea por fila y, multiplicado de vuelta
    *  por 27 personas, el total se corre. */
   minutos: number;
-  /** Unidades de Odoo por hora de reloj del período. NO es la «CPH_Real» del bono: esa cuenta cada pack
-   *  cerrado como 1 y suma las tandas en vez de unirlas (revisión de Estadísticas, 27/12/2026). */
+  /** Unidades de Odoo por hora de reloj del período, sobre lo medido. NO es la «CPH_Real» del bono: esa cuenta
+   *  cada pack cerrado como 1 y suma las tandas en vez de unirlas (revisión de Estadísticas, 27/12/2026). */
   cph: number;
   /** Lo mismo con las unidades contadas como la hoja (`unidadesHoja`), sobre las mismas horas: se calcula
    *  igual que `cph` para que se puedan comparar lado a lado. `null` si las unidades como la hoja no llegaron. */
@@ -73,28 +73,73 @@ export interface Totales {
   unidadesHoja: number | null;
 }
 
+/**
+ * Los totales de la tabla.
+ *
+ * ── LOS RITMOS Y PROMEDIOS, SOLO SOBRE LO MEDIDO (31/12/2026) ─────────────────────────────────
+ *
+ * Las filas calculan sus ritmos sobre las operaciones CON hora, pero el total dividía TODAS las unidades por las
+ * horas de las medidas, y pesaba los tiempos promedio por todas las operaciones y todos los SKU. Con operaciones sin
+ * hora, o en tandas de más de 7 h, el total daba un ritmo más alto que el de cualquier fila. Ahora se pesa igual que
+ * `skuPorHoraDelPeriodo`: cada fila por sus horas. Lo medido no viene en la fila, así que se reconstruye desde su
+ * ritmo, que llega redondeado a entero: el total puede correrse en menos de media unidad por hora.
+ */
 export function totales(rows: PickerStatRow[]): Totales {
   const ops = rows.reduce((s, r) => s + r.ops, 0);
   const sku = rows.reduce((s, r) => s + r.lineCount, 0);
   const unidades = rows.reduce((s, r) => s + r.units, 0);
-  const minutos = rows.reduce((s, r) => s + r.avgMinutesPerOp * r.ops, 0);
-  const segSku = rows.reduce((s, r) => s + r.avgSecondsPerLine * r.lineCount, 0);
   // El tiempo real del período: la suma de lo medido por persona, no un promedio reconstruido.
   const reales = rows.reduce((s, r) => s + r.totalMinutes, 0);
+  // Una fila guardada antes de que existiera `opsMedidas` no la trae: para esa, sus operaciones.
+  const opsConHora = rows.reduce((s, r) => s + (r.totalMinutes > 0 ? r.opsMedidas ?? r.ops : 0), 0);
+  const lph = skuPorHoraDelPeriodo(rows);
   const unidadesHoja = rows.some(r => typeof r.unidadesHoja === 'number')
     ? rows.reduce((s, r) => s + (r.unidadesHoja ?? 0), 0)
     : null;
   return {
     ops, sku, unidades,
-    minPorPedido: ops ? minutos / ops : 0,
-    segPorSku: sku ? segSku / sku : 0,
+    minPorPedido: opsConHora ? reales / opsConHora : 0,
+    segPorSku: segundosPorSkuDelPeriodo(rows),
     unidadesPorOp: ops ? unidades / ops : 0,
     minutos: reales,
-    cph: reales > 0 ? (unidades / reales) * 60 : 0,
-    cphHoja: unidadesHoja === null ? null : reales > 0 ? (unidadesHoja / reales) * 60 : 0,
-    lph: skuPorHoraDelPeriodo(rows),
+    cph: pesadoPorHoras(rows, r => r.cph),
+    cphHoja: unidadesHoja === null ? null : pesadoPorHoras(rows, r => r.cphHoja ?? 0),
+    lph,
     unidadesHoja,
   };
+}
+
+/**
+ * Segundos por SKU del período: los segundos de reloj sobre los SKU medidos (31/12/2026). Salía de dar vuelta el SKU por
+ * hora, que en la fila viene redondeado a entero: con 8 por hora son hasta 30 segundos de más o de menos por SKU.
+ */
+function segundosPorSkuDelPeriodo(rows: readonly PickerStatRow[]): number {
+  let segundos = 0, sku = 0;
+  for (const r of rows) {
+    if (!(r.totalMinutes > 0)) continue;
+    segundos += r.totalMinutes * 60;
+    const porSku = segundosPorSku(r);
+    if (porSku > 0) sku += (r.totalMinutes * 60) / porSku;
+  }
+  return sku > 0 ? segundos / sku : 0;
+}
+
+/** Los de una fila, con el menor redondeo que se pueda: el inverso de `lph` mientras calce con los segundos enteros que
+ *  trae la fila —es más fino en quien va rápido—, y si no, esos segundos. */
+function segundosPorSku(r: PickerStatRow): number {
+  const s = r.avgSecondsPerLine, deLph = r.lph ? 3600 / r.lph : 0;
+  return Math.abs(deLph - s) < 0.5 ? deLph : s;
+}
+
+/** Un ritmo por hora del período: el de cada fila, pesado por sus horas de reloj. Sin horas, cero. */
+function pesadoPorHoras(rows: readonly PickerStatRow[], ritmo: (r: PickerStatRow) => number): number {
+  let suma = 0, minutos = 0;
+  for (const r of rows) {
+    if (!(r.totalMinutes > 0)) continue;
+    suma += ritmo(r) * r.totalMinutes;
+    minutos += r.totalMinutes;
+  }
+  return minutos > 0 ? suma / minutos : 0;
 }
 
 /**
@@ -119,13 +164,7 @@ export function skuPorHora(r: PickerStatRow): number {
  * Promediar las filas sin peso le daría a quien trabajó una hora el mismo peso que a quien trabajó diez.
  */
 export function skuPorHoraDelPeriodo(rows: PickerStatRow[]): number {
-  let lineas = 0, minutos = 0;
-  for (const r of rows) {
-    if (!(r.totalMinutes > 0)) continue;
-    lineas += skuPorHora(r) * r.totalMinutes;
-    minutos += r.totalMinutes;
-  }
-  return minutos > 0 ? lineas / minutos : 0;
+  return pesadoPorHoras(rows, skuPorHora);
 }
 
 export function unidadesPorOp(r: PickerStatRow): number {
@@ -162,6 +201,27 @@ export function textoSegundos(seg: number): string {
  */
 export function textoHoras(min: number): string {
   return min > 0 ? (min / 60).toLocaleString('es-CL', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : '—';
+}
+
+const MESES_LARGOS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+/**
+ * «Del 1 al 31 de diciembre», «31 de diciembre», «Del 28 de diciembre al 3 de enero»: el período que se está mirando, a la
+ * vista en Estadísticas. El año va solo si no es el de hoy. Fechas `YYYY-MM-DD`.
+ */
+export function rangoEnPalabras(desde: string, hasta: string, ahora: Date): string {
+  const [a1, m1, d1] = desde.split('-').map(Number), [a2, m2, d2] = hasta.split('-').map(Number);
+  if (!a1 || !a2) return '';
+  const anio = a2 === ahora.getFullYear() && a1 === a2 ? '' : ` de ${a2}`;
+  const fin = `${d2} de ${MESES_LARGOS[m2 - 1]}${anio}`;
+  if (desde === hasta) return fin;
+  if (a1 === a2 && m1 === m2) return `Del ${d1} al ${fin}`;
+  return `Del ${d1} de ${MESES_LARGOS[m1 - 1]}${a1 !== a2 ? ` de ${a1}` : ''} al ${fin}`;
+}
+
+/** Una cifra del período, o «—» mientras no haya datos: un cero se lee como «no se hizo nada» (31/12/2026). */
+export function cifra(n: number, hayDatos: boolean): string {
+  return hayDatos ? miles(n) : '—';
 }
 
 /** «Del 1 al 31 oct», «9 oct», «Del 28 sep al 3 oct». */

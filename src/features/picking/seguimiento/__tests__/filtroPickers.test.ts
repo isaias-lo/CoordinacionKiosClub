@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  cuentasDe, repartirPorListaDePickers, textoCuentasFuera, type FilaDePicker,
+  cuentasDe, repartirPorAreas, repartirPorListaDePickers, textoCuentasFuera, type FilaDePicker,
 } from '../filtroPickers';
 
 /** La lista real: las cuentas built-in más las claves de `picker_canonical_names`. */
@@ -116,6 +116,48 @@ describe('repartirPorListaDePickers: lo que queda fuera', () => {
       [fila('Cristobal Labra', ['Pickers 15', 'Pistola nueva'], 9)], esDePickers);
     expect(r.cuentasFuera).toEqual([]);
     expect(r.opsFuera).toBe(0);
+  });
+});
+
+describe('repartirPorAreas: los chips muestran a la misma gente que «Todas» (31/12/2026)', () => {
+  const todas = [fila('Persona A', ['Pickers 11'], 30), fila('Persona B', ['Pickers 13', 'Pistola nueva'], 20), fila('Bodega', ['Otra área'], 12)];
+  const porArea = {
+    seco: [fila('Persona A', ['Pickers 11'], 30), fila('Persona B', ['Pickers 13'], 15), fila('Bodega', ['Otra área'], 9)],
+    congelados: [fila('Persona B', ['Pistola nueva'], 5), fila('Bodega', ['Otra área'], 3)],
+    chocolates: [],
+  };
+  const r = repartirPorAreas(porArea, todas, esDePickers);
+
+  it('la cuenta que no está en la lista sale también del área, y se cuenta lo de ESA área', () => {
+    expect(r.seco.dentro.map(f => f.name)).toEqual(['Persona A', 'Persona B']);
+    expect([r.seco.opsFuera, r.seco.cuentasFuera]).toEqual([9, ['Otra área']]);
+    expect(r.congelados.opsFuera).toBe(3);
+  });
+
+  it('quien está en «Todas» está en todas sus áreas, aunque en una usara una cuenta fuera de la lista', () => {
+    expect(r.congelados.dentro.map(f => f.name)).toEqual(['Persona B']);
+  });
+
+  it('lo de las áreas suma lo de «Todas», adentro y afuera', () => {
+    const t = repartirPorListaDePickers(todas, esDePickers);
+    const areas = Object.values(r);
+    const ops = (xs: readonly FilaDePicker[]) => xs.reduce((s, f) => s + f.ops, 0);
+    expect(areas.reduce((s, a) => s + ops(a.dentro), 0)).toBe(ops(t.dentro));
+    expect(areas.reduce((s, a) => s + a.opsFuera, 0)).toBe(t.opsFuera);
+  });
+
+  it('quien entró en el período que se mira entra también en el anterior: si no, salía «nuevo»', () => {
+    // El mes pasado usó solo la pistola que no está en la lista; en este, una que sí.
+    const previo = [fila('Persona B', ['Pistola nueva'], 40), fila('Bodega', ['Otra área'], 7)];
+    const admitidas = new Set(repartirPorListaDePickers(todas, esDePickers).dentro.map(f => f.name));
+    expect(repartirPorListaDePickers(previo, esDePickers, admitidas).dentro.map(f => f.name)).toEqual(['Persona B']);
+    const areas = repartirPorAreas({ seco: previo }, previo, esDePickers, admitidas);
+    expect(areas.seco.dentro.map(f => f.name)).toEqual(['Persona B']);
+    expect(areas.seco.cuentasFuera).toEqual(['Otra área']);
+  });
+
+  it('un área sin nadie queda vacía, no ausente', () => {
+    expect(r.chocolates.dentro).toEqual([]);
   });
 });
 
