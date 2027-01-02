@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { COLUMNAS } from '@/features/picking/seguimiento/respaldoProductividad';
-import { escribirRespaldo } from '../respaldoSheet';
+import { diasCorregidosAMano, escribirRespaldo } from '../respaldoSheet';
 
 // La copia segura (28/12/2026): primero se escribe el día y después se borra su copia anterior. Se prueba con
 // una planilla en memoria en lugar de Google Sheets (el cliente se reemplaza al nivel del import), que anota
@@ -61,6 +61,11 @@ vi.mock('googleapis', () => {
           if (hoja.otraCopia) { const f = hoja.otraCopia; hoja.otraCopia = null; f(); }
           return { data: { values: [p.filas.map(f => f[columna(m[1])])] } };
         },
+        batchGet: async ({ ranges }: { ranges: string[] }) => ({ data: { valueRanges: ranges.map(range => {
+          const { titulo, a1 } = deRango(range);
+          const p = pestana(titulo);
+          return { values: a1 === '1:1' ? [p.filas[0]] : [p.filas.map(f => f[columna(a1.split(':')[0])])] };
+        }) } }),
         update: async ({ range, requestBody }: { range: string } & Pedido) => {
           hoja.log.push('encabezado');
           pestana(deRango(range).titulo).filas[0] = requestBody?.values?.[0] ?? [];
@@ -131,5 +136,16 @@ describe('escribirRespaldo: primero escribe, después borra', () => {
     await escribirRespaldo(['2026-12-22', '2026-12-23', '2026-12-24'],
       { Seco: [nueva(46378, 'N22'), nueva(46379, 'N23'), nueva(46380, 'N24')] });
     expect(movimientos()).toEqual(['A21', 'N22', 'N23', 'N24']);
+  });
+});
+
+describe('diasCorregidosAMano: volver a copiar un día borraría lo corregido', () => {
+  const conAtribucion = (fecha: number, como: string) =>
+    SECO.map((c, i) => (i === 0 ? fecha : c === 'Cómo se atribuyó' ? como : ''));
+  it('dice qué días tienen filas corregidas y cuántas, sin escribir nada', async () => {
+    hoja.pestanas[0].filas = [SECO.slice(), conAtribucion(46377, 'corrección del coordinador 30/12'),
+      conAtribucion(46377, 'registro de olas'), conAtribucion(46378, 'registro de olas')];
+    expect([...await diasCorregidosAMano(['2026-12-21', '2026-12-22'])]).toEqual([['2026-12-21', 1]]);
+    expect(hoja.log).toEqual([]);
   });
 });

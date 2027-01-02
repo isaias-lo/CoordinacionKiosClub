@@ -1399,6 +1399,8 @@ export async function POST(req: NextRequest) {
         .filter(p => typeof p.user_assigned_date !== 'string' && Array.isArray(p.batch_id))
         .map(p => (p.batch_id as [number, string])[0]))];
       const creacionDeTandaStats = new Map<number, string>();
+      // `false` = la hora de alguna tanda no se pudo leer. La pantalla sigue; el respaldo no copia un día así.
+      let horasDeTanda = true;
       for (let i = 0; i < tandasSinHoraStats.length; i += 300) {
         try {
           const tandas = (await odooRpc(url, {
@@ -1406,7 +1408,11 @@ export async function POST(req: NextRequest) {
             args: [db, uid, apiKey, 'stock.picking.batch', 'read', [tandasSinHoraStats.slice(i, i + 300)], { fields: ['create_date'] }],
           })) as Array<{ id: number; create_date: string | false }>;
           for (const t of tandas) if (typeof t.create_date === 'string') creacionDeTandaStats.set(t.id, t.create_date);
-        } catch { /* esos movimientos quedan «sin medir», como antes */ }
+        } catch (e) {
+          // Esos movimientos quedan «sin medir», como antes.
+          horasDeTanda = false;
+          console.error('[picking_stats_range] creación de tandas', e);
+        }
       }
 
       // 2. Unidades y líneas por picking, desde stock.move.line.
@@ -1566,11 +1572,14 @@ export async function POST(req: NextRequest) {
       //    desde». Sin la tabla `cuenta_duenos`, o sin cuentas configuradas, es el dueño de siempre.
       //    Ver `ajustes/duenosPorSeccion.ts`.
       let historialDeDuenos: CambioDueno[] = [];
+      // `false` = la tabla está pero no se pudo leer. Sin la tabla (todavía no creada) no es una falla.
+      let duenosLeidos = true;
       try {
         const h = await historialDuenos(supabaseServer());
-        if (h.error) console.error('[picking_stats_range] dueños por sección', h.error);
+        if (h.error) { duenosLeidos = false; console.error('[picking_stats_range] dueños por sección', h.error); }
         historialDeDuenos = h.filas ?? [];
       } catch (e) {
+        duenosLeidos = false;
         console.error('[picking_stats_range] dueños por sección', e);
       }
       const resolverDueno = resolvedorDeDuenos(historialDeDuenos, canonicos);
@@ -1712,6 +1721,8 @@ export async function POST(req: NextRequest) {
         // en Picking y en la Planilla. Ver `seguimiento/cargaDeEstadisticas.ts`.
         nombres: nombresLeidos,
         anotado: anotados !== undefined,
+        horasDeTanda,
+        duenos: duenosLeidos,
         // Solo si se pidieron: `false` = se pidieron y Odoo no respondió, y las filas no las traen.
         ...(body.conPacks === true ? { conPacks: packsPorMovimiento !== null } : {}),
         ...(usoDePacks ? { usoDePacks } : {}),

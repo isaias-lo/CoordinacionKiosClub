@@ -5,7 +5,7 @@ import {
   ARENA, COLUMNAS, NIEBLA, alinear, armarRespaldo, claveDePersona, coloresPorBloque, columnasFaltantes, columnasQueFaltan,
   diasDelCierre, encabezadosAlDia, fechaHoraDeOdoo, filaDeControl, filasDeLaFecha, filasDeMovimientos, filasDeNoValidadas,
   filasDeResumen, filasReemplazadas, juntarPestanas, registradoEl, textoAtribucion, textoRespaldoListo, tipoDeOrigen,
-  tramosDeLasFechas, bloqueEscrito, bloqueIntacto, tramosAReemplazar, leerDatosDelDia,
+  tramosDeLasFechas, bloqueEscrito, bloqueIntacto, tramosAReemplazar, leerDatosDelDia, corregidasAMano,
 } from '../respaldoProductividad';
 import type { TandaNoValidada } from '../noValidadasATiempo';
 
@@ -484,5 +484,40 @@ describe('leerDatosDelDia', () => {
   it('sin sesión, o sin respuesta legible, dice qué pasó', () => {
     expect(leerDatosDelDia(false, 401, { error: 'No autorizado' })).toEqual({ error: 'No autorizado' });
     expect(leerDatosDelDia(false, 502, null)).toEqual({ error: 'Estadísticas respondió 502' });
+  });
+
+  // Hasta el 31/12/2026 estos avisos se perdían: el día se copiaba igual, con todo puesto al dueño de cada cuenta, y
+  // decía «✓ Copiado».
+  const completo = { pedidos: [{ id: 1 }], porEspecialidad: {}, total: 1, registroOlas: true, anotado: true, nombres: true,
+    conPacks: true, unidadesDudosas: false, horasDeTanda: true, truncado: false };
+  it('un día con todas sus lecturas se copia', () => {
+    expect(leerDatosDelDia(true, 200, completo)).not.toHaveProperty('error');
+  });
+  it.each([
+    [{ registroOlas: false }, 'el registro de olas'],
+    [{ anotado: false }, 'lo anotado en Picking y en la Planilla'],
+    [{ nombres: false }, 'la lista de nombres'],
+    [{ duenos: false }, 'de quién es cada cuenta'],
+    [{ conPacks: false }, 'las unidades como la hoja'],
+    [{ unidadesDudosas: true }, 'las unidades de Odoo'],
+    [{ horasDeTanda: false }, 'la hora en que se creó cada tanda'],
+    [{ truncado: true }, 'todos los movimientos'],
+  ])('si falta una lectura no se copia, y dice cuál: %o', (falla, texto) => {
+    expect(leerDatosDelDia(true, 200, { ...completo, ...falla })).toEqual({ error: `no se pudo leer ${texto}` });
+  });
+  it('si faltan dos, nombra las dos', () => {
+    expect(leerDatosDelDia(true, 200, { ...completo, registroOlas: false, nombres: false }))
+      .toEqual({ error: 'no se pudo leer el registro de olas ni la lista de nombres' });
+  });
+});
+
+describe('corregidasAMano', () => {
+  const fechas = ['Fecha', 46376, 46377, 46377, 46378, '21/12/2026'];
+  const como = ['Cómo se atribuyó', 'registro de olas', 'corrección del coordinador 30/12', 'registro de olas', 'repartido ½', 'Corregido a mano'];
+  it('cuenta las del día, con la fecha como número o como texto', () => {
+    expect([...corregidasAMano(fechas, como, ['2026-12-21'])]).toEqual([['2026-12-21', 2]]);
+  });
+  it('un día sin correcciones no sale', () => {
+    expect(corregidasAMano(fechas, como, ['2026-12-20', '2026-12-22']).size).toBe(0);
   });
 });

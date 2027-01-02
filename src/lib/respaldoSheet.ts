@@ -31,7 +31,7 @@
 import { google, type sheets_v4 } from 'googleapis';
 import { aColorSheets } from '@/lib/coloresZona';
 import {
-  COLUMNAS, PESTANAS, alinear, bloqueEscrito, bloqueIntacto, claveDeEncabezado, coloresPorBloque, columnasQueFaltan,
+  COLUMNAS, PESTANAS, alinear, bloqueEscrito, bloqueIntacto, claveDeEncabezado, coloresPorBloque, columnasQueFaltan, corregidasAMano,
   encabezadosAlDia, tramosAReemplazar, type FilaRespaldo, type PestanaRespaldo,
 } from '@/features/picking/seguimiento/respaldoProductividad';
 import {
@@ -87,6 +87,38 @@ function letra(i: number): string {
   for (let n = i + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s;
   return s;
 }
+
+/**
+ * De esos días, los que tienen filas corregidas a mano en la hoja y cuántas. Volver a copiar reemplaza el día entero y
+ * las borraría: el 21/12/2026 hay diez así. Se mira antes de copiar; ver `corregidasAMano`.
+ */
+export async function diasCorregidosAMano(dias: readonly string[]): Promise<Map<string, number>> {
+  const sheets = cliente();
+  const meta = await sheets.spreadsheets.get({ spreadsheetId: RESPALDO_ID, fields: 'sheets(properties(sheetId,title))' });
+  const titulos = (meta.data.sheets ?? []).map(s => s.properties?.title ?? '').filter(t => CON_ATRIBUCION.has(claveDeEncabezado(t)));
+  if (titulos.length === 0) return new Map();
+  // En dos lecturas y no en una por columna: la copia tiene 60 segundos y Sheets cuenta las lecturas por minuto.
+  const enc = await sheets.spreadsheets.values.batchGet({ spreadsheetId: RESPALDO_ID, ranges: titulos.map(t => rango(t, '1:1')) });
+  const columnas = titulos.flatMap((t, k) => {
+    const claves = (enc.data.valueRanges?.[k]?.values?.[0] ?? []).map(v => claveDeEncabezado(String(v ?? '')));
+    const iFecha = claves.indexOf('fecha'), iComo = claves.indexOf(claveDeEncabezado('Cómo se atribuyó'));
+    return iFecha < 0 || iComo < 0 ? [] : [[t, letra(iFecha)], [t, letra(iComo)]];
+  });
+  if (columnas.length === 0) return new Map();
+  const leidas = await sheets.spreadsheets.values.batchGet({
+    spreadsheetId: RESPALDO_ID, ranges: columnas.map(([t, c]) => rango(t, `${c}:${c}`)), majorDimension: 'COLUMNS',
+    valueRenderOption: 'UNFORMATTED_VALUE', dateTimeRenderOption: 'SERIAL_NUMBER',
+  });
+  const out = new Map<string, number>();
+  for (let k = 0; k < columnas.length; k += 2) {
+    const [fechas, como] = [k, k + 1].map(n => leidas.data.valueRanges?.[n]?.values?.[0] ?? []);
+    for (const [dia, n] of corregidasAMano(fechas, como, dias)) out.set(dia, (out.get(dia) ?? 0) + n);
+  }
+  return out;
+}
+
+/** Las pestañas donde cada fila dice cómo se atribuyó. */
+const CON_ATRIBUCION = new Set((['Seco', 'Chocolates', 'Congelados', 'Resumen diario'] as const).map(claveDeEncabezado));
 
 export interface ResultadoPestana {
   /** Filas escritas. */
