@@ -225,7 +225,7 @@ export function contenidoBono(): Contenido {
     ['Meta: horas por día hábil', 6.5, 'decidido el 24/12/2026; vacaciones y licencias no se descuentan (26/12)'],
     ['Días hábiles',
       `=NETWORKDAYS(B1;D1;IFERROR(FILTER(${DH}!A2:A;${DH}!C2:C="Sí");DATE(1900;1;1)))`
-      + `-SUMPRODUCT((${DH}!A2:A>=B1)*(${DH}!A2:A<=D1)*(${DH}!D2:D="Sí")*(1-IFERROR(${DH}!J2:J*1;1)))`,
+      + `-SUMPRODUCT((${DH}!A2:A>=B1)*(${DH}!A2:A<=D1)*(${DH}!D2:D="Sí")*(${DH}!C2:C<>"Sí")*(1-IFERROR(${DH}!J2:J*1;1)))`,
       'lunes a viernes, menos feriados; un día especial vale su parte («Días hábiles»)'],
     ['Meta de horas', '=B4*B5', 'en la hoja de Mario son 145 h fijas (D1)'],
     ['Mínimo de unidades', `=IFERROR(PERCENTILE(FILTER(${t('E')};${t('B')}="Seco";${t('D')}="Sí";${t('E')}>0);1/5);0)`,
@@ -374,11 +374,11 @@ export function ultimosPorDia(
   return out;
 }
 
-/** «13:15» + 45 → «14:00». Pasada la medianoche, vuelve a empezar. */
+/** «13:15» + 45 → «14:00». No pasa de las 23:59: «00:15» se leería como salir antes de entrar, y el día valdría 0. */
 export function sumarMinutos(hhmm: string, minutos: number): string {
   const m = /^(\d{1,2}):(\d{2})/.exec(hhmm.trim());
   if (!m) return '';
-  const total = ((Number(m[1]) * 60 + Number(m[2]) + minutos) % 1440 + 1440) % 1440;
+  const total = Math.max(0, Math.min(1439, Number(m[1]) * 60 + Number(m[2]) + minutos));
   return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
 }
 

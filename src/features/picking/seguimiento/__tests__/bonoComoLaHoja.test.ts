@@ -27,6 +27,11 @@ describe('diasHabiles', () => {
     expect(diasHabiles('2027-01-01', '2027-01-31', DIAS)).toBe(20);
   });
 
+  it('un feriado marcado también como especial se resta una sola vez', () => {
+    const conLasDos = DIAS.map(d => (d.fecha === '2026-12-25' ? { ...d, especial: true } : d));
+    expect(diasHabiles('2026-12-24', '2026-12-31', conLasDos)).toBe(4.71);
+  });
+
   it('un período al revés o vacío no tiene días', () => {
     expect(diasHabiles('2026-12-31', '2026-12-24', DIAS)).toBe(0);
     expect(diasHabiles('', '2026-12-24', DIAS)).toBe(0);

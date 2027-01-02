@@ -43,6 +43,7 @@
 
 import type { RendimientoPicker } from './rendimiento';
 import { skuPorHora } from './estadisticas';
+import { claveDePersona } from './respaldoProductividad';
 
 export type Direccion = 'sube' | 'baja' | 'igual' | 'nuevo' | 'sin-datos';
 
@@ -88,15 +89,16 @@ export function compararPeriodos(
   const minimo = opciones.minimoOps ?? MINIMO_POR_DEFECTO;
 
   const porNombre = new Map<string, { a: RendimientoPicker | null; p: RendimientoPicker | null }>();
-  for (const f of actual) porNombre.set(f.name, { a: f, p: null });
+  // Por persona y no por texto: escrita distinto en cada período salía «nuevo» en uno y perdida en el otro.
+  for (const f of actual) porNombre.set(claveDePersona(f.name), { a: f, p: null });
   for (const f of previo) {
-    const e = porNombre.get(f.name);
-    if (e) e.p = f; else porNombre.set(f.name, { a: null, p: f });
+    const e = porNombre.get(claveDePersona(f.name));
+    if (e) e.p = f; else porNombre.set(claveDePersona(f.name), { a: null, p: f });
   }
 
   const filas: Tendencia[] = [];
-  for (const [nombre, { a, p }] of porNombre) {
-    filas.push({ nombre, actual: a, previo: p, ...direccionDe(a, p, umbral, minimo) });
+  for (const { a, p } of porNombre.values()) {
+    filas.push({ nombre: (a ?? p)!.name, actual: a, previo: p, ...direccionDe(a, p, umbral, minimo) });
   }
 
   return filas.sort((x, y) => (y.actual?.units ?? -1) - (x.actual?.units ?? -1)

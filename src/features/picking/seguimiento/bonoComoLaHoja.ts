@@ -84,7 +84,8 @@ export function diasHabiles(desde: string, hasta: string, dias: readonly DiaDeLa
     if (s !== 0 && s !== 6 && !feriados.has(d)) n += 1;
   }
   for (const d of dias) {
-    if (d.especial && d.fecha >= desde && d.fecha <= hasta) n -= 1 - (d.vale ?? 1);
+    // Un feriado ya no cuenta: si además está marcado como especial, restarlo otra vez dejaría la meta un día corta.
+    if (d.especial && !d.feriado && d.fecha >= desde && d.fecha <= hasta) n -= 1 - (d.vale ?? 1);
   }
   return Math.round(n * 100) / 100;
 }

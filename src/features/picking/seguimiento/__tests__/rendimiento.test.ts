@@ -411,3 +411,20 @@ describe('rendimientoPorPicker: una tanda abierta más de 7 h (24/12/2026)', () 
     expect(fueraDeTope).toBe(0);
   });
 });
+
+// El 17/12/2026 una persona salió en dos filas porque en la hoja de olas estaba escrita en minúsculas.
+describe('rendimientoPorPicker: la misma persona escrita de dos formas', () => {
+  const escritas = ['Ana Núñez', 'ana nunez', 'Ana Núñez (Apoyo)'];
+
+  it('es una sola fila, con la suma', () => {
+    const r = rendimientoPorPicker(escritas.map(persona => op({ persona, units: 10 })));
+    expect(r.filas).toHaveLength(1);
+    expect(r.filas[0]).toMatchObject({ ops: 3, units: 30 });
+  });
+
+  it('se muestra como está en Ajustes, aunque la otra forma traiga más trabajo', () => {
+    const r = rendimientoPorPicker(
+      [op({ persona: 'ana nunez' }), op({ persona: 'ana nunez' }), op({ persona: 'Ana Núñez' })], { 'Pickers 99': 'Ana Núñez' });
+    expect(r.filas.map(f => f.name)).toEqual(['Ana Núñez']);
+  });
+});

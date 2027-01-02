@@ -6,6 +6,7 @@ import { fechaChile, fechaChileDe, limitesDiaChile, odooDateToISO, rangoChilePar
 import { verifyAuth } from '@/lib/apiAuth';
 import { diaParaConsultarOdoo } from '@/features/despacho/shared/diaDeOdoo';
 import { rendimientoPorPicker } from '@/features/picking/seguimiento/rendimiento';
+import { unSoloNombre } from '@/features/picking/seguimiento/unSoloNombre';
 import {
   atribuir, filasDeRegistro, indiceRegistro, opParaAtribuir, resumenAtribucion, traductorDeRegistro, type OpParaAtribuir,
 } from '@/features/picking/seguimiento/atribucion';
@@ -1681,6 +1682,13 @@ export async function POST(req: NextRequest) {
                      ...(op.cod ? { cod: op.cod } : {}) };
           });
         });
+
+      // Una persona, un nombre en la tabla, las áreas, el detalle y el respaldo: todo se cruza por él. Ver
+      // `seguimiento/unSoloNombre.ts`.
+      const conPersona = crudas.filter((o): o is typeof o & { persona: string } => 'persona' in o && typeof o.persona === 'string');
+      const nombreDe = unSoloNombre(conPersona.map(o => o.persona), Object.values(canonicos));
+      for (const o of conPersona) o.persona = nombreDe(o.persona);
+      for (const p of pedidos ?? []) p.persona = nombreDe(p.persona);
 
       const { filas, sinMedir, sinResponsable, fueraDeTope } = rendimientoPorPicker(crudas, canonicos);
       // Las tandas abiertas más de 7 h: su tiempo ya quedó fuera del cálculo de arriba, y acá se

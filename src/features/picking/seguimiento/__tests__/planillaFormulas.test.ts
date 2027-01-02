@@ -149,7 +149,7 @@ describe('Bono', () => {
   it('los días hábiles restan los feriados y la parte que no se trabajó de los días especiales', () => {
     const f = String(b.valores[4][1]);
     expect(f).toContain("NETWORKDAYS(B1;D1;IFERROR(FILTER('Días hábiles'!A2:A;'Días hábiles'!C2:C=\"Sí\")");
-    expect(f).toContain("('Días hábiles'!D2:D=\"Sí\")*(1-IFERROR('Días hábiles'!J2:J*1;1))");
+    expect(f).toContain("('Días hábiles'!D2:D=\"Sí\")*('Días hábiles'!C2:C<>\"Sí\")*(1-IFERROR('Días hábiles'!J2:J*1;1))");
   });
 
   it('el período viene de «Todo», como fecha', () => {
@@ -194,7 +194,7 @@ describe('Léeme', () => {
 describe('los días especiales: último validado + 45 minutos', () => {
   it('sumarMinutos', () => {
     expect([sumarMinutos('13:15', 45), sumarMinutos('9:30', 45), sumarMinutos('23:30', 45), sumarMinutos('x', 45)])
-      .toEqual(['14:00', '10:15', '00:15', '']);
+      .toEqual(['14:00', '10:15', '23:59', '']);
   });
 
   it('el último validado del día y su hora de Chile', () => {
