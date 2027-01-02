@@ -98,8 +98,17 @@ export const CODIGO_COMPLETO_REGIONES: Record<string, string> = {
   VAL:'53VAL',
 };
 
+/** Los calendarios que salieron del código porque la base no contestó. */
+const delCodigo = new WeakSet<object>();
+
+/** ¿Es el calendario fijo del código, y no el guardado? No dice qué tiendas van hoy: solo evita una lista vacía. */
+export function esCalendarioDelCodigo(cal: object): boolean {
+  return delCodigo.has(cal);
+}
+
 function calInicialToCompleto(): CalendarioCompleto {
   const result: CalendarioCompleto = {};
+  delCodigo.add(result);
   (Object.entries(CAL_INICIAL) as [string, CalDia][]).forEach(([dia, data]) => {
     result[dia] = {
       rm:    [...data.rm],

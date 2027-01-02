@@ -36,6 +36,18 @@ export function moverDia(fecha: string, dias: number, hoy: string): string {
   return nueva > hoy ? hoy : nueva;
 }
 
+/**
+ * El día que se mira cuando HOY cambia con la pestaña abierta (31/12/2026). Quien miraba hoy sigue
+ * mirando hoy —el nuevo—; quien había elegido un día pasado se queda en él.
+ *
+ * Antes `hoy` se fijaba al abrir la pestaña: pasada la medianoche la Planilla seguía tratando el día
+ * anterior como el de hoy y `max` no dejaba elegir el verdadero.
+ */
+export function diaTrasCambiarHoy(fecha: string, hoyAntes: string, hoyAhora: string): string {
+  // El `>` es por un reloj que se corrigió hacia atrás: un día futuro no se puede mirar.
+  return fecha === hoyAntes || fecha > hoyAhora ? hoyAhora : fecha;
+}
+
 /** «sáb» de una fecha `YYYY-MM-DD`, o `''` si no es válida. */
 export function diaDeLaSemana(fecha: string): string {
   const d = aFecha(fecha);

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { diaDeLaSemana, diaElegible, moverDia } from '../elegirDia';
+import { diaDeLaSemana, diaElegible, diaTrasCambiarHoy, moverDia } from '../elegirDia';
 
 const HOY = '2026-12-15';
 
@@ -17,6 +17,18 @@ describe('diaElegible', () => {
     expect(diaElegible('', HOY)).toBeNull();
     expect(diaElegible('12/12/2026', HOY)).toBeNull();
     expect(diaElegible('2026-02-30', HOY)).toBeNull();
+  });
+});
+
+describe('diaTrasCambiarHoy', () => {
+  it('quien miraba hoy pasa al día nuevo', () => {
+    expect(diaTrasCambiarHoy('2026-12-31', '2026-12-31', '2027-01-01')).toBe('2027-01-01');
+  });
+  it('quien miraba un día pasado se queda en él', () => {
+    expect(diaTrasCambiarHoy('2026-12-28', '2026-12-31', '2027-01-01')).toBe('2026-12-28');
+  });
+  it('un reloj que se corrige hacia atrás no deja un día futuro', () => {
+    expect(diaTrasCambiarHoy('2026-12-31', '2027-01-02', '2026-12-30')).toBe('2026-12-30');
   });
 });
 
