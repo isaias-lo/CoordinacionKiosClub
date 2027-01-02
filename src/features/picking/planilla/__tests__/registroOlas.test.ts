@@ -237,6 +237,59 @@ describe('planRegistro: los chocolates', () => {
       .toEqual(['Diego Farr', 'Valentina Conejera']);
   });
 
+  // El 22/12/2026 una persona hizo chocolates con dos cuentas. Iba una sola fila, con la primera cuenta, y los 23
+  // movimientos de la otra quedaron sin registrar: el bono cruza por fecha + cuenta.
+  const DE_PRUEBA = new Map([['Ana Prueba', 'Ana Prueba'], ['Beto Prueba', 'Beto Prueba']]);
+  const DOS_CUENTAS = [
+    mov({ cod: '57CAS', seccion: 'Chocolates', picker: 'Ana Prueba', cuenta: 'Pickers 11', registros: 9 }),
+    mov({ cod: '28TEM', seccion: 'Chocolates', picker: 'Ana Prueba', cuenta: 'Pickers 13', registros: 40 }),
+  ];
+
+  it('una persona con dos cuentas lleva una fila por cada cuenta', () => {
+    const p = planRegistro(DOS_CUENTAS, filasChoc, DE_PRUEBA);
+    expect(p.escrituras).toEqual([
+      { fila: 20, columna: 'F', valor: 'Ana Prueba' },
+      { fila: 20, columna: 'S', valor: 'Pickers 13' },
+      { fila: 21, columna: 'F', valor: 'Ana Prueba' },
+      { fila: 21, columna: 'S', valor: 'Pickers 11' },
+    ]);
+    expect(p.avisos).toEqual([]);
+  });
+
+  it('si la hoja no tiene fila para la segunda cuenta, dice de quién y de qué cuenta', () => {
+    const p = planRegistro(DOS_CUENTAS, filasChoc.slice(0, 1), DE_PRUEBA);
+    const aviso = p.avisos.find(a => a.tipo === 'chocolates-no-calza');
+    expect(aviso?.detalle).toContain('Ana Prueba');
+    expect(aviso?.detalle).toContain('Pickers 11');
+  });
+
+  it('registrar otra vez no mueve a nadie aunque haya cambiado quién hizo más', () => {
+    // La fila 20 ya es de Ana; en la segunda pasada Beto va primero por volumen. Antes se comparaba fila por
+    // fila en orden: la de Ana salía como ajena y Beto, o Ana, quedaba sin escribir.
+    const ya: FilaHoja[] = [
+      { ...filasChoc[0], pistolero: 'Ana Prueba', usuario: 'Pickers 13' }, filasChoc[1],
+    ];
+    const p = planRegistro([
+      mov({ cod: '57CAS', seccion: 'Chocolates', picker: 'Beto Prueba', cuenta: 'Pickers 11', registros: 90 }),
+      mov({ cod: '28TEM', seccion: 'Chocolates', picker: 'Ana Prueba', cuenta: 'Pickers 13', registros: 40 }),
+    ], ya, DE_PRUEBA);
+    expect(p.avisos).toEqual([]);
+    expect(p.escrituras).toEqual([
+      { fila: 21, columna: 'F', valor: 'Beto Prueba' },
+      { fila: 21, columna: 'S', valor: 'Pickers 11' },
+    ]);
+  });
+
+  it('una fila con solo el nombre no se queda con la cuenta que ya tiene la suya', () => {
+    const ya: FilaHoja[] = [
+      { ...filasChoc[0], pistolero: 'Ana Prueba' },
+      { ...filasChoc[1], pistolero: 'Ana Prueba', usuario: 'Pickers 13' },
+    ];
+    const p = planRegistro(DOS_CUENTAS, ya, DE_PRUEBA);
+    expect(p.escrituras).toEqual([{ fila: 20, columna: 'S', valor: 'Pickers 11' }]);
+    expect(p.avisos).toEqual([]);
+  });
+
   it('sin lo de la vista Congelados, sus filas no se tocan', () => {
     // Como hasta el 30/12/2026: sin las líneas de Congelados no hay a quién escribir.
     const filas: FilaHoja[] = [{ fila: 30, tienda: '', seccion: 'CONGELADOS', pistolero: '', usuario: '' }];

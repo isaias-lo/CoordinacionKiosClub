@@ -52,7 +52,7 @@
 
 import type { MovimientoPlanilla, SeccionPlanilla } from './armarPlanilla';
 import { SECCIONES_A_MANO } from './esqueletoOlas';
-import { normalizar, parejasDeCelda, type Pareja } from './parejasCelda';
+import { normalizar, parejasDeCelda, parejasDeChocolates, type Pareja } from './parejasCelda';
 import { avisoDeCuentaCompartida, cuentasCompartidas } from './cuentaCompartida';
 
 // `normalizar` vive en `parejasCelda` desde el 21/11/2026 —el esqueleto la necesita y no puede
@@ -294,7 +294,10 @@ export function planRegistro(
     //    alguien completó a mano con uno de los pares no se toma como libre.
     const pendientes = [...conNombre];
     const libres: FilaHoja[] = [];
-    for (const f of suyas) {
+    // Las filas completas antes que las a medias: una con solo el nombre calza con cualquiera de las cuentas de esa
+    // persona, y si eligiera primero se quedaría con la que ya tiene su fila.
+    const completa = (f: FilaHoja) => (f.pistolero.trim() && f.usuario.trim() ? 0 : 1);
+    for (const f of [...suyas].sort((a, b) => completa(a) - completa(b) || a.fila - b.fila)) {
       const yaF = f.pistolero.trim(), yaS = f.usuario.trim();
       if (!yaF && !yaS) { libres.push(f); continue; }
       const i = pendientes.findIndex(p => calza(f, p));
@@ -378,50 +381,23 @@ export function planRegistro(
     }
   }
 
-  // ── Las filas de CHOCOLATES: una por persona, sin tienda, del día entero ──
+  // ── Las filas de CHOCOLATES: una por cada par persona-cuenta, sin tienda, del día entero ──
+  //
+  // Con la misma regla de una celda (`repartir`): las filas ya escritas se reconocen primero, así que registrar dos
+  // veces no mueve a nadie de fila aunque entre medio haya cambiado quién hizo más, y una llenada a mano no se pisa.
   const filasChoc = filas.filter(f => normalizar(f.seccion) === 'CHOCOLATES');
   if (filasChoc.length > 0) {
-    // Por cantidad de registros, de mayor a menor: así el orden no depende de en qué tienda
-    // apareció primero cada uno, que cambia de un día a otro.
-    const porPersona = new Map<string, { registros: number; cuenta: string }>();
-    for (const m of movimientos) {
-      if (m.seccion !== 'Chocolates') continue;
-      if (m.estado !== 'done' && m.estado !== 'assigned') continue;
-      const p = (m.picker ?? '').trim();
-      if (!p) continue;
-      const a = porPersona.get(p) ?? { registros: 0, cuenta: (m.cuenta ?? '').trim() };
-      a.registros += m.registros;
-      porPersona.set(p, a);
+    const conNombre: ParConNombre[] = parejasDeChocolates(movimientos)
+      .map(p => ({ ...p, nombre: nombreOlas(p.persona, nombrePorPersona) }));
+    for (const persona of new Set(conNombre.filter(p => p.nombre === null).map(p => p.persona))) {
+      avisos.push({ tipo: 'sin-nombre-olas',
+        detalle: `Chocolates: «${persona}» no tiene nombre para esta planilla — ${DONDE_SE_COMPLETA}` });
     }
-    const gente = [...porPersona].sort((a, b) =>
-      b[1].registros - a[1].registros || a[0].localeCompare(b[0]));
-
-    if (gente.length > filasChoc.length) {
+    for (const p of repartir(filasChoc, conNombre, 'Chocolates')) {
       avisos.push({ tipo: 'chocolates-no-calza',
-        detalle: `${gente.length} personas hicieron chocolates y la hoja tiene ${filasChoc.length} ` +
-                 `${filasChoc.length === 1 ? 'fila' : 'filas'}: se escriben las primeras por volumen` });
+        detalle: `Chocolates: «${p.persona}»${p.cuenta ? ` con ${p.cuenta}` : ''} queda sin escribir — la hoja tiene ` +
+                 `${filasChoc.length} ${filasChoc.length === 1 ? 'fila' : 'filas'} de CHOCOLATES: agrégale la suya a mano` });
     }
-
-    gente.slice(0, filasChoc.length).forEach(([persona, dato], i) => {
-      const f = filasChoc[i];
-      const nombre = nombreOlas(persona, nombrePorPersona);
-      if (nombre === null) {
-        avisos.push({ tipo: 'sin-nombre-olas',
-          detalle: `Chocolates: «${persona}» no tiene nombre para esta planilla — ${DONDE_SE_COMPLETA}` });
-        return;
-      }
-      const yaF = f.pistolero.trim(), yaS = f.usuario.trim();
-      if ((yaF && normalizar(yaF) !== normalizar(nombre)) ||
-          (yaS && dato.cuenta && normalizar(yaS) !== normalizar(dato.cuenta))) {
-        avisos.push({ tipo: 'ya-escrita',
-          detalle: `Fila ${f.fila} (Chocolates): ya dice «${yaF}»/«${yaS}» — no se tocó` });
-        return;
-      }
-      if (yaF && yaS) return;
-      if (!yaF) escrituras.push({ fila: f.fila, columna: 'F', valor: nombre });
-      if (!yaS && dato.cuenta) escrituras.push({ fila: f.fila, columna: 'S', valor: dato.cuenta });
-      tocadas.add(f.fila);
-    });
   }
 
   // ── Las filas de CONGELADOS: una por persona, sin tienda, del día entero (30/12/2026) ──
